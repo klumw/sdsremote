@@ -76,6 +76,9 @@ class InstrumentAgent with MaxToolCallsHandler {
   /// Whether the signal-generator tools are part of this agent.
   final bool _hasSignalGeneratorTools;
 
+  /// Whether a successful scope write refreshes the waveform acquisition.
+  final bool _hasWaveformRefresh;
+
   /// Combines the user's keyword with an autonomous audio grant.
   final _GeneratorAccessGate _generatorGate;
 
@@ -93,6 +96,9 @@ class InstrumentAgent with MaxToolCallsHandler {
   /// `null` when the last request did not change a scope setting or no
   /// acquisition provider is available.
   Map<String, dynamic>? get lastWaveformUpdate => _waveformUpdates.value;
+
+  /// Whether a successful scope write triggers an automatic waveform refresh.
+  bool get hasWaveformRefresh => _hasWaveformRefresh;
 
   /// Creates an [InstrumentAgent] configured for the specified model.
   ///
@@ -148,6 +154,7 @@ class InstrumentAgent with MaxToolCallsHandler {
         buildInstrumentAgentSystemPrompt(
           deviceContext: deviceContext?.buildPromptSection(),
           includeSignalGenerator: hasSignalGeneratorTools,
+          includeWaveformRefresh: acquireWaveform != null,
         );
     final agentTools = <Tool>[
       if (vxi11Host != null)
@@ -235,6 +242,7 @@ class InstrumentAgent with MaxToolCallsHandler {
       systemPrompt: prompt,
       ownsSystemPrompt: systemPrompt == null,
       hasSignalGeneratorTools: hasSignalGeneratorTools,
+      hasWaveformRefresh: acquireWaveform != null,
       generatorGate: generatorGate,
       waveformUpdates: waveformUpdates,
       maxToolCalls: maxToolCalls,
@@ -249,6 +257,7 @@ class InstrumentAgent with MaxToolCallsHandler {
     required String systemPrompt,
     required bool ownsSystemPrompt,
     required bool hasSignalGeneratorTools,
+    required bool hasWaveformRefresh,
     required _GeneratorAccessGate generatorGate,
     required _WaveformUpdateSink waveformUpdates,
     required this.maxToolCalls,
@@ -256,6 +265,7 @@ class InstrumentAgent with MaxToolCallsHandler {
        _commandGate = commandGate,
        _ownsSystemPrompt = ownsSystemPrompt,
        _hasSignalGeneratorTools = hasSignalGeneratorTools,
+       _hasWaveformRefresh = hasWaveformRefresh,
        _generatorGate = generatorGate,
        _waveformUpdates = waveformUpdates,
        _tools = List.unmodifiable(agentTools),
@@ -280,6 +290,7 @@ class InstrumentAgent with MaxToolCallsHandler {
     final prompt = buildInstrumentAgentSystemPrompt(
       deviceContext: context?.buildPromptSection(),
       includeSignalGenerator: _hasSignalGeneratorTools,
+      includeWaveformRefresh: _hasWaveformRefresh,
     );
     if (_history.isEmpty) {
       _history.add(ChatMessage.system(prompt));

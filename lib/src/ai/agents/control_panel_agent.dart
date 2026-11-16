@@ -1,11 +1,9 @@
 import 'dart:async';
 
 import '../../devices/device_agent_context.dart';
-import '../tools/acquire_waveform_tool.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/macro_tools.dart';
 import '../tools/vxi11_tool.dart';
-import '../tools/waveform_summary_tool.dart';
 import 'frontend_agent.dart';
 import 'systemprompts.dart';
 
@@ -18,8 +16,6 @@ import 'systemprompts.dart';
 ///   connected and, while it is, the detected model, display name and channel
 ///   count.
 /// - `search_agent` — answers knowledgebase questions about the oscilloscope.
-/// - `read_waveform_summary` — returns the automatic measurements of the
-///   currently displayed waveform for explanation.
 /// - `current_date_time` — returns the current local date and time in the
 ///   application log format, plus the timezone and UTC, for placing events
 ///   in time.
@@ -45,8 +41,6 @@ class ControlPanelAgent {
     DeviceAgentContext? instrumentDeviceContext,
     MacroOscilloscopeStatusReader? readOscilloscopeStatus,
     ScpiCommandCallback? onCommandSent,
-    WaveformAcquisitionProvider? acquireWaveform,
-    WaveformSummaryProvider? readWaveformSummary,
     int instrumentToolCalls = FrontendAgent.defaultInstrumentToolCalls,
     int searchToolCalls = FrontendAgent.defaultSearchToolCalls,
   }) : _agent = FrontendAgent(
@@ -55,16 +49,11 @@ class ControlPanelAgent {
          systemPrompt: controlPanelAgentSystemPrompt,
          instrumentDeviceContext: instrumentDeviceContext,
          onCommandSent: onCommandSent,
-         acquireWaveform: acquireWaveform,
          instrumentToolCalls: instrumentToolCalls,
          searchToolCalls: searchToolCalls,
          tools: [
            createReadOscilloscopeStatusTool(
              readStatus: readOscilloscopeStatus,
-             agentName: 'ControlPanelAgent',
-           ),
-           createWaveformSummaryTool(
-             readSummary: readWaveformSummary,
              agentName: 'ControlPanelAgent',
            ),
            createDateTimeTool(agentName: 'ControlPanelAgent'),

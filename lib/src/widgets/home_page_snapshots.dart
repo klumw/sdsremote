@@ -49,7 +49,7 @@ extension _HomeSnapshots on _OsciHomePageState {
     return {'acquired': true, 'measurements': summary};
   }
 
-  /// Compact description of the displayed waveform for the Control Panel AI's
+  /// Compact description of the displayed waveform for the Waveform AI's
   /// `read_waveform_summary` tool.
   ///
   /// Returns null while no waveform is displayed so the tool can tell the user

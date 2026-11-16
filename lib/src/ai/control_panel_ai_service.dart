@@ -5,10 +5,8 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
 import 'agents/control_panel_agent.dart';
-import 'tools/acquire_waveform_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/vxi11_tool.dart';
-import 'tools/waveform_summary_tool.dart';
 
 /// Service that wraps a [ControlPanelAgent] and streams the Control Panel AI
 /// conversation into the chat overlay.
@@ -43,8 +41,6 @@ class ControlPanelAiService {
     DeviceAgentContext? instrumentDeviceContext,
     MacroOscilloscopeStatusReader? readOscilloscopeStatus,
     ScpiCommandCallback? onCommandSent,
-    WaveformAcquisitionProvider? acquireWaveform,
-    WaveformSummaryProvider? readWaveformSummary,
   }) {
     if (_isDisposed) return;
 
@@ -70,8 +66,6 @@ class ControlPanelAiService {
         instrumentDeviceContext: instrumentDeviceContext,
         readOscilloscopeStatus: readOscilloscopeStatus,
         onCommandSent: onCommandSent,
-        acquireWaveform: acquireWaveform,
-        readWaveformSummary: readWaveformSummary,
       );
       logger.debug(
         'SUCCESS: ControlPanelAgent created, agent=${_agent != null}',

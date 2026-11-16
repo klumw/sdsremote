@@ -11,6 +11,14 @@ Tool<Map<String, dynamic>> createScpiAgentTool(
   InstrumentAgent vxiAgent, {
   String agentName = 'unknown',
 }) {
+  final waveformRefreshDescription = vxiAgent.hasWaveformRefresh
+      ? 'A successful scope setting change automatically refreshes the '
+            'waveform acquisition; the result then contains `waveformUpdate` '
+            'with the new measurements. Use that update instead of acquiring '
+            'again.'
+      : 'A successful scope setting change does not refresh a waveform; the '
+            'result contains no `waveformUpdate`. Report the set value and '
+            'query current values through this tool instead.';
   return Tool<Map<String, dynamic>>(
     name: 'scpi_instrument_agent',
     description:
@@ -21,10 +29,8 @@ Tool<Map<String, dynamic>> createScpiAgentTool(
         'against the active device profile and handles the communication. '
         'Read-only queries of the signal generator\'s current settings, '
         'outputs, limits and connection state are allowed without a '
-        'signal-generator keyword; changing generator settings requires it. A '
-        'successful scope setting change automatically refreshes the waveform '
-        'acquisition; the result then contains `waveformUpdate` with the new '
-        'measurements. Use that update instead of acquiring again.',
+        'signal-generator keyword; changing generator settings requires it. '
+        '$waveformRefreshDescription',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

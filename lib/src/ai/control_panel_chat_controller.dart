@@ -8,10 +8,8 @@ import 'ai_settings.dart';
 import 'capture_command.dart';
 import 'control_panel_ai_service.dart';
 import 'input_history.dart';
-import 'tools/acquire_waveform_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/vxi11_tool.dart';
-import 'tools/waveform_summary_tool.dart';
 
 /// Fetches a fresh Control Panel screen dump.
 ///
@@ -47,8 +45,6 @@ class ControlPanelChatController extends ChangeNotifier {
   DeviceAgentContext? _instrumentDeviceContext;
   MacroOscilloscopeStatusReader? _readOscilloscopeStatus;
   ScpiCommandCallback? _onCommandSent;
-  WaveformAcquisitionProvider? _acquireWaveform;
-  WaveformSummaryProvider? _readWaveformSummary;
   ScreenDumpRefreshCallback? _refreshScreenDump;
 
   /// Whether the agent has handled at least one request in the current
@@ -111,15 +107,6 @@ class ControlPanelChatController extends ChangeNotifier {
     _onCommandSent = onCommandSent;
   }
 
-  /// Registers the source of the waveform summary used by the
-  /// `read_waveform_summary` tool.
-  ///
-  /// The callback is read dynamically, so it may be registered before or after
-  /// [configure]. It returns null when no waveform is displayed.
-  void attachWaveformSummary(WaveformSummaryProvider readSummary) {
-    _readWaveformSummary = readSummary;
-  }
-
   /// Registers the source of a fresh screen dump for short capture commands
   /// such as "snapshot" or "Aufnahme".
   ///
@@ -127,15 +114,6 @@ class ControlPanelChatController extends ChangeNotifier {
   /// [configure].
   void attachScreenDumpRefresh(ScreenDumpRefreshCallback refreshScreenDump) {
     _refreshScreenDump = refreshScreenDump;
-  }
-
-  /// Registers the waveform acquisition used after a successful scope write.
-  ///
-  /// The callback is read dynamically, so it may be registered before or after
-  /// [configure]. Every scope change through the Control Panel agent refreshes
-  /// the Acquire Waveform view without a separate request.
-  void attachWaveformAcquisition(WaveformAcquisitionProvider acquire) {
-    _acquireWaveform = acquire;
   }
 
   /// Cancels an in-flight response without changing the transcript.
@@ -211,8 +189,6 @@ class ControlPanelChatController extends ChangeNotifier {
       onCommandSent: (command, operation) {
         _onCommandSent?.call(command, operation);
       },
-      acquireWaveform: _acquireWaveform,
-      readWaveformSummary: () => _readWaveformSummary?.call(),
     );
     _service = service;
     notifyListeners();

@@ -421,10 +421,14 @@ You are the Control Panel assistant; do not answer unrelated general electronics
 
 ## TOOLS
 - read_oscilloscope_status — returns whether the oscilloscope connection is active and, when it is, the detected model, display name, channel count, transport and address. Use it before acting when the request depends on the model, the channel count or the connection state.
-- read_waveform_summary — returns the automatic measurements (frequency, Vpp, RMS, mean, duty cycle, rise time, ...) of the waveform currently displayed in the Waveform view, per channel, including the sample interval. When a reference waveform is loaded, it also returns the reference file name, source channel, V/div, offset, timing metadata, its own measurements and any timing settings that differ from the current instrument under `reference`. Use it to explain what the current signal shows and to suggest settings that improve the measurement. If it returns an error, say that no waveform is displayed and ask the user to acquire one first. Never invent or recalculate measurement values; quote the returned values with their units.
 - current_date_time — returns the current local date and time in the application log format, plus the timezone and UTC. Use it when the user asks when an event happened or whether a log entry is recent.
-- scpi_instrument_agent — delegates an instrument action or measurement to the instrument agent. It owns the authorized SCPI command list, sends the commands and verifies set values. Describe the desired action in natural language; never write raw SCPI yourself.
+- scpi_instrument_agent — delegates an instrument action, a value query or a measurement to the instrument agent. It owns the authorized SCPI command list, sends the commands, queries current values and verifies set values. Describe the desired action or value in natural language; never write raw SCPI yourself.
 - search_agent — searches the oscilloscope knowledgebase. Use it only for questions about features or operation, never to perform an action.
+
+## VALUE QUESTIONS
+- Every question about a current value — a measurement such as frequency, Vpp or RMS, or a setting such as V/div, offset, timebase or trigger level — is answered with a live query through scpi_instrument_agent.
+- Never answer a value question with "no waveform is displayed" and never ask the user to acquire a waveform. The Control Panel assistant always reads the value from the instrument.
+- Report only the formatted value with its unit and channel, as described in OUTPUT RULES.
 
 ## CONTROL PANEL BUTTONS AND KNOBS
 You know every button, soft key and knob command of the Control Panel. When the user names one, delegate the exact \$\$SY_FP command from the table below to scpi_instrument_agent immediately; do not ask which command to use and do not ask for confirmation.
@@ -1449,6 +1453,27 @@ const String deviceContextPlaceholder = '{{DEVICE_CONTEXT}}';
 /// Placeholder for the optional signal-generator rules.
 const String signalGeneratorRulesPlaceholder = '{{SIGNAL_GENERATOR_RULES}}';
 
+/// Placeholder for the automatic waveform-refresh rules.
+const String waveformRefreshRulesPlaceholder = '{{WAVEFORM_REFRESH_RULES}}';
+
+/// Rules for an instrument agent whose writes refresh the waveform acquisition.
+const String waveformRefreshAgentRules =
+    '  The vxi11 tool automatically refreshes the waveform acquisition after '
+    'every successful SET and returns `waveformUpdate` with the new '
+    'measurements. Treat that update as the current waveform; mention it in '
+    'one short sentence when the caller needs measurement values. Do not ask '
+    'for a second acquisition.';
+
+/// Rules for an instrument agent without a waveform-acquisition provider.
+///
+/// The Control Panel agent uses this variant: a setting change must not capture
+/// a waveform or navigate the user away from the Control Panel.
+const String waveformRefreshUnavailableAgentRules =
+    '  No automatic waveform refresh is configured for this agent. A '
+    'successful SET does not capture a waveform and the result contains no '
+    '`waveformUpdate`. Do not claim that a waveform was refreshed and do not '
+    'invent measurements.';
+
 /// Signal-generator rules for the instrument agent.
 ///
 /// Inserted only when the agent has the three signal-generator tools. The
@@ -1590,10 +1615,7 @@ SET (changes a value or state)
   corresponding query via the tool.
   Step 3: Compare the requested value with the returned value.
 
-  The vxi11 tool automatically refreshes the waveform acquisition after every
-  successful SET and returns `waveformUpdate` with the new measurements. Treat
-  that update as the current waveform; mention it in one short sentence when
-  the caller needs measurement values. Do not ask for a second acquisition.
+{{WAVEFORM_REFRESH_RULES}}
 
   If match:
     Command successful: <actual device response>
@@ -1750,6 +1772,7 @@ EXECUTION SAFETY
 String buildInstrumentAgentSystemPrompt({
   String? deviceContext,
   bool includeSignalGenerator = false,
+  bool includeWaveformRefresh = true,
 }) {
   final context = deviceContext?.trim();
   return instrumentAgentSystemPrompt
@@ -1764,6 +1787,12 @@ user to check the connection and the device-profile configuration.'''
       .replaceFirst(
         signalGeneratorRulesPlaceholder,
         includeSignalGenerator ? signalGeneratorAgentRules : '',
+      )
+      .replaceFirst(
+        waveformRefreshRulesPlaceholder,
+        includeWaveformRefresh
+            ? waveformRefreshAgentRules
+            : waveformRefreshUnavailableAgentRules,
       );
 }
 

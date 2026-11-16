@@ -725,10 +725,6 @@ class _OsciHomePageState extends State<OsciHomePage>
       _readOscilloscopeStatus,
     );
     _controlPanelChatController.attachCommandListener(_onControlPanelAiCommand);
-    _controlPanelChatController.attachWaveformSummary(_waveformSummaryForAi);
-    _controlPanelChatController.attachWaveformAcquisition(
-      ({int delaySeconds = 0}) => _acquireWaveformForAi(),
-    );
     _controlPanelChatController.attachScreenDumpRefresh(
       _refreshScreenDumpForAi,
     );
