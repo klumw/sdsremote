@@ -79,8 +79,17 @@ class WaveformMeasurementPanel extends StatefulWidget {
   /// Device parameters; per-channel V/div and offset are shown in the cards.
   final DeviceParams? deviceParams;
 
-  /// Number of stored acquisitions used for [statistics].
-  final int historyCount;
+  /// Stored previous acquisitions per channel (`'ch1'` … `'ch4'`), newest
+  /// first. The live acquisition is not included.
+  final Map<String, List<WaveformMeasurements>> history;
+
+  /// Clears the stored history of all channels. The button is hidden when
+  /// this is null.
+  final VoidCallback? onClearHistory;
+
+  /// Incremented after every successful waveform acquisition. A change resets
+  /// every channel card to the live `current` values.
+  final int acquisitionGeneration;
 
   /// Whether a reference waveform is available for the mask test.
   final bool maskAvailable;
@@ -118,7 +127,9 @@ class WaveformMeasurementPanel extends StatefulWidget {
     this.referenceOffsetVolts,
     this.statistics = const {},
     this.deviceParams,
-    this.historyCount = 0,
+    this.history = const {},
+    this.onClearHistory,
+    this.acquisitionGeneration = 0,
     this.maskAvailable = false,
     this.referenceVppVolts = 0,
     this.referenceDurationSeconds = 0,
@@ -140,6 +151,27 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
   bool _pwmMode = false;
   bool _showDetails = false;
   bool _collapsed = false;
+
+  /// Selected history entry per channel: `'current'`, `'mean'`, `'min'`,
+  /// `'max'` or `'1'` … `'4'`.
+  final Map<String, String> _historySelection = {};
+
+  static const String _currentHistoryEntry = 'current';
+  static const Set<String> _aggregateEntries = {'mean', 'min', 'max'};
+
+  /// Scale applied to the Material dropdown defaults: the history list uses a
+  /// 30 % smaller font and 30 % tighter spacing.
+  static const double _historyMenuScale = 0.7;
+  static const TextStyle _historyMenuTextStyle = TextStyle(
+    fontSize: 16 * _historyMenuScale,
+  );
+  static const double _historyMenuItemHeight = 48 * _historyMenuScale;
+  static const EdgeInsets _historyMenuItemPadding = EdgeInsets.symmetric(
+    horizontal: 16 * _historyMenuScale,
+  );
+  static const EdgeInsets _historyMenuPadding = EdgeInsets.symmetric(
+    vertical: 8 * _historyMenuScale,
+  );
 
   /// Drives the horizontal scrollbar of the channel-card row.
   final ScrollController _channelScrollController = ScrollController();
@@ -170,6 +202,73 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
       _toleranceValue = widget.maskSettings.toleranceValue;
       _timeTolerance = widget.maskSettings.timeToleranceSeconds;
     }
+    if (oldWidget.acquisitionGeneration != widget.acquisitionGeneration) {
+      // A new acquisition always brings the live values back into view.
+      _historySelection.clear();
+    }
+    _pruneHistorySelections();
+  }
+
+  List<WaveformMeasurements> _historyEntries(String channel) =>
+      widget.history[channel] ?? const [];
+
+  String _selectedEntry(String channel) =>
+      _historySelection[channel] ?? _currentHistoryEntry;
+
+  /// Drops selections whose history entry no longer exists, for example after
+  /// Clear History or when the stored entries shift out.
+  void _pruneHistorySelections() {
+    _historySelection.removeWhere(
+      (channel, selection) => !_selectionAvailable(channel, selection),
+    );
+  }
+
+  bool _selectionAvailable(String channel, String selection) {
+    final entries = _historyEntries(channel);
+    if (_aggregateEntries.contains(selection)) return entries.isNotEmpty;
+    final index = int.tryParse(selection);
+    if (index == null) return true; // `current`
+    return index >= 1 && index <= entries.length;
+  }
+
+  /// The measurement a channel card shows for the selected history entry.
+  WaveformMeasurements _displayMeasurement(
+    String channel,
+    WaveformMeasurements current,
+  ) {
+    final selection = _selectedEntry(channel);
+    if (selection == _currentHistoryEntry) return current;
+
+    if (_aggregateEntries.contains(selection)) {
+      final stats = widget.statistics[channel];
+      if (stats != null) {
+        return aggregateWaveformMeasurements(stats, switch (selection) {
+          'mean' => MeasurementAggregate.mean,
+          'min' => MeasurementAggregate.min,
+          _ => MeasurementAggregate.max,
+        });
+      }
+    } else {
+      final index = int.tryParse(selection);
+      final entries = _historyEntries(channel);
+      if (index != null && index >= 1 && index <= entries.length) {
+        return entries[index - 1];
+      }
+    }
+
+    return WaveformMeasurements(
+      channel: channel,
+      sampleCount: 0,
+      notes: ['No stored values for history entry "$selection".'],
+    );
+  }
+
+  bool get _hasHistory =>
+      widget.history.values.any((entries) => entries.isNotEmpty);
+
+  void _clearHistory() {
+    setState(() => _historySelection.clear());
+    widget.onClearHistory?.call();
   }
 
   double get _toleranceMax => widget.maskSettings.usePercent
@@ -220,19 +319,20 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      // 46 = 44 px header + the 1 px border on each side.
-      height: _collapsed ? 46 : (_showDetails ? 330 : 250),
       decoration: BoxDecoration(
         color: const Color(0xFF0A192F),
         border: Border.all(color: const Color(0xFF475569)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
+        // The panel sizes itself to its content so every measurement value of
+        // the channel cards stays visible without scrolling inside a card.
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildHeader(),
           if (!_collapsed) ...[
-            Expanded(child: _buildChannelCards()),
+            _buildChannelCards(),
             if (widget.maskAvailable) _buildMaskBar(),
           ],
         ],
@@ -254,15 +354,6 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
       child: Row(
         children: [
           const Icon(Icons.straighten, size: 16, color: Colors.blueAccent),
-          const SizedBox(width: 8),
-          const Text(
-            'Measurements',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
           const SizedBox(width: 16),
           _ModeButton(
             label: 'Measurements',
@@ -308,6 +399,18 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
             ),
           ),
           const SizedBox(width: 16),
+          if (widget.onClearHistory != null) ...[
+            IconButton(
+              tooltip: 'Clear history',
+              onPressed: _hasHistory ? _clearHistory : null,
+              icon: Icon(
+                Icons.delete_sweep,
+                size: 18,
+                color: _hasHistory ? Colors.white70 : Colors.white24,
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
           if (widget.onRippleNoise != null)
             IconButton(
               tooltip: 'Ripple & Noise measurement',
@@ -396,7 +499,10 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final entry in widget.measurements.entries) ...[
-                  _buildChannelCard(entry.key, entry.value),
+                  _buildChannelCard(
+                    entry.key,
+                    _displayMeasurement(entry.key, entry.value),
+                  ),
                   const SizedBox(width: 10),
                 ],
                 if (widget.referenceMeasurement != null)
@@ -420,43 +526,67 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
         border: Border.all(color: color.withValues(alpha: 0.5)),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.circle, size: 10, color: color),
-                const SizedBox(width: 6),
-                Text(
-                  channel.toUpperCase(),
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.circle, size: 10, color: color),
+              const SizedBox(width: 6),
+              Text(
+                channel.toUpperCase(),
+                style: TextStyle(
+                  color: color,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Spacer(),
+              if (measurement.notes.isNotEmpty)
+                Tooltip(
+                  message: measurement.notes.join('\n'),
+                  child: const Icon(
+                    Icons.info_outline,
+                    size: 13,
+                    color: Colors.amberAccent,
                   ),
                 ),
-                const Spacer(),
-                if (measurement.notes.isNotEmpty)
-                  Tooltip(
-                    message: measurement.notes.join('\n'),
-                    child: const Icon(
-                      Icons.info_outline,
-                      size: 13,
-                      color: Colors.amberAccent,
-                    ),
-                  ),
+              if (channel != 'ref') ...[
+                const SizedBox(width: 6),
+                Text(
+                  _selectedEntry(channel),
+                  style: const TextStyle(color: Colors.white54, fontSize: 9),
+                ),
+                _buildHistoryMenu(channel),
               ],
-            ),
-            const SizedBox(height: 6),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final metric
+                  in _pwmMode
+                      ? _pwmMetrics(measurement)
+                      : _measurementMetrics(measurement))
+                _MetricCell(
+                  label: metric.$1,
+                  value: metric.$2,
+                  explanation: measurementExplanations[metric.$1],
+                ),
+            ],
+          ),
+          if (_showDetails) ...[
+            const SizedBox(height: 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: [
                 for (final metric
                     in _pwmMode
-                        ? _pwmMetrics(measurement)
-                        : _measurementMetrics(measurement))
+                        ? _pwmDetailMetrics(measurement)
+                        : _measurementDetailMetrics(measurement))
                   _MetricCell(
                     label: metric.$1,
                     value: metric.$2,
@@ -464,32 +594,52 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
                   ),
               ],
             ),
-            if (_showDetails) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final metric
-                      in _pwmMode
-                          ? _pwmDetailMetrics(measurement)
-                          : _measurementDetailMetrics(measurement))
-                    _MetricCell(
-                      label: metric.$1,
-                      value: metric.$2,
-                      explanation: measurementExplanations[metric.$1],
-                    ),
-                ],
-              ),
-            ],
           ],
-        ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _historyMenuItem(
+    String channel,
+    String value,
+    String label,
+  ) => PopupMenuItem<String>(
+    key: ValueKey('history-$channel-$value'),
+    value: value,
+    height: _historyMenuItemHeight,
+    padding: _historyMenuItemPadding,
+    child: Text(label, style: _historyMenuTextStyle),
+  );
+
+  /// Right-aligned chevron that unfolds the history entry list of [channel].
+  Widget _buildHistoryMenu(String channel) {
+    final entries = _historyEntries(channel);
+    return PopupMenuButton<String>(
+      key: ValueKey('history-menu-$channel'),
+      tooltip: 'History',
+      padding: EdgeInsets.zero,
+      menuPadding: _historyMenuPadding,
+      onSelected: (value) => setState(() => _historySelection[channel] = value),
+      itemBuilder: (context) => [
+        _historyMenuItem(channel, _currentHistoryEntry, 'current'),
+        if (entries.isNotEmpty) ...[
+          _historyMenuItem(channel, 'mean', 'mean'),
+          _historyMenuItem(channel, 'min', 'min'),
+          _historyMenuItem(channel, 'max', 'max'),
+          for (var index = 0; index < entries.length; index++)
+            _historyMenuItem(channel, '${index + 1}', '${index + 1}'),
+        ],
+      ],
+      child: const Padding(
+        padding: EdgeInsets.all(4),
+        child: Icon(Icons.expand_more, size: 16, color: Colors.white70),
       ),
     );
   }
 
   List<(String, String)> _measurementMetrics(WaveformMeasurements m) => [
-    ..._channelSettingMetrics(m.channel),
+    ..._channelSettingMetrics(m),
     ('Vpp', _formatVoltage(m.vPp)),
     ('RMS', _formatVoltage(m.vRms)),
     ('Frequency', _formatFrequency(m.frequencyHz)),
@@ -499,24 +649,30 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     ('Overshoot', _formatPercent(m.overshootPercent)),
   ];
 
-  /// V/div and offset of [channel], rendered in the same style as the
-  /// measurement values.
+  /// V/div and offset of [m], rendered in the same style as the measurement
+  /// values.
   ///
-  /// The reference card uses its own stored vertical settings (restored from
-  /// the CSV metadata) and falls back to a dash when the file did not carry
-  /// them, so its parameter rows stay aligned with the channel cards.
-  List<(String, String)> _channelSettingMetrics(String channel) {
-    if (channel == 'ref') {
+  /// History entries carry the settings they were captured with. The live
+  /// acquisition stores them as well and falls back to the current device
+  /// parameters for measurements created without them. The reference card
+  /// uses its own stored vertical settings (restored from the CSV metadata)
+  /// and falls back to a dash when the file did not carry them, so its
+  /// parameter rows stay aligned with the channel cards.
+  List<(String, String)> _channelSettingMetrics(WaveformMeasurements m) {
+    if (m.channel == 'ref') {
       return [
         ('V/div', _formatVoltage(widget.referenceVdivVolts)),
         ('Offset', _formatVoltage(widget.referenceOffsetVolts)),
       ];
     }
-    final vdiv = widget.deviceParams?.vdivFor(channel);
+    final vdiv =
+        m.verticalScaleVoltsPerDiv ?? widget.deviceParams?.vdivFor(m.channel);
     if (vdiv == null) return const [];
+    final offset =
+        m.offsetVolts ?? widget.deviceParams?.voffsetFor(m.channel) ?? 0;
     return [
       ('V/div', _formatVoltage(vdiv)),
-      ('Offset', _formatVoltage(widget.deviceParams?.voffsetFor(channel) ?? 0)),
+      ('Offset', _formatVoltage(offset)),
     ];
   }
 
@@ -533,7 +689,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
   ];
 
   List<(String, String)> _pwmMetrics(WaveformMeasurements m) => [
-    ..._channelSettingMetrics(m.channel),
+    ..._channelSettingMetrics(m),
     ('Frequency', _formatFrequency(m.frequencyHz)),
     ('Duty', _formatPercent(m.dutyPercent)),
     ('Pulse mean', _formatSeconds(m.pulseWidthSeconds)),

@@ -22,8 +22,8 @@ class WaveformAcquisitionController {
   /// Number of analog channels of the connected instrument.
   final int Function() channelCount;
 
-  /// Maximum number of measurements kept per channel.
-  static const int _measurementHistoryLimit = 20;
+  /// Maximum number of previous acquisitions kept per channel.
+  static const int measurementHistoryLimit = 4;
 
   bool isAcquiring = false;
   bool isAcquiringWaveform = false;
@@ -48,8 +48,12 @@ class WaveformAcquisitionController {
   WaveformMeasurements? measurementsCh3;
   WaveformMeasurements? measurementsCh4;
 
-  /// Bounded measurement history per channel, used for the statistics line
-  /// in the measurement panel.
+  /// Bounded history of the previous acquisitions per channel, newest first.
+  ///
+  /// The live acquisition is not part of these lists; it is shown as
+  /// `current` in the measurement panel. Every new acquisition shifts the
+  /// previous current measurement to index 0 and drops the oldest entry once
+  /// [measurementHistoryLimit] is reached.
   final List<WaveformMeasurements> historyCh1 = [];
   final List<WaveformMeasurements> historyCh2 = [];
   final List<WaveformMeasurements> historyCh3 = [];
@@ -169,7 +173,24 @@ class WaveformAcquisitionController {
     }
   }
 
-  /// Appends the current measurements to the bounded per-channel history.
+  /// The live acquisition measurements as a tuple.
+  ///
+  /// The orchestrator reads it before it clears the previous capture so the
+  /// completed acquisition can be archived with [recordMeasurementHistory].
+  (
+    WaveformMeasurements?,
+    WaveformMeasurements?,
+    WaveformMeasurements?,
+    WaveformMeasurements?,
+  )
+  get currentMeasurementRecord =>
+      (measurementsCh1, measurementsCh2, measurementsCh3, measurementsCh4);
+
+  /// Pushes the previous acquisition measurements into the bounded per-channel
+  /// history.
+  ///
+  /// Entries are inserted newest first; once [measurementHistoryLimit] is
+  /// reached the oldest entry is dropped and the remaining entries shift.
   void recordMeasurementHistory(
     (
       WaveformMeasurements?,
@@ -181,9 +202,9 @@ class WaveformAcquisitionController {
   ) {
     void add(List<WaveformMeasurements> history, WaveformMeasurements? value) {
       if (value == null) return;
-      history.add(value);
-      if (history.length > _measurementHistoryLimit) {
-        history.removeAt(0);
+      history.insert(0, value);
+      if (history.length > measurementHistoryLimit) {
+        history.removeLast();
       }
     }
 
@@ -227,12 +248,13 @@ class WaveformAcquisitionController {
 
   /// Statistics over the stored measurement history.
   ///
-  /// Channels with only one stored acquisition are omitted: a standard
-  /// deviation needs at least two runs.
+  /// Channels without a stored acquisition are omitted. A single entry is
+  /// enough for the `mean`, `min` and `max` views; its standard deviation is
+  /// `null`.
   Map<String, WaveformChannelStatistics> measurementStatistics() {
     final statistics = <String, WaveformChannelStatistics>{};
     void add(String channel, List<WaveformMeasurements> history) {
-      if (history.length > 1) {
+      if (history.isNotEmpty) {
         statistics[channel] = measureChannelStatistics(history);
       }
     }
@@ -244,14 +266,13 @@ class WaveformAcquisitionController {
     return statistics;
   }
 
-  /// Longest stored history across all channels.
-  int get measurementHistoryCount {
-    var count = 0;
-    for (final history in [historyCh1, historyCh2, historyCh3, historyCh4]) {
-      if (history.length > count) count = history.length;
-    }
-    return count;
-  }
+  /// Stored previous acquisitions per channel, newest first.
+  Map<String, List<WaveformMeasurements>> get measurementHistory => {
+    'ch1': historyCh1,
+    'ch2': historyCh2,
+    'ch3': historyCh3,
+    'ch4': historyCh4,
+  };
 
   /// Clears the per-channel measurement history.
   void clearHistory() {

@@ -40,7 +40,10 @@ extension _HomeWaveformView on _OsciHomePageState {
     final timingWarningSignature = timingMismatches.isEmpty
         ? null
         : _referenceTimingWarningSignature(timingMismatches);
+    // Without a visible reference there is nothing to compare against, so
+    // hide the settings mismatch warning as well.
     final showTimingWarning =
+        _refVisible &&
         timingWarningSignature != null &&
         timingWarningSignature != _dismissedReferenceTimingWarning;
     return Padding(
@@ -112,7 +115,9 @@ extension _HomeWaveformView on _OsciHomePageState {
                         referenceOffsetVolts: _refOffsetVolts,
                         statistics: _measurementStatistics(),
                         deviceParams: _deviceParams,
-                        historyCount: _measurementHistoryCount(),
+                        history: _measurementHistory(),
+                        acquisitionGeneration: _acquisitionGeneration,
+                        onClearHistory: _clearChannelMeasurementHistory,
                         // The mask is derived from the reference; without a
                         // visible reference there is nothing to compare and
                         // the mask bar at the bottom is hidden as well.

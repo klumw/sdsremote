@@ -61,9 +61,15 @@ extension _HomeAcquisition on _OsciHomePageState {
   Map<String, WaveformChannelStatistics> _measurementStatistics() =>
       _acquisitionController.measurementStatistics();
 
-  /// Longest stored history across all channels.
-  int _measurementHistoryCount() =>
-      _acquisitionController.measurementHistoryCount;
+  /// Stored previous acquisitions per channel, newest first.
+  Map<String, List<WaveformMeasurements>> _measurementHistory() =>
+      _acquisitionController.measurementHistory;
+
+  /// Clears the per-channel measurement history shown in the channel cards.
+  void _clearChannelMeasurementHistory() {
+    if (!mounted) return;
+    _setState(() => _acquisitionController.clearHistory());
+  }
 
   /// Enabled live channels that can serve as a reference.
   Map<String, WaveformData> _enabledLiveChannels() =>

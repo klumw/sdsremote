@@ -33,6 +33,18 @@ class WaveformMeasurements {
   /// Channel identifier, `'ch1'` … `'ch4'`.
   final String channel;
 
+  /// Vertical scale in volts per division used for this acquisition.
+  ///
+  /// Stored with the measurement so a history entry can show the settings it
+  /// was captured with. `null` when the measurement was not taken from a raw
+  /// instrument acquisition, for example when it was derived from points.
+  final double? verticalScaleVoltsPerDiv;
+
+  /// Vertical offset in volts used for this acquisition.
+  ///
+  /// `null` under the same conditions as [verticalScaleVoltsPerDiv].
+  final double? offsetVolts;
+
   /// Highest and lowest sampled voltage.
   final double? vMax;
   final double? vMin;
@@ -90,6 +102,8 @@ class WaveformMeasurements {
 
   const WaveformMeasurements({
     required this.channel,
+    this.verticalScaleVoltsPerDiv,
+    this.offsetVolts,
     this.vMax,
     this.vMin,
     this.vPp,
@@ -231,6 +245,8 @@ WaveformMeasurements measureRawChannel({
   if (rawData.isEmpty) {
     return WaveformMeasurements(
       channel: channel,
+      verticalScaleVoltsPerDiv: vdiv,
+      offsetVolts: voffset,
       sampleCount: 0,
       notes: const ['no samples'],
     );
@@ -249,6 +265,8 @@ WaveformMeasurements measureRawChannel({
     series: series,
     hysteresisRatio: hysteresisRatio,
     maxPeriodRelativeStdDev: maxPeriodRelativeStdDev,
+    verticalScaleVoltsPerDiv: vdiv,
+    offsetVolts: voffset,
   );
 }
 
@@ -274,6 +292,8 @@ WaveformChannelStatistics measureChannelStatistics(
     }
   }
 
+  add('verticalScaleVoltsPerDiv', (m) => m.verticalScaleVoltsPerDiv);
+  add('offsetVolts', (m) => m.offsetVolts);
   add('vMax', (m) => m.vMax);
   add('vMin', (m) => m.vMin);
   add('vPp', (m) => m.vPp);
@@ -283,17 +303,95 @@ WaveformChannelStatistics measureChannelStatistics(
   add('vBase', (m) => m.vBase);
   add('frequencyHz', (m) => m.frequencyHz);
   add('periodSeconds', (m) => m.periodSeconds);
+  add('periodStdDevSeconds', (m) => m.periodStdDevSeconds);
   add('dutyPercent', (m) => m.dutyPercent);
   add('pulseWidthSeconds', (m) => m.pulseWidthSeconds);
+  add('pulseWidthMinSeconds', (m) => m.pulseWidthMinSeconds);
+  add('pulseWidthMaxSeconds', (m) => m.pulseWidthMaxSeconds);
+  add('pulseWidthStdDevSeconds', (m) => m.pulseWidthStdDevSeconds);
   add('riseTimeSeconds', (m) => m.riseTimeSeconds);
   add('fallTimeSeconds', (m) => m.fallTimeSeconds);
   add('overshootPercent', (m) => m.overshootPercent);
   add('undershootPercent', (m) => m.undershootPercent);
+  add('risingEdgeCount', (m) => m.risingEdgeCount.toDouble());
+  add('fallingEdgeCount', (m) => m.fallingEdgeCount.toDouble());
+  add('periodCount', (m) => m.periodCount.toDouble());
+  add('sampleCount', (m) => m.sampleCount.toDouble());
+  add('sampleIntervalSeconds', (m) => m.sampleIntervalSeconds);
 
   return WaveformChannelStatistics(
     channel: channel,
     measurementCount: measurements.length,
     metrics: metrics,
+  );
+}
+
+/// Aggregate value that [aggregateWaveformMeasurements] materializes.
+enum MeasurementAggregate {
+  /// Arithmetic mean of every stored acquisition.
+  mean,
+
+  /// Minimum over every stored acquisition.
+  min,
+
+  /// Maximum over every stored acquisition.
+  max,
+}
+
+/// Builds a [WaveformMeasurements] whose values are one aggregate of
+/// [statistics].
+///
+/// The measurement panel uses it to show the `mean`, `min` and `max` history
+/// entries. Integer counts are rounded from the aggregate value; metrics
+/// without a stored value stay `null`.
+WaveformMeasurements aggregateWaveformMeasurements(
+  WaveformChannelStatistics statistics,
+  MeasurementAggregate aggregate,
+) {
+  double? value(String key) {
+    final metric = statistics.metrics[key];
+    if (metric == null) return null;
+    return switch (aggregate) {
+      MeasurementAggregate.mean => metric.mean,
+      MeasurementAggregate.min => metric.min,
+      MeasurementAggregate.max => metric.max,
+    };
+  }
+
+  int count(String key) => value(key)?.round() ?? 0;
+
+  final acquisitionLabel = statistics.measurementCount == 1
+      ? '1 stored acquisition'
+      : '${statistics.measurementCount} stored acquisitions';
+  return WaveformMeasurements(
+    channel: statistics.channel,
+    verticalScaleVoltsPerDiv: value('verticalScaleVoltsPerDiv'),
+    offsetVolts: value('offsetVolts'),
+    vMax: value('vMax'),
+    vMin: value('vMin'),
+    vPp: value('vPp'),
+    vMean: value('vMean'),
+    vRms: value('vRms'),
+    vTop: value('vTop'),
+    vBase: value('vBase'),
+    frequencyHz: value('frequencyHz'),
+    periodSeconds: value('periodSeconds'),
+    periodStdDevSeconds: value('periodStdDevSeconds'),
+    periodCount: count('periodCount'),
+    dutyPercent: value('dutyPercent'),
+    pulseWidthSeconds: value('pulseWidthSeconds'),
+    pulseWidthMinSeconds: value('pulseWidthMinSeconds'),
+    pulseWidthMaxSeconds: value('pulseWidthMaxSeconds'),
+    pulseWidthStdDevSeconds: value('pulseWidthStdDevSeconds'),
+    riseTimeSeconds: value('riseTimeSeconds'),
+    fallTimeSeconds: value('fallTimeSeconds'),
+    overshootPercent: value('overshootPercent'),
+    undershootPercent: value('undershootPercent'),
+    risingEdgeCount: count('risingEdgeCount'),
+    fallingEdgeCount: count('fallingEdgeCount'),
+    sampleCount: count('sampleCount'),
+    sampleIntervalSeconds: value('sampleIntervalSeconds'),
+    notes: ['${aggregate.name} over $acquisitionLabel'],
   );
 }
 
@@ -321,6 +419,8 @@ WaveformMeasurements _measureSeries({
   required _SampleSeries series,
   required double hysteresisRatio,
   required double maxPeriodRelativeStdDev,
+  double? verticalScaleVoltsPerDiv,
+  double? offsetVolts,
 }) {
   final notes = <String>[];
   final n = series.length;
@@ -363,6 +463,8 @@ WaveformMeasurements _measureSeries({
     notes.add('no finite samples');
     return WaveformMeasurements(
       channel: channel,
+      verticalScaleVoltsPerDiv: verticalScaleVoltsPerDiv,
+      offsetVolts: offsetVolts,
       sampleCount: 0,
       sampleIntervalSeconds: series.sampleIntervalSeconds,
       notes: notes,
@@ -378,6 +480,8 @@ WaveformMeasurements _measureSeries({
     notes.add('flatline signal; dynamic measurements unavailable');
     return WaveformMeasurements(
       channel: channel,
+      verticalScaleVoltsPerDiv: verticalScaleVoltsPerDiv,
+      offsetVolts: offsetVolts,
       vMax: vMax,
       vMin: vMin,
       vPp: 0,
@@ -411,6 +515,8 @@ WaveformMeasurements _measureSeries({
     notes.add('no distinguishable high and low levels');
     return WaveformMeasurements(
       channel: channel,
+      verticalScaleVoltsPerDiv: verticalScaleVoltsPerDiv,
+      offsetVolts: offsetVolts,
       vMax: vMax,
       vMin: vMin,
       vPp: vPp,
@@ -679,6 +785,8 @@ WaveformMeasurements _measureSeries({
 
   return WaveformMeasurements(
     channel: channel,
+    verticalScaleVoltsPerDiv: verticalScaleVoltsPerDiv,
+    offsetVolts: offsetVolts,
     vMax: vMax,
     vMin: vMin,
     vPp: vPp,
