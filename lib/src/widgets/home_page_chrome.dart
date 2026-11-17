@@ -60,6 +60,7 @@ extension _HomeChrome on _OsciHomePageState {
   }
 
   void _togglePanel(ActivePanel panel) {
+    _dismissTimelapsePlayback();
     // Switching between top-bar panels always ends an assistant microphone
     // session; the microphone starts switched off when the next panel opens.
     unawaited(_voiceInputService.stop());

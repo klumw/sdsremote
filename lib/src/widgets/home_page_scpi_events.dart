@@ -12,6 +12,7 @@ extension _HomeScpiEvents on _OsciHomePageState {
     String? errorContext,
     Duration extraProcessingDelay = Duration.zero,
   }) async {
+    _dismissTimelapsePlayback();
     if (_isProcessingEvent || !_isOnline) return false;
 
     _isProcessingEvent = true;
@@ -66,6 +67,7 @@ extension _HomeScpiEvents on _OsciHomePageState {
   /// Generic handler for knob rotation (value changes).
   /// Sends `$$SY_FP <cmd>,1` when turned right or `$$SY_FP <cmd>,-1` when left.
   Future<void> _handleKnobChanged(KnobId knob, double newValue) async {
+    _dismissTimelapsePlayback();
     final prev = _knobPreviousValues[knob]!;
     if (newValue == prev || !_isOnline || _isProcessingEvent) return;
     final dir = newValue > prev ? 1 : -1;
@@ -96,6 +98,7 @@ extension _HomeScpiEvents on _OsciHomePageState {
   /// Generic handler for any button press (menu, vertical, horizontal, trigger, channel).
   /// Looks up the SCPI command from [buttonCommands] and sends it.
   Future<bool> _handleButtonPress(String buttonLabel) async {
+    _dismissTimelapsePlayback();
     final command = buttonCommands[buttonLabel];
     if (command == null) {
       AppLogger().log('Button "$buttonLabel" not implemented yet');

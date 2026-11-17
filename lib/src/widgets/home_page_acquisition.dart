@@ -31,8 +31,10 @@ extension _HomeAcquisition on _OsciHomePageState {
   /// chat) instead of switching to the waveform view. Background refreshes
   /// triggered by an AI scope command use it so the acquisition never
   /// navigates the user away from the conversation.
-  Future<void> _acquireWaveform({bool keepPanels = false}) =>
-      _acquisitionOrchestrator.acquireWaveform(keepPanels: keepPanels);
+  Future<void> _acquireWaveform({bool keepPanels = false}) {
+    _dismissTimelapsePlayback();
+    return _acquisitionOrchestrator.acquireWaveform(keepPanels: keepPanels);
+  }
 
   /// Measurements of the channels currently enabled for display.
   Map<String, WaveformMeasurements> _currentMeasurements() =>

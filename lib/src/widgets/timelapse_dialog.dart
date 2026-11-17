@@ -1,27 +1,57 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
 import '../timelapse/timelapse.dart';
+import '../timelapse/timelapse_library.dart';
+import 'confirm_dialog.dart';
 
-/// Dialog that collects the settings for a timelapse screen capture.
+/// Result returned by [TimelapseDialog].
+sealed class TimelapseDialogResult {
+  const TimelapseDialogResult();
+}
+
+/// Starts a new recording with [plan].
+final class TimelapseStartRequest extends TimelapseDialogResult {
+  const TimelapseStartRequest(this.plan);
+
+  final TimelapsePlan plan;
+}
+
+/// Plays the selected [run] in the Control Panel.
+final class TimelapsePlayRequest extends TimelapseDialogResult {
+  const TimelapsePlayRequest(this.run);
+
+  final TimelapseRun run;
+}
+
+/// Dialog that collects timelapse settings and lists saved runs.
 ///
-/// It returns a [TimelapsePlan] through `Navigator.pop`; the capture loop and
-/// file writing live in the home page.
+/// It returns a [TimelapseDialogResult] through `Navigator.pop`. The capture
+/// loop and file writing live in the home page; playback is driven by the
+/// Control Panel controller.
 class TimelapseDialog extends StatefulWidget {
-  /// Base directory the frames are written to (display only).
-  final String targetDirectory;
+  /// Supplies the saved runs and the base folder shown in the dialog.
+  final TimelapseLibrary library;
 
-  const TimelapseDialog({super.key, required this.targetDirectory});
+  const TimelapseDialog({super.key, required this.library});
 
   @override
   State<TimelapseDialog> createState() => _TimelapseDialogState();
 }
 
 class _TimelapseDialogState extends State<TimelapseDialog> {
+  static final DateFormat _dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
+
   late final TextEditingController _interval;
   late final TextEditingController _frames;
   late final TextEditingController _prefix;
   String? _error;
+
+  List<TimelapseRun> _runs = const [];
+  bool _loadingRuns = true;
+  String? _listError;
+  String? _deletingFolder;
 
   @override
   void initState() {
@@ -29,6 +59,7 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
     _interval = TextEditingController(text: '10');
     _frames = TextEditingController(text: '60');
     _prefix = TextEditingController(text: 'timelapse');
+    _loadRuns();
   }
 
   @override
@@ -42,8 +73,66 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
   /// Largest accepted interval (24 hours).
   static const int _maxIntervalSeconds = 86400;
 
-  /// Largest accepted frame count.
-  static const int _maxFrames = 10000;
+  Future<void> _loadRuns() async {
+    if (!mounted) return;
+    if (!_loadingRuns) {
+      setState(() {
+        _loadingRuns = true;
+        _listError = null;
+      });
+    }
+    try {
+      final runs = await widget.library.listRuns();
+      if (!mounted) return;
+      setState(() {
+        _runs = runs;
+        _loadingRuns = false;
+        _deletingFolder = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _listError = 'Loading timelapses failed: $e';
+        _loadingRuns = false;
+        _deletingFolder = null;
+      });
+    }
+  }
+
+  Future<void> _confirmDelete(TimelapseRun run) async {
+    if (_deletingFolder != null) return;
+    final frameLabel = run.frameCount == 1 ? 'frame' : 'frames';
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Delete timelapse?',
+      message:
+          'Delete the timelapse from ${_dateFormat.format(run.startedAt)} '
+          'with ${run.frameCount} $frameLabel? This cannot be undone.',
+      confirmLabel: 'Delete',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() {
+      _deletingFolder = run.folderName;
+      _listError = null;
+    });
+    try {
+      await widget.library.deleteRun(run);
+      if (!mounted) return;
+      _deletingFolder = null;
+      await _loadRuns();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _listError = 'Delete failed: $e';
+        _deletingFolder = null;
+      });
+    }
+  }
+
+  void _playRun(TimelapseRun run) {
+    if (!run.hasFrames) return;
+    Navigator.pop(context, TimelapsePlayRequest(run));
+  }
 
   void _submit() {
     final seconds = int.tryParse(_interval.text.trim());
@@ -55,19 +144,28 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
       );
       return;
     }
-    if (frames == null || frames < 1 || frames > _maxFrames) {
+    if (frames == null || frames < 1 || frames > maxTimelapseFrames) {
       setState(
-        () =>
-            _error = 'Enter a positive whole number of frames (1–$_maxFrames).',
+        () => _error =
+            'Enter a positive whole number of frames (1–$maxTimelapseFrames).',
+      );
+      return;
+    }
+    final total = Duration(seconds: seconds * frames);
+    if (total > maxTimelapseDuration) {
+      setState(
+        () => _error =
+            'The total recording time must not exceed '
+            '${maxTimelapseDuration.inHours} h.',
       );
       return;
     }
     final interval = Duration(seconds: seconds);
     final plan = buildTimelapsePlan(
       interval: interval,
-      duration: interval * frames,
+      duration: total,
       prefix: _prefix.text,
-      maxFrames: _maxFrames,
+      maxFrames: maxTimelapseFrames,
     );
     if (plan == null || plan.frameCount != frames) {
       setState(
@@ -76,10 +174,11 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
       );
       return;
     }
-    Navigator.pop(context, plan);
+    Navigator.pop(context, TimelapseStartRequest(plan));
   }
 
-  String get _summary {
+  /// Requested total recording time, or null when a field is invalid.
+  Duration? get _requestedTotal {
     final seconds = int.tryParse(_interval.text.trim());
     final frames = int.tryParse(_frames.text.trim());
     if (seconds == null ||
@@ -87,12 +186,41 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
         seconds > _maxIntervalSeconds ||
         frames == null ||
         frames < 1 ||
-        frames > _maxFrames) {
-      return '';
+        frames > maxTimelapseFrames) {
+      return null;
     }
-    final total = Duration(seconds: seconds * frames);
+    return Duration(seconds: seconds * frames);
+  }
+
+  String get _summary {
+    final total = _requestedTotal;
+    if (total == null) return '';
+    final seconds = int.parse(_interval.text.trim());
+    final frames = int.parse(_frames.text.trim());
     return '$frames frames every ${_formatDuration(Duration(seconds: seconds))} '
         '(${_formatDuration(total)} total)';
+  }
+
+  /// Explains a configured limit that disables the Start button.
+  String? get _limitWarning {
+    final seconds = int.tryParse(_interval.text.trim());
+    final frames = int.tryParse(_frames.text.trim());
+    if (frames != null && frames > maxTimelapseFrames) {
+      return 'Frames exceed the $maxTimelapseFrames-frame limit.';
+    }
+    if (seconds == null || frames == null || seconds < 1 || frames < 1) {
+      return null;
+    }
+    if (seconds > maxTimelapseDuration.inSeconds) {
+      return 'Total recording time exceeds the '
+          '${maxTimelapseDuration.inHours} h limit.';
+    }
+    final total = Duration(seconds: seconds * frames);
+    if (total > maxTimelapseDuration) {
+      return 'Total recording time exceeds the '
+          '${maxTimelapseDuration.inHours} h limit.';
+    }
+    return null;
   }
 
   String _formatDuration(Duration duration) {
@@ -109,7 +237,9 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final limitWarning = _limitWarning;
     return AlertDialog(
+      scrollable: true,
       backgroundColor: const Color(0xFF172A45),
       title: const Text('Timelapse', style: TextStyle(color: Colors.white)),
       content: SizedBox(
@@ -118,11 +248,13 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Captures the oscilloscope screen at a fixed interval and writes '
               'the frames as PNG files. Auto capture and the live screen are '
-              'stopped while the timelapse runs.',
-              style: TextStyle(color: Colors.white54, fontSize: 12),
+              'stopped while the timelapse runs. The total recording time is '
+              'limited to ${maxTimelapseDuration.inHours} hours and each run '
+              'to $maxTimelapseFrames frames.',
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
             const SizedBox(height: 12),
             Row(
@@ -165,9 +297,16 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
               _summary,
               style: const TextStyle(color: Colors.cyanAccent, fontSize: 12),
             ),
+            if (limitWarning != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                limitWarning,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ],
             const SizedBox(height: 8),
             Text(
-              'Folder: ${widget.targetDirectory}',
+              'Folder: ${widget.library.directory.path}',
               style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
             if (_error != null) ...[
@@ -175,6 +314,51 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
               Text(
                 _error!,
                 style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: Colors.white24),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Icon(
+                  Icons.video_library_outlined,
+                  size: 16,
+                  color: Colors.cyanAccent,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Saved timelapses',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (_deletingFolder != null)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _buildSavedRuns(),
+            if (_listError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _listError!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _loadingRuns ? null : _loadRuns,
+                  child: const Text('Retry'),
+                ),
               ),
             ],
           ],
@@ -185,8 +369,96 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Start')),
+        FilledButton(
+          onPressed: limitWarning == null ? _submit : null,
+          child: const Text('Start'),
+        ),
       ],
+    );
+  }
+
+  Widget _buildSavedRuns() {
+    if (_loadingRuns) {
+      return const SizedBox(
+        height: 80,
+        child: Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (_runs.isEmpty) {
+      if (_listError != null) return const SizedBox.shrink();
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          'No saved timelapses yet.',
+          style: TextStyle(color: Colors.white54, fontSize: 12),
+        ),
+      );
+    }
+    return SizedBox(
+      height: 180,
+      child: ListView.separated(
+        shrinkWrap: true,
+        itemCount: _runs.length,
+        separatorBuilder: (_, _) =>
+            const Divider(height: 1, color: Colors.white12),
+        itemBuilder: (context, index) => _buildRunRow(_runs[index]),
+      ),
+    );
+  }
+
+  Widget _buildRunRow(TimelapseRun run) {
+    final bool deleting = _deletingFolder == run.folderName;
+    final bool canPlay = run.hasFrames && !deleting;
+    final String frameLabel = run.frameCount == 1 ? 'frame' : 'frames';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          const Icon(Icons.movie_outlined, size: 18, color: Colors.cyanAccent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _dateFormat.format(run.startedAt),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${run.prefix} · ${run.frameCount} $frameLabel',
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: ValueKey('timelapse_play_${run.folderName}'),
+            tooltip: run.hasFrames
+                ? 'Play timelapse'
+                : 'No frames in this timelapse',
+            onPressed: canPlay ? () => _playRun(run) : null,
+            icon: const Icon(Icons.play_arrow, size: 20),
+            color: Colors.cyanAccent,
+            visualDensity: VisualDensity.compact,
+          ),
+          IconButton(
+            key: ValueKey('timelapse_delete_${run.folderName}'),
+            tooltip: 'Delete timelapse',
+            onPressed: deleting ? null : () => _confirmDelete(run),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            color: Colors.redAccent,
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
     );
   }
 

@@ -65,6 +65,8 @@ import 'waveform_analysis_view.dart';
 import 'ripple_noise_dialog.dart';
 import 'timelapse_dialog.dart';
 import '../timelapse/timelapse.dart';
+import '../timelapse/timelapse_library.dart';
+import '../timelapse/timelapse_playback_controller.dart';
 import '../ai/ai_chat_service.dart';
 import '../ai/ai_settings.dart';
 import '../ai/control_panel_chat_controller.dart';
@@ -405,6 +407,10 @@ class _OsciHomePageState extends State<OsciHomePage>
   TimelapseSession? _timelapseSession;
   Completer<void>? _timelapseStop;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _timelapseSnackBar;
+
+  /// Playback state for saved timelapse runs shown in the Control Panel.
+  final TimelapsePlaybackController _timelapsePlayback =
+      TimelapsePlaybackController();
 
   /// Width of the Waveform AI panel; twice the 300 px Device Parameters panel.
   static const double _waveformAiPanelWidth = 600;
@@ -763,6 +769,7 @@ class _OsciHomePageState extends State<OsciHomePage>
     _pingTimer?.cancel();
     _refreshTimer?.cancel();
     _autoCaptureTimer?.cancel();
+    _timelapsePlayback.dispose();
     _liveScreenController.dispose();
     _spectrumController.dispose();
     _closeInstrument();

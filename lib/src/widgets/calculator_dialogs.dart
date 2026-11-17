@@ -14,6 +14,7 @@ import '../calculator/calc_units.dart';
 import '../calculator/calc_value.dart';
 import '../calculator/calc_workspace_store.dart';
 import '../calculator/calculator_controller.dart';
+import 'confirm_dialog.dart';
 import 'sensor_calibration_dialog.dart';
 
 // =============================================================================
@@ -1470,32 +1471,6 @@ class _ImportWorkspaceDialogState extends State<_ImportWorkspaceDialog> {
       ],
     );
   }
-}
-
-Future<bool> showConfirmDialog(
-  BuildContext context, {
-  required String title,
-  required String message,
-  String confirmLabel = 'Continue',
-}) async {
-  final result = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text(confirmLabel),
-        ),
-      ],
-    ),
-  );
-  return result == true;
 }
 
 /// Lets the user pick a stored variable and returns its name.

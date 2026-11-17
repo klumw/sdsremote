@@ -10,8 +10,10 @@ import '../ai/control_panel_chat_controller.dart';
 import '../app/app_config.dart' show KnobId, autoSetupButtonLabel;
 import '../app/screen_settings.dart';
 import '../devices/device_agent_context.dart';
+import '../timelapse/timelapse_playback_controller.dart';
 import '../voice/voice_input_service.dart';
 import 'control_panel_chat_overlay.dart';
+import 'timelapse_player_overlay.dart';
 
 /// A widget that renders a physical oscilloscope control panel overlay
 /// on top of a screenshot image.
@@ -104,6 +106,11 @@ class PhysicalControlPanel extends StatelessWidget {
   /// Shared microphone service for the Control Panel assistant.
   final VoiceInputService? voiceInput;
 
+  /// Playback state of a saved timelapse shown in place of the screenshot.
+  ///
+  /// When null, the player overlay and the white frame border are disabled.
+  final TimelapsePlaybackController? timelapsePlayback;
+
   const PhysicalControlPanel({
     super.key,
     required this.isOnline,
@@ -139,6 +146,7 @@ class PhysicalControlPanel extends StatelessWidget {
     this.vxi11Host,
     this.instrumentDeviceContext,
     this.voiceInput,
+    this.timelapsePlayback,
   });
 
   /// Input is locked while a SCPI event is being processed or while the
@@ -158,31 +166,7 @@ class PhysicalControlPanel extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Flexible(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onSecondaryTapDown: onDisplaySettingsRequested == null
-                              ? null
-                              : (details) => onDisplaySettingsRequested!(
-                                  details.globalPosition,
-                                ),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: const Color(0xFF475569),
-                                width: 2.0,
-                              ),
-                            ),
-                            child: _buildScreenImage(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                Flexible(child: _buildDisplayArea()),
                 // Bottom Bar (Soft keys)
                 Container(
                   height: 50, // Reduced height for tighter fit
@@ -588,6 +572,108 @@ class PhysicalControlPanel extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  /// Builds the display area and rebuilds it when the timelapse playback
+  /// state changes.
+  Widget _buildDisplayArea() {
+    final controller = timelapsePlayback;
+    if (controller == null) return _buildDisplayContent();
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => _buildDisplayContent(),
+    );
+  }
+
+  /// Renders the screenshot/live view or the active timelapse frame with its
+  /// control overlay. The white border marks a timelapse image.
+  Widget _buildDisplayContent() {
+    final controller = timelapsePlayback;
+    final bool playbackActive = controller?.isActive ?? false;
+    return Row(
+      children: [
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onSecondaryTapDown: onDisplaySettingsRequested == null
+                ? null
+                : (details) {
+                    controller?.dismiss();
+                    onDisplaySettingsRequested!(details.globalPosition);
+                  },
+            child: Container(
+              key: const ValueKey('control_panel_display'),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: playbackActive
+                      ? Colors.white
+                      : const Color(0xFF475569),
+                  width: 2.0,
+                ),
+              ),
+              child: Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  if (playbackActive)
+                    _buildPlaybackFrame(controller!)
+                  else
+                    _buildScreenImage(),
+                  if (playbackActive)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: TimelapsePlayerOverlay(controller: controller!),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Renders the current timelapse frame from disk.
+  Widget _buildPlaybackFrame(TimelapsePlaybackController controller) {
+    final file = controller.currentFrame;
+    final Widget image;
+    if (file == null) {
+      image = _buildFrameErrorPlaceholder();
+    } else {
+      image = Image.file(
+        file,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) =>
+            _buildFrameErrorPlaceholder(),
+      );
+    }
+    if (screenSettings.isNeutral) return image;
+    return ColorFiltered(
+      colorFilter: ColorFilter.matrix(screenSettings.toColorMatrix()),
+      child: image,
+    );
+  }
+
+  Widget _buildFrameErrorPlaceholder() {
+    return Container(
+      color: const Color(0xFF0A192F),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(24),
+      child: const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.broken_image_outlined, color: Colors.white54, size: 40),
+          SizedBox(height: 8),
+          Text(
+            'Unable to load frame',
+            style: TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1232,7 +1318,12 @@ class PhysicalControlPanel extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: available ? controller!.toggleOpen : null,
+          onTap: available
+              ? () {
+                  timelapsePlayback?.dismiss();
+                  controller!.toggleOpen();
+                }
+              : null,
           borderRadius: BorderRadius.circular(4),
           child: Ink(
             height: 30,
@@ -1291,7 +1382,12 @@ class PhysicalControlPanel extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: disabled ? null : onTimelapsePressed,
+          onTap: disabled
+              ? null
+              : () {
+                  timelapsePlayback?.dismiss();
+                  onTimelapsePressed!();
+                },
           borderRadius: BorderRadius.circular(4),
           child: Ink(
             height: 30,
@@ -1350,7 +1446,12 @@ class PhysicalControlPanel extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: disabled ? null : () => onAutoCaptureChanged!(!enabled),
+          onTap: disabled
+              ? null
+              : () {
+                  timelapsePlayback?.dismiss();
+                  onAutoCaptureChanged!(!enabled);
+                },
           borderRadius: BorderRadius.circular(4),
           child: Ink(
             height: 30,
@@ -1405,7 +1506,12 @@ class PhysicalControlPanel extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: disabled ? null : () => onLiveChanged!(!enabled),
+          onTap: disabled
+              ? null
+              : () {
+                  timelapsePlayback?.dismiss();
+                  onLiveChanged!(!enabled);
+                },
           borderRadius: BorderRadius.circular(4),
           child: Ink(
             height: 30,

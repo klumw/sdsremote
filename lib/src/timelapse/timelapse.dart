@@ -35,24 +35,37 @@ class TimelapsePlan {
   }
 }
 
+/// Maximum number of frames accepted for one timelapse run.
+const int maxTimelapseFrames = 1000;
+
+/// Maximum total recording time of one timelapse run.
+const Duration maxTimelapseDuration = Duration(hours: 24);
+
 /// Builds a plan for [interval] and [duration].
 ///
 /// Returns null when the interval is not positive, the duration is shorter
 /// than one interval, or no frame fits. The frame count is clamped to
-/// [maxFrames].
+/// [maxFrames] and to the frames that fit into [maxDuration], and defaults
+/// to [maxTimelapseFrames] / [maxTimelapseDuration].
 TimelapsePlan? buildTimelapsePlan({
   required Duration interval,
   required Duration duration,
   String prefix = 'timelapse',
-  int maxFrames = 10000,
+  int maxFrames = maxTimelapseFrames,
+  Duration maxDuration = maxTimelapseDuration,
 }) {
   if (interval <= Duration.zero || duration < interval) return null;
-  if (maxFrames < 1) return null;
-  final frames = duration.inMilliseconds ~/ interval.inMilliseconds;
+  if (maxFrames < 1 || maxDuration <= Duration.zero) return null;
+  var frames = duration.inMilliseconds ~/ interval.inMilliseconds;
+  if (frames < 1) return null;
+  final framesWithinDuration =
+      maxDuration.inMilliseconds ~/ interval.inMilliseconds;
+  if (frames > maxFrames) frames = maxFrames;
+  if (frames > framesWithinDuration) frames = framesWithinDuration;
   if (frames < 1) return null;
   return TimelapsePlan(
     interval: interval,
-    frameCount: frames > maxFrames ? maxFrames : frames,
+    frameCount: frames,
     prefix: _sanitizePrefix(prefix),
   );
 }

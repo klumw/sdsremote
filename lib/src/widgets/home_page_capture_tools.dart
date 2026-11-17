@@ -50,20 +50,28 @@ extension _HomeCaptureTools on _OsciHomePageState {
     await _acquireWaveform();
   }
 
-  /// Opens the timelapse settings dialog and starts the run.
+  /// Opens the timelapse settings and saved-run dialog.
   Future<void> _showTimelapseDialog() async {
     if (!_isOnline) {
       _showErrorSnackBar('Device is offline');
       return;
     }
-    final plan = await showDialog<TimelapsePlan>(
+    _dismissTimelapsePlayback();
+    final result = await showDialog<TimelapseDialogResult>(
       context: context,
-      builder: (_) =>
-          TimelapseDialog(targetDirectory: AppPaths.timelapseDirectory.path),
+      builder: (_) => TimelapseDialog(library: TimelapseLibrary()),
     );
-    if (plan == null || !mounted) return;
-    await _runTimelapse(plan);
+    if (result == null || !mounted) return;
+    switch (result) {
+      case TimelapseStartRequest(:final plan):
+        await _runTimelapse(plan);
+      case TimelapsePlayRequest(:final run):
+        _timelapsePlayback.start(run);
+    }
   }
+
+  /// Leaves timelapse playback and restores the normal screenshot display.
+  void _dismissTimelapsePlayback() => _timelapsePlayback.dismiss();
 
   /// Aborts a running timelapse immediately, including the current interval
   /// wait.
@@ -84,6 +92,7 @@ extension _HomeCaptureTools on _OsciHomePageState {
       _showInfoSnackBar('Another capture is running. Try again afterwards.');
       return;
     }
+    _dismissTimelapsePlayback();
     _stopAutoCapture();
     _restoreLiveOnPanelReturn = false;
     _stopVncLive(fetchScreen: false, restoreAutoCapture: false);
@@ -92,10 +101,7 @@ extension _HomeCaptureTools on _OsciHomePageState {
     final Directory runDirectory;
     try {
       final base = await AppPaths.getOrCreateTimelapseDir();
-      runDirectory = await Directory(
-        '${base.path}${Platform.pathSeparator}'
-        '${timelapseRunFolderName(DateTime.now())}',
-      ).create(recursive: true);
+      runDirectory = await createTimelapseRunDirectory(base, DateTime.now());
     } catch (e) {
       AppLogger().error('Timelapse folder error: $e');
       _showErrorSnackBar('Timelapse folder error: $e');

@@ -400,6 +400,7 @@ extension _HomeWaveformView on _OsciHomePageState {
       vxi11Host: _ipAddress,
       instrumentDeviceContext: _sdsDeviceContext,
       voiceInput: _voiceInputService,
+      timelapsePlayback: _timelapsePlayback,
     );
   }
 

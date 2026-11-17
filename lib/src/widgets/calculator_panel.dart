@@ -25,6 +25,7 @@ import 'calculator_chat_panel.dart';
 import 'calculator_dialogs.dart';
 import 'calculator_keypad.dart';
 import 'calculator_side_panels.dart';
+import 'confirm_dialog.dart';
 
 class CalculatorPanel extends StatefulWidget {
   const CalculatorPanel({super.key, required this.controller});
