@@ -14,17 +14,17 @@ import '../voice/voice_input_service.dart';
 import 'control_panel_chat_overlay.dart';
 
 /// A widget that renders a physical oscilloscope control panel overlay
-/// on top of a screen dump image.
+/// on top of a screenshot image.
 class PhysicalControlPanel extends StatelessWidget {
   /// Fixed brightness offset added to the live VNC frame.
   ///
-  /// The instrument's VNC stream is darker than a screen dump, so the offset
+  /// The instrument's VNC stream is darker than a screenshot, so the offset
   /// keeps both views visually equal under the default settings.
   static const double vncLiveBrightnessBoost = 0.20;
 
   final bool isOnline;
   final bool isProcessingEvent;
-  final Uint8List screenDump;
+  final Uint8List screenshot;
   final bool ch1Enabled;
   final bool ch2Enabled;
 
@@ -64,7 +64,7 @@ class PhysicalControlPanel extends StatelessWidget {
   final bool showLiveButton;
 
   /// Whether the live screen is currently displayed instead of the captured
-  /// screen dump.
+  /// screenshot.
   final bool liveEnabled;
 
   /// Whether the live screen can be switched on. False after the VNC server
@@ -108,7 +108,7 @@ class PhysicalControlPanel extends StatelessWidget {
     super.key,
     required this.isOnline,
     this.isProcessingEvent = false,
-    required this.screenDump,
+    required this.screenshot,
     required this.ch1Enabled,
     required this.ch2Enabled,
     this.channelCount = 2,
@@ -150,7 +150,7 @@ class PhysicalControlPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        // Left Side: Display Area (now contains the actual screen dump)
+        // Left Side: Display Area (now contains the actual screenshot)
         Expanded(
           flex: 6,
           child: Container(
@@ -591,7 +591,7 @@ class PhysicalControlPanel extends StatelessWidget {
     );
   }
 
-  /// Renders the live VNC frame or the last screen dump.
+  /// Renders the live VNC frame or the last screenshot.
   ///
   /// The display brightness and contrast are applied with a GPU color matrix,
   /// so slider changes take effect without re-encoding the image. Neutral
@@ -605,12 +605,12 @@ class PhysicalControlPanel extends StatelessWidget {
             filterQuality: FilterQuality.high,
           )
         : Image.memory(
-            screenDump,
+            screenshot,
             fit: BoxFit.contain,
             filterQuality: FilterQuality.high,
             gaplessPlayback: true,
           );
-    // The VNC stream is darker than a screen dump, so the live view gets a
+    // The VNC stream is darker than a screenshot, so the live view gets a
     // fixed brightness offset on top of the shared display settings.
     final settings = live
         ? ScreenSettings(

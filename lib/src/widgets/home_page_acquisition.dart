@@ -7,10 +7,10 @@ extension _HomeAcquisition on _OsciHomePageState {
 
   bool get _isAcquiringWaveform => _acquisitionController.isAcquiringWaveform;
 
-  Uint8List? get _screenDump => _acquisitionController.screenDump;
+  Uint8List? get _screenshot => _acquisitionController.screenshot;
 
-  DateTime? get _screenDumpCapturedAt =>
-      _acquisitionController.screenDumpCapturedAt;
+  DateTime? get _screenshotCapturedAt =>
+      _acquisitionController.screenshotCapturedAt;
 
   WaveformData? get _waveformCh1 => _acquisitionController.ch1;
   WaveformData? get _waveformCh2 => _acquisitionController.ch2;
@@ -22,8 +22,8 @@ extension _HomeAcquisition on _OsciHomePageState {
   int get _acquisitionGeneration =>
       _acquisitionController.acquisitionGeneration;
 
-  Future<void> _acquireScreenDump({bool keepPanels = false}) =>
-      _acquisitionOrchestrator.acquireScreenDump(keepPanels: keepPanels);
+  Future<void> _acquireScreenshot({bool keepPanels = false}) =>
+      _acquisitionOrchestrator.acquireScreenshot(keepPanels: keepPanels);
 
   /// Acquires a new waveform and updates the analysis view.
   ///

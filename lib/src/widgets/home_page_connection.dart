@@ -253,7 +253,7 @@ extension _HomeConnection on _OsciHomePageState {
     bool reschedule = false,
   }) {
     // While the live screen streams the current display there is no point in
-    // fetching SCPI screen dumps; the VNC stream already shows every change.
+    // fetching SCPI screenshots; the VNC stream already shows every change.
     if (_vncLive) return;
     if (_refreshPending && !reschedule) return;
     _refreshPending = true;
@@ -263,15 +263,15 @@ extension _HomeConnection on _OsciHomePageState {
       () {
         _refreshPending = false;
         if (mounted && _isOnline && !_isAcquiringWaveform && !_bodeIsRunning) {
-          _acquireScreenDump(keepPanels: true);
+          _acquireScreenshot(keepPanels: true);
         }
       },
     );
   }
 
   /// Starts or stops the periodic screen capture requested by the toggle at
-  /// the bottom right of the Control Panel. While enabled, a fresh screen
-  /// dump is fetched every [_autoCaptureInterval].
+  /// the bottom right of the Control Panel. While enabled, a fresh
+  /// screenshot is fetched every [_autoCaptureInterval].
   void _setAutoCaptureEnabled(bool enabled) {
     // The periodic capture and the live screen are mutually exclusive; the
     // toggle is disabled in the UI while live, this guards programmatic calls.
@@ -291,11 +291,11 @@ extension _HomeConnection on _OsciHomePageState {
             _isAcquiringWaveform ||
             _bodeIsRunning ||
             _timelapseRunning ||
-            _screenDump == null ||
+            _screenshot == null ||
             _activePanel != ActivePanel.none) {
           return;
         }
-        _acquireScreenDump(keepPanels: true);
+        _acquireScreenshot(keepPanels: true);
       },
     );
   }

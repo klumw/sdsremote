@@ -228,7 +228,7 @@ Two toggle switches control default export behavior across the application:
 
 * **Save CSV data** — Controls whether the Data Logger and the Bode Plot also write a CSV file when you save their PDF report. It has no effect on the Waveform view: saving a waveform always writes both a PDF report and a CSV file (see [8.7 Saving Waveform Data](#87-saving-waveform-data)).
 * **Ask for filename on save** — When enabled, a dialog prompts for a custom filename prefix before each save operation, including PDF reports created by the Waveform AI assistant.
-  When disabled, default prefixes are used (for example `screen_dump_report`, `waveform_report`, `waveform_data`, `data_logging_report`, `data_logger_data`, `bode_plot_report` and `bode_plot_data`).  
+  When disabled, default prefixes are used (for example `screenshot_report`, `waveform_report`, `waveform_data`, `data_logging_report`, `data_logger_data`, `bode_plot_report` and `bode_plot_data`).  
   A numeric suffix is always appended to avoid overwriting existing files, regardless of this setting.
 
 The following table shows which files each save action writes:
@@ -1653,7 +1653,7 @@ Click a soft key to activate the corresponding on-screen function. The soft keys
 
 On four-channel instruments connected over the network, a **Live** toggle appears next to the automatic screen capture toggle below the screen.
 It streams the display from the oscilloscope and updates continuously.
-While Live is active, automatic screen capture is disabled and no screen dumps are fetched after SCPI commands.
+While Live is active, automatic screen capture is disabled and no screenshots are fetched after SCPI commands.
 
 The live screen is not available over USB connections or on two-channel models.
 
@@ -1785,7 +1785,7 @@ Describe the desired setup in plain language, for example:
 
 The assistant can press buttons and turn knobs, set channel, timebase and trigger values, run Auto Setup, and read live measurements. It asks a clarifying question when a channel, value or unit is missing, and reports results in plain language without SCPI commands or raw device responses.
 
-The capture commands `record`, `update` and `snapshot` fetch a fresh screen dump of the current oscilloscope display without a model round trip ([4.2 AI Chat Interface](#42-ai-chat-interface)). The assistant can also read the current waveform summary to explain measurement values and suggest better settings.
+The capture commands `record`, `update` and `snapshot` fetch a fresh screenshot of the current oscilloscope display without a model round trip ([4.2 AI Chat Interface](#42-ai-chat-interface)). The assistant can also read the current waveform summary to explain measurement values and suggest better settings.
 
 ---
 

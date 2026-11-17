@@ -193,10 +193,10 @@ class AppPaths {
   /// If `[baseName].[extension]` already exists, appends `(1)`, `(2)`, etc.
   /// before the extension until a free name is found.
   ///
-  /// Example: `getUniqueFilePath(dir, 'screen_dump', 'png')`
-  ///   -> `screen_dump.png` if free,
-  ///   -> `screen_dump(1).png` if taken,
-  ///   -> `screen_dump(2).png` if both taken, etc.
+  /// Example: `getUniqueFilePath(dir, 'screenshot', 'png')`
+  ///   -> `screenshot.png` if free,
+  ///   -> `screenshot(1).png` if taken,
+  ///   -> `screenshot(2).png` if both taken, etc.
   static Future<File> getUniqueFilePath(
     Directory directory,
     String baseName,

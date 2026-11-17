@@ -129,8 +129,8 @@ extension _HomeCaptureTools on _OsciHomePageState {
         if (fileName == null) break;
         final instr = await _getInstrument();
         if (instr == null) throw Exception('Device is offline');
-        final data = await instr.getScreenDump();
-        final processed = await compute(processScreenDump, data);
+        final data = await instr.getScreenshot();
+        final processed = await compute(processScreenshot, data);
         await File(
           '${runDirectory.path}${Platform.pathSeparator}$fileName',
         ).writeAsBytes(processed);

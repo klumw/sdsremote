@@ -6,7 +6,7 @@ import 'app_paths.dart';
 /// Brightness and contrast applied to the Control Panel screenshot and the
 /// live VNC stream.
 ///
-/// The values only affect the rendered image. The captured screen dump bytes
+/// The values only affect the rendered image. The captured screenshot bytes
 /// used for reports stay untouched.
 class ScreenSettings {
   /// Brightness offset in the range [minBrightness]..[maxBrightness].

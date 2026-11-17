@@ -13,7 +13,7 @@ class UsbtmcContext {
   /// Older firmware (e.g. 8.2.6.1.37R9) only handled short read requests
   /// reliably; larger requests could wedge the USB interface until the
   /// instrument was unplugged and replugged. Firmware 8.1.6.1.37R17 tolerates
-  /// 8192-byte requests, and the old 48-byte limit made screen dumps take
+  /// 8192-byte requests, and the old 48-byte limit made screenshots take
   /// about 85 seconds. 8192 bytes keeps the round-trip count low (SCDP about
   /// 0.9 s, a 100k-point waveform about 60 ms) and was stable in repeated
   /// tests. If an instrument with older firmware fails on reads, update its

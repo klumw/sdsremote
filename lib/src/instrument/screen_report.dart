@@ -63,7 +63,7 @@ class ScreenReportInfo {
   /// Connection description, e.g. `USB` or `192.168.178.91 (VXI-11)`.
   final String? connection;
 
-  /// Whether the screenshot is a live VNC frame instead of a screen dump.
+  /// Whether the image is a live VNC frame instead of an SCDP screenshot.
   final bool live;
 
   /// Horizontal scale in seconds per division, or null when unknown.
@@ -140,7 +140,7 @@ class ScreenReport {
             ),
           pw.Text(
             'Capture Mode: '
-            '${info.live ? 'Live screen (VNC)' : 'Screen dump (SCDP)'}',
+            '${info.live ? 'Live screen (VNC)' : 'Screenshot (SCDP)'}',
             style: const pw.TextStyle(fontSize: 12),
           ),
           pw.SizedBox(height: 20),

@@ -11,10 +11,10 @@ import 'input_history.dart';
 import 'tools/macro_tools.dart';
 import 'tools/vxi11_tool.dart';
 
-/// Fetches a fresh Control Panel screen dump.
+/// Fetches a fresh Control Panel screenshot.
 ///
 /// Returns a map with `success: true` or an `error` message.
-typedef ScreenDumpRefreshCallback = Future<Map<String, dynamic>> Function();
+typedef ScreenshotRefreshCallback = Future<Map<String, dynamic>> Function();
 
 /// Owns the Control Panel's AI conversation.
 ///
@@ -45,14 +45,14 @@ class ControlPanelChatController extends ChangeNotifier {
   DeviceAgentContext? _instrumentDeviceContext;
   MacroOscilloscopeStatusReader? _readOscilloscopeStatus;
   ScpiCommandCallback? _onCommandSent;
-  ScreenDumpRefreshCallback? _refreshScreenDump;
+  ScreenshotRefreshCallback? _refreshScreenshot;
 
   /// Whether the agent has handled at least one request in the current
   /// session.
   ///
   /// During an ongoing dialog every user message must reach the model, even a
   /// short confirmation such as "bitte aufnehmen". Only a fresh session uses
-  /// the local screen-dump shortcut; otherwise the reply would be swallowed
+  /// the local screenshot shortcut; otherwise the reply would be swallowed
   /// and the dialog would end without the new screen content.
   bool _hasAgentConversation = false;
 
@@ -107,13 +107,13 @@ class ControlPanelChatController extends ChangeNotifier {
     _onCommandSent = onCommandSent;
   }
 
-  /// Registers the source of a fresh screen dump for short capture commands
+  /// Registers the source of a fresh screenshot for short capture commands
   /// such as "snapshot" or "Aufnahme".
   ///
   /// The callback is read dynamically, so it may be registered before or after
   /// [configure].
-  void attachScreenDumpRefresh(ScreenDumpRefreshCallback refreshScreenDump) {
-    _refreshScreenDump = refreshScreenDump;
+  void attachScreenshotRefresh(ScreenshotRefreshCallback refreshScreenshot) {
+    _refreshScreenshot = refreshScreenshot;
   }
 
   /// Cancels an in-flight response without changing the transcript.
@@ -211,14 +211,14 @@ class ControlPanelChatController extends ChangeNotifier {
 
     _inputHistory.record(trimmed);
 
-    // Short capture commands fetch a new screen dump without a model round
+    // Short capture commands fetch a new screenshot without a model round
     // trip, so "Aufnahme", "record", "update" and "snapshot" always work in a
     // fresh session. During an ongoing dialog the same words can be the
     // user's answer to the agent's proposed next step. Intercepting that
     // reply locally would end the dialog and leave the agent without the new
     // screen content, so route it to the model instead.
     if (!_hasAgentConversation && isCaptureCommand(trimmed)) {
-      await _runScreenDumpCommand(trimmed);
+      await _runScreenshotCommand(trimmed);
       return;
     }
 
@@ -281,9 +281,9 @@ class ControlPanelChatController extends ChangeNotifier {
 
   /// Handles a short capture command without calling the AI model.
   ///
-  /// The command fetches a new screen dump and reports the result in the
+  /// The command fetches a new screenshot and reports the result in the
   /// transcript.
-  Future<void> _runScreenDumpCommand(String trimmed) async {
+  Future<void> _runScreenshotCommand(String trimmed) async {
     _messages.add(<String, String>{'role': 'user', 'content': trimmed});
     final aiMessage = <String, String>{'role': 'ai', 'content': ''};
     _messages.add(aiMessage);
@@ -292,9 +292,9 @@ class ControlPanelChatController extends ChangeNotifier {
     final generation = _generation;
     notifyListeners();
 
-    final refresh = _refreshScreenDump;
+    final refresh = _refreshScreenshot;
     if (refresh == null) {
-      aiMessage['content'] = 'The screen dump is not available.';
+      aiMessage['content'] = 'The screenshot is not available.';
     } else {
       try {
         final result = await refresh();
@@ -303,12 +303,12 @@ class ControlPanelChatController extends ChangeNotifier {
         }
         aiMessage['content'] = result['error'] != null
             ? '${result['error']}'
-            : 'Screen dump updated.';
+            : 'Screenshot updated.';
       } catch (error) {
         if (_disposed || generation != _generation || _cancelRequested) {
           return;
         }
-        aiMessage['content'] = 'Failed to update the screen dump: $error';
+        aiMessage['content'] = 'Failed to update the screenshot: $error';
       }
     }
     _isChatting = false;

@@ -5,11 +5,11 @@ import 'package:image/image.dart' as img;
 import 'waveform_converter.dart';
 import 'waveform_models.dart';
 
-/// Processes a raw screen dump (BMP) by decoding it, applying slight contrast
+/// Processes a raw screenshot (BMP) by decoding it, applying slight contrast
 /// reduction, and re-encoding as PNG.
 ///
 /// This function is designed to be used with [Isolate.spawn] / [compute].
-Uint8List processScreenDump(Uint8List data) {
+Uint8List processScreenshot(Uint8List data) {
   final img.Image? decoded = img.decodeImage(data);
   if (decoded == null) return data;
   // Apply slight contrast reduction for better visibility

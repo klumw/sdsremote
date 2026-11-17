@@ -27,10 +27,10 @@ class WaveformAcquisitionController {
 
   bool isAcquiring = false;
   bool isAcquiringWaveform = false;
-  Uint8List? screenDump;
+  Uint8List? screenshot;
 
-  /// Time the current [screenDump] was captured, shown in the PDF report.
-  DateTime? screenDumpCapturedAt;
+  /// Time the current [screenshot] was captured, shown in the PDF report.
+  DateTime? screenshotCapturedAt;
 
   WaveformData? ch1;
   WaveformData? ch2;

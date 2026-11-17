@@ -365,7 +365,7 @@ extension _HomeWaveformView on _OsciHomePageState {
     return PhysicalControlPanel(
       isOnline: _isOnline,
       isProcessingEvent: _isProcessingEvent,
-      screenDump: _screenDump!,
+      screenshot: _screenshot!,
       ch1Enabled: _ch1Enabled,
       ch2Enabled: _ch2Enabled,
       channelCount: _numChannels,

@@ -12,7 +12,7 @@ import 'waveform_acquisition_controller.dart';
 import 'waveform_models.dart';
 import 'waveform_processing.dart';
 
-/// Drives the screen-dump and waveform acquisition flows.
+/// Drives the screenshot and waveform acquisition flows.
 ///
 /// The orchestrator owns the sequencing (panel switching, live-screen
 /// handover, SCPI transfer, result application); the home page supplies the
@@ -85,7 +85,7 @@ class AcquisitionOrchestrator {
   final void Function(String message) showError;
   final void Function() notify;
 
-  Future<void> acquireScreenDump({bool keepPanels = false}) async {
+  Future<void> acquireScreenshot({bool keepPanels = false}) async {
     if (acquisition.isAcquiring ||
         acquisition.isAcquiringWaveform ||
         isTimelapseRunning()) {
@@ -108,13 +108,13 @@ class AcquisitionOrchestrator {
 
       setOnline(true);
       notify();
-      final data = await instr.getScreenDump();
+      final data = await instr.getScreenshot();
 
-      final processedData = await compute(processScreenDump, data);
+      final processedData = await compute(processScreenshot, data);
 
       if (isMounted()) {
-        acquisition.screenDump = processedData;
-        acquisition.screenDumpCapturedAt = DateTime.now();
+        acquisition.screenshot = processedData;
+        acquisition.screenshotCapturedAt = DateTime.now();
         acquisition.ch1 = null;
         acquisition.ch2 = null;
         acquisition.ch3 = null;
@@ -235,8 +235,8 @@ class AcquisitionOrchestrator {
       if (triggerSourceQueried) {
         setTriggerSourceChannel(triggerSourceChannel);
       }
-      acquisition.screenDump = null;
-      acquisition.screenDumpCapturedAt = null;
+      acquisition.screenshot = null;
+      acquisition.screenshotCapturedAt = null;
       setOnline(true);
       setWaveformAcquired(true);
       acquisition.lastRawData = raw;

@@ -3,10 +3,10 @@ part of 'home_page.dart';
 // Stage A extraction from home_page.dart. Do not add imports here.
 
 extension _HomeSaveExport on _OsciHomePageState {
-  /// Whether the standard save (screen dump or waveform) is available.
+  /// Whether the standard save (screenshot or waveform) is available.
   bool get _canSaveStandard =>
       _activePanel == ActivePanel.none &&
-      (_screenDump != null || _waveformAcquired);
+      (_screenshot != null || _waveformAcquired);
 
   /// Whether the current waveform can be exported in an external format.
   bool get _canExportWaveform =>
@@ -29,7 +29,7 @@ extension _HomeSaveExport on _OsciHomePageState {
       await _saveBodeReport();
     } else if (_canSaveDataLoggerReport) {
       await _saveDataLoggerReport();
-    } else if (_screenDump != null) {
+    } else if (_screenshot != null) {
       await _saveScreenReport();
     } else if (_waveformCh1 != null ||
         _waveformCh2 != null ||
@@ -160,13 +160,13 @@ extension _HomeSaveExport on _OsciHomePageState {
     try {
       final prefix = await _askForFilenamePrefixIfNeeded();
       if (prefix == null) return; // user cancelled
-      final baseName = prefix.isNotEmpty ? prefix : 'screen_dump_report';
+      final baseName = prefix.isNotEmpty ? prefix : 'screenshot_report';
 
       final liveImage = _vncLive ? _liveScreenImage : null;
       final Uint8List screenshotBytes;
       final DateTime capturedAt;
       if (liveImage != null) {
-        // While live, the SCDP dump is stale — use the current frame.
+        // While live, the SCDP screenshot is stale — use the current frame.
         final data = await liveImage.toByteData(format: ui.ImageByteFormat.png);
         if (data == null) {
           throw Exception('Failed to encode live screen');
@@ -174,12 +174,12 @@ extension _HomeSaveExport on _OsciHomePageState {
         screenshotBytes = data.buffer.asUint8List();
         capturedAt = _liveScreenCapturedAt ?? DateTime.now();
       } else {
-        final dump = _screenDump;
-        if (dump == null) {
-          throw Exception('No screen dump available');
+        final captured = _screenshot;
+        if (captured == null) {
+          throw Exception('No screenshot available');
         }
-        screenshotBytes = dump;
-        capturedAt = _screenDumpCapturedAt ?? DateTime.now();
+        screenshotBytes = captured;
+        capturedAt = _screenshotCapturedAt ?? DateTime.now();
       }
 
       final info = await _collectScreenReportInfo(

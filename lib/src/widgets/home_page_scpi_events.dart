@@ -4,7 +4,7 @@ part of 'home_page.dart';
 
 extension _HomeScpiEvents on _OsciHomePageState {
   /// Sends a SCPI command, waits for the instrument to process it,
-  /// refreshes the screen dump, and enforces a cooldown.
+  /// refreshes the screenshot, and enforces a cooldown.
   ///
   /// Returns `true` if the command was sent and screen refreshed successfully.
   Future<bool> _processScpiEvent(
@@ -28,10 +28,10 @@ extension _HomeScpiEvents on _OsciHomePageState {
                 extraProcessingDelay.inMilliseconds,
           ),
         );
-        // Fetch the screen dump synchronously — except while the live screen
+        // Fetch the screenshot synchronously — except while the live screen
         // is active: the VNC stream already reflects the new display state.
         if (!_vncLive) {
-          await _acquireScreenDump(keepPanels: true);
+          await _acquireScreenshot(keepPanels: true);
         }
         // Final cooldown before next event is allowed
         await Future.delayed(const Duration(milliseconds: 500));
@@ -59,7 +59,7 @@ extension _HomeScpiEvents on _OsciHomePageState {
 
   /// Handles MENU button press.
   /// Sends $$SY_FP 0,1 command (VXI special SPCI command for MENU button),
-  /// then immediately requests a screen dump image.
+  /// then immediately requests a screenshot image.
   Future<bool> _handleMenuPress() =>
       _processScpiEvent('\$\$SY_FP 0,1', errorContext: 'MENU');
 

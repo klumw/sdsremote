@@ -960,9 +960,9 @@ class Vxi11Instrument {
   }
 
   /// Sends SCDP and reads the raw BMP image bytes.
-  Future<Uint8List> getScreenDump() => _opLock.protect(_getScreenDump);
+  Future<Uint8List> getScreenshot() => _opLock.protect(_getScreenshot);
 
-  Future<Uint8List> _getScreenDump() async {
+  Future<Uint8List> _getScreenshot() async {
     if (isUsbMode) {
       await _writeString('SCDP');
       if (_sharedUsbDevice == null) {
@@ -1008,7 +1008,7 @@ class Vxi11Instrument {
   /// Reads all available DEVICE_READ data until the instrument signals END.
   Future<Uint8List> _readRaw() async {
     // Use a large chunk size (16 MB) to minimize the number of
-    // VXI-11 round trips when reading waveform data or screen dumps.
+    // VXI-11 round trips when reading waveform data or screenshots.
     // _maxRecvSize only applies to writes (the instrument's receive buffer),
     // not to reads — the instrument can send up to request_size bytes per read.
     const chunkSize = 16 * 1024 * 1024;
@@ -1133,7 +1133,7 @@ class Vxi11Instrument {
         return results;
       }
 
-      results.add('Step 5: Testing screen dump (SCDP)...');
+      results.add('Step 5: Testing screenshot (SCDP)...');
       try {
         await device.command('SCDP');
         final data = await device.doRead(
@@ -1141,9 +1141,9 @@ class Vxi11Instrument {
           useTermChar: false,
           timeout: Duration(seconds: 5),
         );
-        results.add('SUCCESS: Screen dump received (${data.length} bytes)');
+        results.add('SUCCESS: Screenshot received (${data.length} bytes)');
       } catch (e) {
-        results.add('FAILURE: Screen dump failed: $e');
+        results.add('FAILURE: Screenshot failed: $e');
       } finally {
         try {
           await device.close();

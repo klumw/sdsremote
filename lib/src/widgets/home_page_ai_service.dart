@@ -23,7 +23,7 @@ extension _HomeAiService on _OsciHomePageState {
     );
   }
 
-  /// Refreshes the screen dump shown next to the Control Panel chat after the
+  /// Refreshes the screenshot shown next to the Control Panel chat after the
   /// AI assistant changed a setting on the oscilloscope.
   ///
   /// Write commands are passed through the existing debounce with extra
@@ -38,9 +38,9 @@ extension _HomeAiService on _OsciHomePageState {
     );
   }
 
-  /// Fetches a fresh Control Panel screen dump for a short capture command
+  /// Fetches a fresh Control Panel screenshot for a short capture command
   /// such as "snapshot" or "Aufnahme" in the Control Panel AI assistant.
-  Future<Map<String, dynamic>> _refreshScreenDumpForAi() async {
+  Future<Map<String, dynamic>> _refreshScreenshotForAi() async {
     if (!mounted) {
       return {'error': 'The application window is not available.'};
     }
@@ -50,11 +50,11 @@ extension _HomeAiService on _OsciHomePageState {
     if (_isAcquiring || _isAcquiringWaveform || _timelapseRunning) {
       return {'error': 'The oscilloscope is busy.'};
     }
-    await _acquireScreenDump(keepPanels: true);
-    if (!mounted || !_isOnline || _screenDump == null) {
+    await _acquireScreenshot(keepPanels: true);
+    if (!mounted || !_isOnline || _screenshot == null) {
       return {
         'error':
-            'The screen dump could not be read. Check the connection and the '
+            'The screenshot could not be read. Check the connection and the '
             'application log.',
       };
     }

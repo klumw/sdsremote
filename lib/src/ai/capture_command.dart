@@ -4,7 +4,7 @@
 /// The Waveform AI assistant and the Control Panel AI assistant treat the
 /// words "Aufnahme", "record", "update" and "snapshot" as direct capture
 /// commands: the waveform assistant reads a new waveform, the control panel
-/// assistant fetches a new screen dump. The check is deliberately
+/// assistant fetches a new screenshot. The check is deliberately
 /// conservative — only short phrases built from a trigger word and a few
 /// neutral filler words match — so questions such as "What is the record
 /// length?" still go to the AI model.

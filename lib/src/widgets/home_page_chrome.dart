@@ -16,7 +16,7 @@ extension _HomeChrome on _OsciHomePageState {
       };
     }
     if (_waveformAcquired) return _buildWaveformAnalysisView();
-    if (_screenDump != null) return _buildPhysicalPanel();
+    if (_screenshot != null) return _buildPhysicalPanel();
     return _buildWelcomeScreen();
   }
 
@@ -24,7 +24,7 @@ extension _HomeChrome on _OsciHomePageState {
     return HomePageTopBar(
       voiceStatus: _voiceInputService.status,
       activePanel: _activePanel,
-      hasScreenDump: _screenDump != null,
+      hasScreenshot: _screenshot != null,
       waveformAcquired: _waveformAcquired,
       isOnline: _isOnline,
       isAcquiring: _isAcquiring,
@@ -39,7 +39,7 @@ extension _HomeChrome on _OsciHomePageState {
           _canSaveStandard || _canSaveDataLoggerReport || _canSaveBodeReport,
       canExportWaveform: _canExportWaveform,
       loggerIcon: _buildDlButtonIcon(),
-      onAcquireScreenDump: _acquireScreenDump,
+      onAcquireScreenshot: _acquireScreenshot,
       onAcquireWaveform: _acquireWaveform,
       onTogglePanel: _togglePanel,
       onShowNews: _showNewsDialog,

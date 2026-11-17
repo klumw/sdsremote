@@ -243,7 +243,7 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Owns the acquisition state, derived measurements, and history.
   late final WaveformAcquisitionController _acquisitionController;
 
-  /// Drives the screen-dump and waveform acquisition flows.
+  /// Drives the screenshot and waveform acquisition flows.
   late final AcquisitionOrchestrator _acquisitionOrchestrator;
   SdsNotification? _latestNews;
   bool _hasUnreadUpdate = false;
@@ -320,7 +320,7 @@ class _OsciHomePageState extends State<OsciHomePage>
   bool _askForFilenamePrefix = false;
 
   // Event processing lock: prevents overlapping button/knob events
-  // Lock is held across the full sequence: SCPI send → wait → screen dump → 500ms cooldown
+  // Lock is held across the full sequence: SCPI send → wait → screenshot → 500ms cooldown
   bool _isProcessingEvent = false;
 
   // Knob handling (generic)
@@ -549,7 +549,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       isControlPanelVisible: () =>
           _activePanel == ActivePanel.none &&
           !_waveformAcquired &&
-          _screenDump != null,
+          _screenshot != null,
       isOnline: () => _isOnline,
       isAcquiring: () => _isAcquiring,
       isAcquiringWaveform: () => _isAcquiringWaveform,
@@ -561,8 +561,8 @@ class _OsciHomePageState extends State<OsciHomePage>
         _refreshTimer?.cancel();
         _refreshPending = false;
       },
-      acquireScreenDump: ({bool keepPanels = false}) =>
-          _acquireScreenDump(keepPanels: keepPanels),
+      acquireScreenshot: ({bool keepPanels = false}) =>
+          _acquireScreenshot(keepPanels: keepPanels),
       showInfo: _showInfoSnackBar,
       onChanged: () {
         if (mounted) _setState(() {});
@@ -725,8 +725,8 @@ class _OsciHomePageState extends State<OsciHomePage>
       _readOscilloscopeStatus,
     );
     _controlPanelChatController.attachCommandListener(_onControlPanelAiCommand);
-    _controlPanelChatController.attachScreenDumpRefresh(
-      _refreshScreenDumpForAi,
+    _controlPanelChatController.attachScreenshotRefresh(
+      _refreshScreenshotForAi,
     );
     _voiceInputService.status.addListener(_onVoiceStatusChanged);
     windowManager.addListener(this);

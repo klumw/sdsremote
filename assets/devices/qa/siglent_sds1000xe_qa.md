@@ -5516,7 +5516,7 @@ Always use the command short form, e.g. for a query ‚ C1:WFV,DAT2 ' instead of
 | RCPN | RECALL_PANEL | SAVE/RECALL | Recalls a front-panel setup from mass storage. |
 | *RST | *RST | SAVE/RECALL | The *RST command initiates a device reset. |
 | *SAV | *SAV | SAVE/RECALL | Stores current state in nonvolatile internal memory. |
-| SCDP | SCREEN_DUMP | HARD COPY | Causes a screen dump to controller. |
+| SCDP | SCREEN_DUMP | HARD COPY | Causes a screenshot to be sent to the controller. |
 | SCSV | SCREEN_SAVE | DISPLAY | Controls the automatic screen saver. |
 | *SRE | *SRE | STATUS | Sets the Service Request Enable register (SRE). |
 | *STB? | *STB? | STATUS | Reads the contents of IEEE 488. |
@@ -6392,9 +6392,9 @@ The *SAV command stores the complete front-panel setup of the instrument in inte
 
 Command Syntax: `*SAV <setup_num> <setup_num>:= 1 to 20.`
 
-## SCDP, SCREEN_DUMP, Screen Dump, Screenshot, Hardcopy, Image, BMP [2+4-channel]
+## SCDP, SCREEN_DUMP, Screenshot, Hardcopy, Image, BMP [2+4-channel]
 
-The SCREEN_DUMP command captures the screen and returns the data of bmp file.
+The SCREEN_DUMP command captures a screenshot and returns the data of a BMP file.
 
 Query Syntax: `SCDP`
 

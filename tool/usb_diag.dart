@@ -14,7 +14,7 @@
 // The waveform mode performs a chunked-read acquisition (WFSU NP=100000) and
 // verifies that the instrument still answers afterwards. The screen mode
 // sends SCDP and reads the bitmap. The app mode replicates the application's
-// acquisition (TRMD STOP/restore, parameter queries, screen-dump timeout).
+// acquisition (TRMD STOP/restore, parameter queries, screenshot timeout).
 // SCDP can wedge the instrument's USB firmware; a replug or power cycle is
 // then required.
 
@@ -154,7 +154,7 @@ Future<void> _waveform(UsbtmcDevice device) async {
 }
 
 Future<void> _screen(UsbtmcDevice device, {String label = 'SCDP'}) async {
-  stdout.writeln('$label: sending screen dump request (may wedge the device)');
+  stdout.writeln('$label: sending screenshot request (may wedge the device)');
   final sw = Stopwatch()..start();
   await device.command('SCDP');
   final raw = await device.doRead(
@@ -170,8 +170,9 @@ Future<void> _screen(UsbtmcDevice device, {String label = 'SCDP'}) async {
   await _query(device, '*IDN?', label: 'IDN after $label');
 }
 
-/// Replicates WaveformAcquisition.acquire() and the Control Panel's screen
-/// dump: stop the trigger, query the parameters, read every active channel,
+/// Replicates WaveformAcquisition.acquire() and the Control Panel's
+/// screenshot capture: stop the trigger, query the parameters, read every
+/// active channel,
 /// restore the trigger, then send SCDP with the application's 30 s timeout.
 Future<void> _appSequence(UsbtmcDevice device) async {
   var trigger = (await _query(device, 'TRMD?', label: 'TRMD?')).trim();
@@ -238,10 +239,10 @@ Future<void> _appSequence(UsbtmcDevice device) async {
 
   await _query(device, '*IDN?', label: 'IDN after acquisition');
 
-  stdout.writeln('Waiting 5 s before the screen dump...');
+  stdout.writeln('Waiting 5 s before the screenshot...');
   await Future<void>.delayed(const Duration(seconds: 5));
 
-  // The application reads screen dumps with a 30 s per-transfer timeout.
+  // The application reads screenshots with a 30 s per-transfer timeout.
   final sw = Stopwatch()..start();
   await device.command('SCDP');
   final raw = await device.doRead(

@@ -790,7 +790,7 @@ Exact command pattern: `*SAV <panel_setup>` (1‑20)
 No query.
 
 **SCDP** (SCREEN_DUMP)
-Captures screen image to controller.  
+Captures a screenshot to the controller.  
 Exact command pattern: `SCDP`  
 No query.
 

@@ -25,7 +25,7 @@ class LiveScreenController extends ChangeNotifier {
     required this.stopAutoCapture,
     required this.setAutoCaptureEnabled,
     required this.clearRefreshTimer,
-    required this.acquireScreenDump,
+    required this.acquireScreenshot,
     required this.showInfo,
     required this.onChanged,
   });
@@ -54,8 +54,8 @@ class LiveScreenController extends ChangeNotifier {
   /// Cancels a pending refresh and clears its pending flag.
   final void Function() clearRefreshTimer;
 
-  /// Fetches a fresh screen dump.
-  final Future<void> Function({bool keepPanels}) acquireScreenDump;
+  /// Fetches a fresh screenshot.
+  final Future<void> Function({bool keepPanels}) acquireScreenshot;
 
   /// Shows an informational snackbar.
   final void Function(String message) showInfo;
@@ -156,7 +156,7 @@ class LiveScreenController extends ChangeNotifier {
   /// Switches the live screen on or off.
   ///
   /// Live streaming replaces both the periodic automatic capture and the
-  /// per-command screen dumps; while it runs, no SCPI driven screen captures
+  /// per-command screenshots; while it runs, no SCPI driven screen captures
   /// are performed.
   void setLiveEnabled(bool enabled) {
     if (enabled == _live) return;
@@ -222,7 +222,7 @@ class LiveScreenController extends ChangeNotifier {
   /// Stops the live screen and returns to ordinary screen captures.
   ///
   /// On [crashed] the Live toggle is disabled until a probe succeeds again.
-  /// [fetchScreen] fetches a fresh screen dump immediately; it is disabled
+  /// [fetchScreen] fetches a fresh screenshot immediately; it is disabled
   /// when the Control Panel is being left anyway. [restoreAutoCapture] puts
   /// the periodic capture back into the state it had before live started.
   void stopLive({
@@ -263,7 +263,7 @@ class LiveScreenController extends ChangeNotifier {
         !isAcquiring() &&
         !isAcquiringWaveform() &&
         !isProcessingEvent()) {
-      unawaited(acquireScreenDump(keepPanels: true));
+      unawaited(acquireScreenshot(keepPanels: true));
     }
   }
 

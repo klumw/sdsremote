@@ -140,7 +140,7 @@ class ProfileController {
 
       AppLogger().log('Profile "$fileName" loaded successfully.');
       showInfo('Profile "$fileName" loaded.');
-      // Refresh screen dump after loading profile
+      // Refresh screenshot after loading profile
       onScheduleRefresh();
     } catch (e) {
       AppLogger().error('Load profile error: $e');

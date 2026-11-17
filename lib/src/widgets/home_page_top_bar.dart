@@ -17,7 +17,7 @@ class HomePageTopBar extends StatelessWidget {
     super.key,
     required this.voiceStatus,
     required this.activePanel,
-    required this.hasScreenDump,
+    required this.hasScreenshot,
     required this.waveformAcquired,
     required this.isOnline,
     required this.isAcquiring,
@@ -31,7 +31,7 @@ class HomePageTopBar extends StatelessWidget {
     required this.canSave,
     required this.canExportWaveform,
     required this.loggerIcon,
-    required this.onAcquireScreenDump,
+    required this.onAcquireScreenshot,
     required this.onAcquireWaveform,
     required this.onTogglePanel,
     required this.onShowNews,
@@ -42,7 +42,7 @@ class HomePageTopBar extends StatelessWidget {
 
   final ValueListenable<VoiceInputStatus> voiceStatus;
   final ActivePanel activePanel;
-  final bool hasScreenDump;
+  final bool hasScreenshot;
   final bool waveformAcquired;
   final bool isOnline;
   final bool isAcquiring;
@@ -56,7 +56,7 @@ class HomePageTopBar extends StatelessWidget {
   final bool canSave;
   final bool canExportWaveform;
   final Widget loggerIcon;
-  final VoidCallback onAcquireScreenDump;
+  final VoidCallback onAcquireScreenshot;
   final VoidCallback onAcquireWaveform;
   final ValueChanged<ActivePanel> onTogglePanel;
   final VoidCallback onShowNews;
@@ -164,7 +164,7 @@ class HomePageTopBar extends StatelessWidget {
           active:
               activePanel == ActivePanel.none &&
               !waveformAcquired &&
-              hasScreenDump,
+              hasScreenshot,
           icon: isAcquiring
               ? const AnimatedSyncIcon(size: 25, color: Colors.white)
               : const Icon(Icons.tune, size: 25),
@@ -174,7 +174,7 @@ class HomePageTopBar extends StatelessWidget {
                   !isOnline ||
                   isMacroPlaying)
               ? null
-              : onAcquireScreenDump,
+              : onAcquireScreenshot,
         ),
         const SizedBox(width: 16),
         // Acquire Waveform
