@@ -41,6 +41,9 @@ const int maxTimelapseFrames = 1000;
 /// Maximum total recording time of one timelapse run.
 const Duration maxTimelapseDuration = Duration(hours: 24);
 
+/// Maximum length of the sanitized file-name prefix.
+const int maxTimelapsePrefixLength = 40;
+
 /// Builds a plan for [interval] and [duration].
 ///
 /// Returns null when the interval is not positive, the duration is shorter
@@ -114,9 +117,13 @@ class TimelapseSession {
 }
 
 String _sanitizePrefix(String prefix) {
-  final cleaned = prefix
+  var cleaned = prefix
       .trim()
       .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_')
       .replaceAll(RegExp(r'^_+|_+$'), '');
+  if (cleaned.length > maxTimelapsePrefixLength) {
+    cleaned = cleaned.substring(0, maxTimelapsePrefixLength);
+    cleaned = cleaned.replaceAll(RegExp(r'^_+|_+$'), '');
+  }
   return cleaned.isEmpty ? 'timelapse' : cleaned;
 }

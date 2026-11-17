@@ -1582,14 +1582,14 @@ Click the **Export** button in the top toolbar while a waveform is displayed to 
 
 The clock icon in the bottom bar of the Control Panel, next to the automatic screen capture toggle, opens **Timelapse**:
 
-* Set the interval as a positive whole number of seconds (1–86400), the number of frames (1–1000) and the file-name prefix. The dialog shows the resulting total duration; the total recording time is limited to 24 hours. **Start** is disabled while either limit is exceeded.
+* Set the interval as a positive whole number of seconds (1–86400), the number of frames (1–1000) and the file-name prefix (max. 40 characters). The dialog shows the resulting total duration; the total recording time is limited to 24 hours. **Start** is disabled while a field is empty or either limit is exceeded.
 * **Start** stops auto capture and the live screen and captures the oscilloscope screen at the chosen interval. Frames are written as PNG files into a timestamped run folder under `timelapse/` in the application directory, for example `timelapse/2026-10-31_14-30-05/timelapse_0001.png`.
 * A snackbar reports the current frame and offers **Stop**; the clock icon also turns into the rotating arrows indicator that stops the run.
 * The clock icon is disabled while no oscilloscope is online; a running timelapse can still be stopped if the connection drops.
 * Auto capture and the live screen cannot be started while a timelapse runs.
 * The run ends after the planned frame count, on **Stop**, or when a capture fails. The final snackbar names the number of frames and the output folder.
 * Below the recording settings, **Saved timelapses** lists every run folder under `timelapse/` with its start date/time, file-name prefix and frame count, newest first.
-* The play icon next to a run shows its first frame in the Control Panel display area, surrounded by a white border, and opens a control overlay at the bottom of the image. The overlay offers first frame, previous frame, a timeline slider, next frame, last frame, Play/Pause, a speed slider for the total playback time (2–60 s; the effective frame rate is derived from the frame count and capped at 30 fps) and **Dismiss**.
+* The play icon next to a run shows its first frame in the Control Panel display area, surrounded by a white border, and opens a control overlay at the bottom of the image. The overlay offers first frame, previous frame, a timeline slider, next frame, last frame, Play/Pause, a speed slider for the total playback time (2–60 s; the effective frame rate is derived from the frame count and capped at 30 fps) and **Dismiss**. A small chevron handle at the bottom edge slides the controls out of view so the complete screen becomes visible; tap it again to show them. The handle also shows the run's date/time, prefix and frame count, matching the saved-run list, and the label **Timelapse playback** on the right.
 * Playback stops on the last frame; pressing Play again restarts at the first frame. **Dismiss**, any Control Panel button or knob, or leaving the Control Panel returns to the normal screenshot.
 * The trash icon deletes a saved run after confirmation; the complete run folder is removed and cannot be restored. Runs without frames are listed but cannot be played.
 * The dialog still requires an online instrument; playback reads the locally stored PNG frames.

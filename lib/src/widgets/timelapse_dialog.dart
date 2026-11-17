@@ -238,6 +238,11 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
   @override
   Widget build(BuildContext context) {
     final limitWarning = _limitWarning;
+    final bool fieldsFilled =
+        _prefix.text.trim().isNotEmpty &&
+        _interval.text.trim().isNotEmpty &&
+        _frames.text.trim().isNotEmpty;
+    final bool startEnabled = fieldsFilled && limitWarning == null;
     return AlertDialog(
       scrollable: true,
       backgroundColor: const Color(0xFF172A45),
@@ -265,7 +270,7 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
                     controller: _interval,
                     style: const TextStyle(color: Colors.white),
                     keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [const _PositiveIntegerFormatter()],
                     onChanged: (_) => setState(() => _error = null),
                     decoration: _decoration('Interval (s)'),
                   ),
@@ -277,7 +282,7 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
                     controller: _frames,
                     style: const TextStyle(color: Colors.white),
                     keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [const _PositiveIntegerFormatter()],
                     onChanged: (_) => setState(() => _error = null),
                     decoration: _decoration('Frames'),
                   ),
@@ -289,6 +294,9 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
               key: const ValueKey('timelapse_prefix'),
               controller: _prefix,
               style: const TextStyle(color: Colors.white),
+              inputFormatters: [
+                LengthLimitingTextInputFormatter(maxTimelapsePrefixLength),
+              ],
               onChanged: (_) => setState(() => _error = null),
               decoration: _decoration('File name prefix'),
             ),
@@ -370,7 +378,7 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: limitWarning == null ? _submit : null,
+          onPressed: startEnabled ? _submit : null,
           child: const Text('Start'),
         ),
       ],
@@ -473,4 +481,23 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
     ),
     contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
   );
+}
+
+/// Accepts empty input while editing and positive whole numbers without
+/// leading zeros.
+class _PositiveIntegerFormatter extends TextInputFormatter {
+  const _PositiveIntegerFormatter();
+
+  static final RegExp _pattern = RegExp(r'^[1-9][0-9]*$');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.isEmpty || _pattern.hasMatch(newValue.text)) {
+      return newValue;
+    }
+    return oldValue;
+  }
 }
