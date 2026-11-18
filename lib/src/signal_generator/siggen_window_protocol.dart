@@ -415,6 +415,7 @@ ArbDesignRequest sigGenArbDesignFromArgs(Map<String, dynamic> args) {
       args['normalization'],
       ArbNormalization.peak,
     ),
+    drawnSamples: parseArbDrawnSamples(args['drawnSamples']),
   );
 }
 

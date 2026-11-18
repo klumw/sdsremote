@@ -69,6 +69,20 @@ void main() {
     },
   );
 
+  test('dispatches a hand-drawn waveform upload without a formula', () async {
+    final result = await host.handleCommand(
+      SigGenWindowMethods.uploadArbitraryWaveform,
+      request(
+        formula: '',
+      ).copyWith(drawnSamples: const [0.0, 1.0, 0.0, -1.0]).toJson(),
+    );
+
+    expect(result.ok, isTrue);
+    expect(transport.arbitraryUploads[2], isNotNull);
+    expect(transport.arbitraryUploads[2]!.length, 2048);
+    expect(result.state.generator.ch1.arbitrarySlot, 2);
+  });
+
   test('snapshot JSON keeps the arbitrary slot', () async {
     final result = await host.handleCommand(
       SigGenWindowMethods.uploadArbitraryWaveform,

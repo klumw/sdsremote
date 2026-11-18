@@ -1,10 +1,18 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sdsremote/src/ai/arbitrary_waveform_chat_controller.dart';
+import 'package:sdsremote/src/signal_generator/arbitrary_waveform.dart';
 import 'package:sdsremote/src/signal_generator/models.dart';
 import 'package:sdsremote/src/signal_generator/siggen_window_controller.dart';
 import 'package:sdsremote/src/signal_generator/siggen_window_protocol.dart';
+import 'package:sdsremote/src/widgets/arbitrary_waveform_chat_panel.dart';
+import 'package:sdsremote/src/widgets/arbitrary_waveform_preview.dart';
+import 'package:sdsremote/src/widgets/osci_chat_window.dart';
 import 'package:sdsremote/src/widgets/signal_generator_panel.dart';
 import 'package:sdsremote/src/widgets/signal_generator_window.dart';
+import 'package:sdsremote/src/widgets/waveform_drawing_pad.dart';
 
 import 'fake_siggen_window_client.dart';
 
@@ -348,4 +356,326 @@ void main() {
     expect(find.text('Ready'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('draw button opens the drawing pad and clear resets it', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    client.pushAiSettings(SigGenAiSettings.empty);
+    await _pumpPanel(tester, client: client);
+
+    await tester.tap(find.byKey(const Key('arb-open-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI ASSISTANT'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WaveformDrawingPad), findsNothing);
+
+    await tester.tap(find.byKey(const Key('arb-draw-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('DRAW ONE PERIOD'), findsOneWidget);
+    expect(find.byKey(const Key('arb-draw-clear-button')), findsOneWidget);
+    expect(find.byType(WaveformDrawingPad), findsOneWidget);
+
+    final pad = find.byType(WaveformDrawingPad);
+    final padSize = tester.getSize(pad);
+    expect(padSize.width, closeTo(padSize.height, 0.1));
+    final chatSize = tester.getSize(find.byType(ChatWindow));
+    expect(padSize.height, greaterThan(200));
+    expect(padSize.height, closeTo(chatSize.height - 68, 0.5));
+    final rect = tester.getRect(pad);
+    final gesture = await tester.startGesture(
+      Offset(rect.left + 20, rect.center.dy),
+    );
+    await gesture.moveTo(Offset(rect.center.dx, rect.top + 20));
+    await gesture.moveTo(Offset(rect.right - 20, rect.center.dy));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(find.text('256 points'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('arb-draw-clear-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('No drawing'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('arb-draw-close-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(WaveformDrawingPad), findsNothing);
+
+    await tester.tap(find.byKey(const Key('arb-draw-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(WaveformDrawingPad), findsOneWidget);
+    await tester.tap(find.byKey(const Key('arb-draw-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(WaveformDrawingPad), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sending a message hides the drawing pad', (tester) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    client.pushAiSettings(SigGenAiSettings.empty);
+    await _pumpPanel(tester, client: client);
+
+    await tester.tap(find.byKey(const Key('arb-open-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI ASSISTANT'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('arb-draw-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(WaveformDrawingPad), findsOneWidget);
+
+    tester
+        .widget<ChatWindow>(find.byType(ChatWindow))
+        .onSendMessage('1 kHz, 3 Vpp, 0 V Offset');
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WaveformDrawingPad), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('drawn design card shows a square preview', (tester) async {
+    final chat = _DrawingDesignChatController(
+      ArbDesignChatResult(
+        request: ArbDesignRequest(
+          channel: 1,
+          slot: 3,
+          formula: '',
+          frequencyHz: 1000,
+          amplitudeVpp: 3,
+          offsetV: 0,
+          drawnSamples: const [0.0, 1.0, 0.0, -1.0],
+        ),
+        summary: 'Hand-drawn sine',
+        stats: const {'peak': 1.0},
+        warnings: List<String>.generate(10, (index) => 'Warning $index'),
+      ),
+    );
+    addTearDown(chat.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 720,
+            height: 560,
+            child: ArbitraryWaveformChatPanel(
+              controller: chat,
+              onLoadDesign: (_) {},
+              onApplyDesign: (_) async => true,
+              onClose: () {},
+              onReloadSettings: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('WAVEFORM DESIGN'), findsOneWidget);
+    expect(find.text('Hand-drawn waveform (one period)'), findsOneWidget);
+    expect(find.text('LOAD INTO FORMULA'), findsNothing);
+    final preview = find.byType(ArbWaveformPreview);
+    expect(preview, findsOneWidget);
+    final size = tester.getSize(preview);
+    expect(size.width, size.height);
+    expect(size.width, closeTo(180, 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('design card stays fixed while the pointer moves over it', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final chat = _DrawingDesignChatController(
+      ArbDesignChatResult(
+        request: ArbDesignRequest(
+          channel: 1,
+          slot: 3,
+          formula: '',
+          frequencyHz: 1000,
+          amplitudeVpp: 3,
+          offsetV: 0,
+          drawnSamples: const [0.0, 1.0, 0.0, -1.0],
+        ),
+        summary: 'Hand-drawn sine',
+        stats: const {'peak': 1.0},
+        warnings: List<String>.generate(10, (index) => 'Warning $index'),
+      ),
+    );
+    addTearDown(chat.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 720,
+            height: 560,
+            child: ArbitraryWaveformChatPanel(
+              controller: chat,
+              onLoadDesign: (_) {},
+              onApplyDesign: (_) async => true,
+              onClose: () {},
+              onReloadSettings: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const Key('arb-design-card'));
+    expect(card, findsOneWidget);
+    expect(find.byType(Scrollbar), findsWidgets);
+    final before = tester.getTopLeft(card);
+    final beforeSize = tester.getSize(card);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+
+    Future<void> expectStable(String phase) async {
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          tester.getTopLeft(card).dy,
+          closeTo(before.dy, 0.1),
+          reason: '$phase frame $frame',
+        );
+        expect(
+          tester.getSize(card),
+          beforeSize,
+          reason: '$phase size frame $frame',
+        );
+      }
+    }
+
+    await mouse.moveTo(tester.getCenter(card));
+    await expectStable('card hover');
+    await mouse.moveTo(tester.getCenter(find.text('UPLOAD & APPLY')));
+    await expectStable('button hover');
+    await mouse.moveTo(tester.getCenter(find.text('WAVEFORM DESIGN')));
+    await expectStable('title hover');
+    await mouse.moveTo(
+      tester.getCenter(find.text('Hand-drawn waveform (one period)')),
+    );
+    await expectStable('drawing label hover');
+
+    final rect = tester.getRect(card);
+    for (var step = 0; step <= 40; step++) {
+      await mouse.moveTo(
+        Offset(rect.left + rect.width * step / 40, rect.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        tester.getTopLeft(card).dy,
+        closeTo(before.dy, 0.1),
+        reason: 'sweep frame $step',
+      );
+      expect(
+        tester.getSize(card),
+        beforeSize,
+        reason: 'sweep size frame $step',
+      );
+    }
+    debugDefaultTargetPlatformOverride = null;
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('formula design card stays fixed while the pointer moves', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final chat = _DrawingDesignChatController(
+      ArbDesignChatResult(
+        request: ArbDesignRequest(
+          channel: 1,
+          slot: 3,
+          formula:
+              'sin(2*pi*f*t) + 0.2*sin(6*pi*f*t) + 0.1*sin(10*pi*f*t) '
+              '+ 0.05*sin(14*pi*f*t) + 0.025*sin(18*pi*f*t) '
+              '+ 0.0125*sin(22*pi*f*t)',
+          frequencyHz: 1000,
+          amplitudeVpp: 3,
+          offsetV: 0,
+        ),
+        summary: 'Sine',
+      ),
+    );
+    addTearDown(chat.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 720,
+            height: 560,
+            child: ArbitraryWaveformChatPanel(
+              controller: chat,
+              onLoadDesign: (_) {},
+              onApplyDesign: (_) async => true,
+              onClose: () {},
+              onReloadSettings: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const Key('arb-design-card'));
+    expect(card, findsOneWidget);
+    expect(find.byType(Scrollbar), findsWidgets);
+    final before = tester.getTopLeft(card);
+    final beforeSize = tester.getSize(card);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+
+    Future<void> expectStable(String phase) async {
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          tester.getTopLeft(card).dy,
+          closeTo(before.dy, 0.1),
+          reason: '$phase frame $frame',
+        );
+        expect(
+          tester.getSize(card),
+          beforeSize,
+          reason: '$phase size frame $frame',
+        );
+      }
+    }
+
+    await mouse.moveTo(tester.getCenter(card));
+    await expectStable('card hover');
+    await mouse.moveTo(tester.getCenter(find.textContaining('sin(2*pi*f*t)')));
+    await expectStable('formula hover');
+    await mouse.moveTo(tester.getCenter(find.text('UPLOAD & APPLY')));
+    await expectStable('button hover');
+    debugDefaultTargetPlatformOverride = null;
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _DrawingDesignChatController extends ArbitraryWaveformChatController {
+  _DrawingDesignChatController(this._result);
+
+  final ArbDesignChatResult _result;
+
+  @override
+  List<Map<String, String>> get messages => const [
+    {'role': 'user', 'content': 'Draw this waveform at 1 kHz, 3 Vpp.'},
+    {'role': 'ai', 'content': 'Here is the design.'},
+  ];
+
+  @override
+  List<ArbDesignChatResult> resultsFor(int messageIndex) =>
+      messageIndex == 1 ? [_result] : const <ArbDesignChatResult>[];
+
+  @override
+  bool get isAvailable => false;
+
+  @override
+  String get statusLabel => 'AI not configured';
 }

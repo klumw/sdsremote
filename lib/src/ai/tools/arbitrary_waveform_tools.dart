@@ -1,7 +1,8 @@
 /// Tools for the signal-generator waveform designer.
 ///
 /// The tools separate deterministic validation/preview from the hardware
-/// upload. The agent must preview a design before it may apply it.
+/// upload. The agent must preview a design before it may apply it. A design
+/// can be a formula or a hand-drawn waveform supplied by the chat UI.
 library;
 
 import 'package:dartantic_ai/dartantic_ai.dart';
@@ -11,6 +12,9 @@ import '../../signal_generator/arbitrary_waveform.dart';
 
 /// Returns the live signal-generator context for the designer.
 typedef ArbContextProvider = Map<String, dynamic> Function();
+
+/// Returns the current hand-drawn waveform, if one is attached.
+typedef ArbDrawingProvider = List<double>? Function();
 
 /// Validates and synthesizes a design without touching hardware.
 typedef ArbPreviewProvider =
@@ -30,6 +34,7 @@ Schema _designSchema() => Schema.fromMap({
     'channel': {'type': 'integer', 'minimum': 1, 'maximum': 2},
     'slot': {'type': 'integer', 'minimum': 1},
     'formula': {'type': 'string'},
+    'useDrawing': {'type': 'boolean'},
     'frequencyHz': {'type': 'number'},
     'amplitudeVpp': {'type': 'number'},
     'offsetV': {'type': 'number'},
@@ -43,8 +48,56 @@ Schema _designSchema() => Schema.fromMap({
       'enum': ['peak', 'none'],
     },
   },
-  'required': ['formula', 'frequencyHz', 'amplitudeVpp', 'offsetV'],
+  'required': ['frequencyHz', 'amplitudeVpp', 'offsetV'],
 });
+
+Map<String, dynamic> _toolError(
+  String operation,
+  String code,
+  String message,
+) => {
+  'ok': false,
+  'operation': operation,
+  'error_code': code,
+  'error': message,
+};
+
+({ArbDesignRequest? design, String? errorCode, String? error}) _resolveDesign(
+  Map<String, dynamic> args,
+  ArbDrawingProvider readDrawing,
+  bool Function() isDrawingAttached,
+) {
+  final request = ArbDesignRequest.fromJson(args);
+  final explicitUseDrawing = args['useDrawing'];
+  final useDrawing =
+      explicitUseDrawing == true ||
+      (explicitUseDrawing != false && isDrawingAttached());
+  if (useDrawing) {
+    final drawing = readDrawing();
+    if (drawing == null || drawing.length < 2) {
+      return (
+        design: null,
+        errorCode: 'NO_DRAWING',
+        error:
+            'No hand-drawn waveform is attached. Ask the user to draw one '
+            'first.',
+      );
+    }
+    return (
+      design: request.copyWith(drawnSamples: drawing),
+      errorCode: null,
+      error: null,
+    );
+  }
+  if (request.formula.trim().isEmpty) {
+    return (
+      design: null,
+      errorCode: 'FORMULA_REQUIRED',
+      error: 'Provide a formula or set useDrawing=true.',
+    );
+  }
+  return (design: request, errorCode: null, error: null);
+}
 
 Tool<Map<String, dynamic>> createArbWaveformContextTool({
   required ArbContextProvider readContext,
@@ -54,8 +107,9 @@ Tool<Map<String, dynamic>> createArbWaveformContextTool({
     name: 'read_signal_generator_context',
     description:
         'Return the connected generator family, model, selected channel, '
-        'current channel settings, arbitrary-waveform capabilities and '
-        'documented limits. Read-only; call it when those values are needed.',
+        'current channel settings, arbitrary-waveform capabilities, documented '
+        'limits and whether a hand-drawn waveform is attached. Read-only; call '
+        'it when those values are needed.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},
@@ -74,23 +128,34 @@ Tool<Map<String, dynamic>> createArbWaveformContextTool({
 
 Tool<Map<String, dynamic>> createArbWaveformPreviewTool({
   required ArbPreviewProvider preview,
+  required ArbDrawingProvider readDrawing,
+  required bool Function() isDrawingAttached,
   String agentName = 'unknown',
   ArbToolResultCallback? onToolResult,
 }) {
   return Tool<Map<String, dynamic>>(
     name: 'preview_arbitrary_waveform',
     description:
-        'Validate a waveform formula and return its normalized statistics, '
-        'warnings and a short preview. This never changes the generator. '
-        'Always preview a design before applying it.',
+        'Validate a waveform formula or a hand-drawn waveform and return its '
+        'normalized statistics, warnings and a short preview. Set '
+        'useDrawing=true to use the waveform the user drew in the chat. This '
+        'never changes the generator. Always preview a design before applying '
+        'it.',
     inputSchema: _designSchema(),
     onCall: (args) async {
       final logger = AppLogger(
         agentName: agentName,
         toolName: 'preview_arbitrary_waveform',
       );
-      final request = ArbDesignRequest.fromJson(args);
-      final result = preview(request);
+      final resolved = _resolveDesign(
+        args,
+        readDrawing,
+        isDrawingAttached,
+      );
+      final design = resolved.design;
+      final result = design == null
+          ? _toolError('preview', resolved.errorCode!, resolved.error!)
+          : preview(design);
       onToolResult?.call(result);
       await logger.logToolCall(input: args, output: result);
       return result;
@@ -100,6 +165,8 @@ Tool<Map<String, dynamic>> createArbWaveformPreviewTool({
 
 Tool<Map<String, dynamic>> createArbWaveformApplyTool({
   required ArbApplyProvider apply,
+  required ArbDrawingProvider readDrawing,
+  required bool Function() isDrawingAttached,
   required bool Function() isApplyAllowed,
   required bool Function(String signature) hasPreview,
   String agentName = 'unknown',
@@ -108,8 +175,9 @@ Tool<Map<String, dynamic>> createArbWaveformApplyTool({
   return Tool<Map<String, dynamic>>(
     name: 'apply_arbitrary_waveform',
     description:
-        'Upload and apply a previously previewed arbitrary waveform. Only call '
-        'this when the latest user request explicitly asks to generate, '
+        'Upload and apply a previously previewed arbitrary waveform. Set '
+        'useDrawing=true to use the waveform the user drew in the chat. Only '
+        'call this when the latest user request explicitly asks to generate, '
         'output, apply or upload the waveform. Payloads without that intent '
         'must be submitted as a design for the user to apply.',
     inputSchema: _designSchema(),
@@ -118,27 +186,30 @@ Tool<Map<String, dynamic>> createArbWaveformApplyTool({
         agentName: agentName,
         toolName: 'apply_arbitrary_waveform',
       );
-      final request = ArbDesignRequest.fromJson(args);
+      final resolved = _resolveDesign(
+        args,
+        readDrawing,
+        isDrawingAttached,
+      );
+      final design = resolved.design;
       Map<String, dynamic> result;
-      if (!isApplyAllowed()) {
-        result = {
-          'ok': false,
-          'operation': 'apply',
-          'error_code': 'CONFIRM_REQUIRED',
-          'error':
-              'The latest request does not explicitly ask to apply the '
-              'waveform. Submit the design and tell the user to press '
-              'Upload & Apply.',
-        };
-      } else if (!hasPreview(request.signature)) {
-        result = {
-          'ok': false,
-          'operation': 'apply',
-          'error_code': 'PREVIEW_REQUIRED',
-          'error': 'Preview this exact design before applying it.',
-        };
+      if (design == null) {
+        result = _toolError('apply', resolved.errorCode!, resolved.error!);
+      } else if (!isApplyAllowed()) {
+        result = _toolError(
+          'apply',
+          'CONFIRM_REQUIRED',
+          'The latest request does not explicitly ask to apply the waveform. '
+              'Submit the design and tell the user to press Upload & Apply.',
+        );
+      } else if (!hasPreview(design.signature)) {
+        result = _toolError(
+          'apply',
+          'PREVIEW_REQUIRED',
+          'Preview this exact design before applying it.',
+        );
       } else {
-        result = await apply(request);
+        result = await apply(design);
       }
       onToolResult?.call(result);
       await logger.logToolCall(input: args, output: result);
@@ -149,21 +220,25 @@ Tool<Map<String, dynamic>> createArbWaveformApplyTool({
 
 Tool<Map<String, dynamic>> createSubmitArbWaveformDesignTool({
   required void Function(Map<String, dynamic> submission) onSubmission,
+  required ArbDrawingProvider readDrawing,
+  required bool Function() isDrawingAttached,
   String agentName = 'unknown',
   ArbToolResultCallback? onToolResult,
 }) {
   return Tool<Map<String, dynamic>>(
     name: 'submit_waveform_design',
     description:
-        'Submit the final waveform design exactly once. Include the formula, '
-        'all generator settings, a short summary, warnings and whether the '
-        'design was applied. The desktop UI renders this as a design card '
-        'with Load and Upload & Apply actions.',
+        'Submit the final waveform design exactly once. Include a formula or '
+        'set useDrawing=true for a hand-drawn waveform, all generator '
+        'settings, a short summary, warnings and whether the design was '
+        'applied. The desktop UI renders this as a design card with Load and '
+        'Upload & Apply actions.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{
         'summary': {'type': 'string'},
         'formula': {'type': 'string'},
+        'useDrawing': {'type': 'boolean'},
         'channel': {'type': 'integer', 'minimum': 1, 'maximum': 2},
         'slot': {'type': 'integer', 'minimum': 1},
         'frequencyHz': {'type': 'number'},
@@ -191,24 +266,27 @@ Tool<Map<String, dynamic>> createSubmitArbWaveformDesignTool({
         'requestedAction': {'type': 'string'},
         'error': {'type': 'string'},
       },
-      'required': [
-        'summary',
-        'formula',
-        'frequencyHz',
-        'amplitudeVpp',
-        'offsetV',
-      ],
+      'required': ['summary', 'frequencyHz', 'amplitudeVpp', 'offsetV'],
     }),
     onCall: (args) async {
       final logger = AppLogger(
         agentName: agentName,
         toolName: 'submit_waveform_design',
       );
-      final result = <String, dynamic>{
-        'ok': true,
-        'operation': 'submit',
-        ...args,
-      };
+      final resolved = _resolveDesign(
+        args,
+        readDrawing,
+        isDrawingAttached,
+      );
+      final design = resolved.design;
+      final result = design == null
+          ? _toolError('submit', resolved.errorCode!, resolved.error!)
+          : <String, dynamic>{
+              'ok': true,
+              'operation': 'submit',
+              ...args,
+              ...design.toJson(),
+            };
       onSubmission(result);
       onToolResult?.call(result);
       await logger.logToolCall(input: args, output: result);

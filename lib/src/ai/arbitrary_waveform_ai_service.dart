@@ -23,6 +23,7 @@ class ArbitraryWaveformAiService {
     required String apiToken,
     required String model,
     required ArbContextProvider readContext,
+    required ArbDrawingProvider readDrawing,
     required ArbPreviewProvider preview,
     required ArbApplyProvider apply,
     ArbToolResultCallback? onToolResult,
@@ -35,6 +36,7 @@ class ArbitraryWaveformAiService {
       _agent = WaveformDesignerAgent(
         model: model,
         readContext: readContext,
+        readDrawing: readDrawing,
         preview: preview,
         apply: apply,
         onToolResult: onToolResult,
@@ -55,6 +57,7 @@ class ArbitraryWaveformAiService {
   Stream<String> sendMessageStream({
     required String text,
     required bool applyAllowed,
+    required bool drawingAttached,
   }) async* {
     if (_isDisposed) {
       throw StateError('Waveform designer AI service is disposed');
@@ -67,7 +70,11 @@ class ArbitraryWaveformAiService {
     }
     try {
       yield* agent
-          .sendStream(text, applyAllowed: applyAllowed)
+          .sendStream(
+            text,
+            applyAllowed: applyAllowed,
+            drawingAttached: drawingAttached,
+          )
           .timeout(
             responseTimeout,
             onTimeout: (sink) {

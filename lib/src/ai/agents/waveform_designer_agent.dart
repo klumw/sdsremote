@@ -18,6 +18,7 @@ class WaveformDesignerAgent {
   WaveformDesignerAgent({
     String model = 'deepseek:deepseek-flash',
     required ArbContextProvider readContext,
+    required ArbDrawingProvider readDrawing,
     required ArbPreviewProvider preview,
     required ArbApplyProvider apply,
     int maxToolCalls = defaultMaxToolCalls,
@@ -31,11 +32,15 @@ class WaveformDesignerAgent {
       ),
       createArbWaveformPreviewTool(
         preview: _preview,
+        readDrawing: readDrawing,
+        isDrawingAttached: () => _drawingAttached,
         agentName: 'WaveformDesignerAgent',
         onToolResult: onToolResult,
       ),
       createArbWaveformApplyTool(
         apply: _apply,
+        readDrawing: readDrawing,
+        isDrawingAttached: () => _drawingAttached,
         isApplyAllowed: () => _applyAllowed,
         hasPreview: (signature) => _previewedSignatures.contains(signature),
         agentName: 'WaveformDesignerAgent',
@@ -43,6 +48,8 @@ class WaveformDesignerAgent {
       ),
       createSubmitArbWaveformDesignTool(
         onSubmission: (submission) => _lastSubmission = submission,
+        readDrawing: readDrawing,
+        isDrawingAttached: () => _drawingAttached,
         agentName: 'WaveformDesignerAgent',
         onToolResult: onToolResult,
       ),
@@ -66,6 +73,7 @@ class WaveformDesignerAgent {
 
   final Set<String> _previewedSignatures = <String>{};
   bool _applyAllowed = false;
+  bool _drawingAttached = false;
   Map<String, dynamic>? _lastSubmission;
 
   String get displayName => _agent.displayName;
@@ -90,8 +98,10 @@ class WaveformDesignerAgent {
   Stream<String> sendStream(
     String prompt, {
     required bool applyAllowed,
+    required bool drawingAttached,
   }) async* {
     _applyAllowed = applyAllowed;
+    _drawingAttached = drawingAttached;
     _previewedSignatures.clear();
     _lastSubmission = null;
 
@@ -161,5 +171,6 @@ class WaveformDesignerAgent {
     _previewedSignatures.clear();
     _lastSubmission = null;
     _applyAllowed = false;
+    _drawingAttached = false;
   }
 }

@@ -70,7 +70,9 @@ class ArbitraryWaveformController extends ChangeNotifier {
 
   void _previewNow() {
     try {
-      final compiled = ArbFormula.compile(_request.formula);
+      final compiled = _request.isDrawn
+          ? null
+          : ArbFormula.compile(_request.formula);
       _result = _synth.synthesize(
         _request,
         capabilities: capabilities,
@@ -107,7 +109,9 @@ class ArbitraryWaveformController extends ChangeNotifier {
       };
     }
     try {
-      final compiled = ArbFormula.compile(request.formula);
+      final compiled = request.isDrawn
+          ? null
+          : ArbFormula.compile(request.formula);
       final result = _synth.synthesize(
         request,
         capabilities: capabilities,
@@ -140,7 +144,13 @@ class ArbitraryWaveformController extends ChangeNotifier {
   }
 
   /// Uploads a design through the window bridge. Returns a tool-friendly map.
-  Future<Map<String, dynamic>> uploadDesign(ArbDesignRequest request) async {
+  ///
+  /// [updateEditorState] is false for AI-originated uploads: they must not
+  /// replace the formula editor's draft with a drawn or AI formula design.
+  Future<Map<String, dynamic>> uploadDesign(
+    ArbDesignRequest request, {
+    bool updateEditorState = true,
+  }) async {
     if (_uploading) {
       return {
         'ok': false,
@@ -169,9 +179,11 @@ class ArbitraryWaveformController extends ChangeNotifier {
         };
       }
 
-      _request = request;
+      if (updateEditorState) {
+        _request = request;
+        _previewNow();
+      }
       _uploading = false;
-      _previewNow();
       _message = 'Arbitrary waveform applied to slot ${request.slot}';
       _messageIsError = false;
       _notify();

@@ -30,6 +30,7 @@ class ArbDesignRequest {
     this.phaseDeg = 0.0,
     this.dcMode = ArbDcMode.remove,
     this.normalization = ArbNormalization.peak,
+    this.drawnSamples,
   });
 
   factory ArbDesignRequest.fromJson(Map<String, dynamic> json) {
@@ -47,6 +48,7 @@ class ArbDesignRequest {
         json['normalization'],
         ArbNormalization.peak,
       ),
+      drawnSamples: parseArbDrawnSamples(json['drawnSamples']),
     );
   }
 
@@ -60,17 +62,26 @@ class ArbDesignRequest {
   final ArbDcMode dcMode;
   final ArbNormalization normalization;
 
+  /// Hand-drawn normalized samples over one period, or null for a formula.
+  final List<double>? drawnSamples;
+
+  bool get isDrawn => drawnSamples != null && drawnSamples!.length >= 2;
+
   /// Deterministic fingerprint used to require a preview before applying.
+  ///
+  /// A hand-drawn design ignores its formula: only the drawing and the
+  /// generator settings define the uploaded waveform.
   String get signature => [
     channel,
     slot,
-    formula.trim(),
+    isDrawn ? '' : formula.trim(),
     frequencyHz.toStringAsFixed(9),
     amplitudeVpp.toStringAsFixed(6),
     offsetV.toStringAsFixed(6),
     phaseDeg.toStringAsFixed(6),
     dcMode.name,
     normalization.name,
+    _drawingSignature(drawnSamples),
   ].join('|');
 
   Map<String, dynamic> toJson() => {
@@ -83,6 +94,7 @@ class ArbDesignRequest {
     'phaseDeg': phaseDeg,
     'dcMode': dcMode.name,
     'normalization': normalization.name,
+    if (drawnSamples != null) 'drawnSamples': drawnSamples,
   };
 
   ArbDesignRequest copyWith({
@@ -95,6 +107,8 @@ class ArbDesignRequest {
     double? phaseDeg,
     ArbDcMode? dcMode,
     ArbNormalization? normalization,
+    List<double>? drawnSamples,
+    bool clearDrawnSamples = false,
   }) {
     return ArbDesignRequest(
       channel: channel ?? this.channel,
@@ -106,6 +120,9 @@ class ArbDesignRequest {
       phaseDeg: phaseDeg ?? this.phaseDeg,
       dcMode: dcMode ?? this.dcMode,
       normalization: normalization ?? this.normalization,
+      drawnSamples: clearDrawnSamples
+          ? null
+          : (drawnSamples ?? this.drawnSamples),
     );
   }
 }
@@ -237,32 +254,39 @@ class ArbWaveformSynthesizer {
       throw const ArbWaveformException('Frequency must be a positive number');
     }
 
-    final formula = compiled ?? ArbFormula.compile(request.formula);
     final sampleCount = capabilities.pointsPerSlot;
-    final raw = List<double>.filled(sampleCount, 0.0);
+    final List<double> raw;
+    ArbFormula? formula;
 
-    for (var index = 0; index < sampleCount; index++) {
-      final x = index / sampleCount;
-      final t = x / request.frequencyHz;
-      try {
-        final value = formula.evaluate(
-          t: t,
-          x: x,
-          frequencyHz: request.frequencyHz,
-        );
-        if (!value.isFinite) {
-          throw ArbWaveformException(
-            'The formula produced a non-finite value at sample '
-            '$index/$sampleCount',
+    if (request.isDrawn) {
+      raw = _resampleDrawing(request.drawnSamples!, sampleCount);
+    } else {
+      final compiledFormula = compiled ?? ArbFormula.compile(request.formula);
+      formula = compiledFormula;
+      raw = List<double>.filled(sampleCount, 0.0);
+      for (var index = 0; index < sampleCount; index++) {
+        final x = index / sampleCount;
+        final t = x / request.frequencyHz;
+        try {
+          final value = compiledFormula.evaluate(
+            t: t,
+            x: x,
+            frequencyHz: request.frequencyHz,
+          );
+          if (!value.isFinite) {
+            throw ArbWaveformException(
+              'The formula produced a non-finite value at sample '
+              '$index/$sampleCount',
+            );
+          }
+          raw[index] = value;
+        } on ArbFormulaException catch (error) {
+          throw ArbFormulaException(
+            'Formula evaluation failed at sample $index/$sampleCount: '
+            '${error.message}',
+            position: error.position,
           );
         }
-        raw[index] = value;
-      } on ArbFormulaException catch (error) {
-        throw ArbFormulaException(
-          'Formula evaluation failed at sample $index/$sampleCount: '
-          '${error.message}',
-          position: error.position,
-        );
       }
     }
 
@@ -322,16 +346,18 @@ class ArbWaveformSynthesizer {
     );
 
     final warnings = <String>[];
-    if (formula.usesTimeVariable && !formula.usesFrequencyVariable) {
-      warnings.add(
-        'The formula uses t but not f; t spans 0..1/f seconds, so the shape '
-        'depends on the frequency setting.',
-      );
-    }
-    if (!formula.usesTimeVariable && !formula.usesPhaseVariable) {
-      warnings.add(
-        'The formula does not depend on t or x; the output is constant.',
-      );
+    if (formula != null) {
+      if (formula.usesTimeVariable && !formula.usesFrequencyVariable) {
+        warnings.add(
+          'The formula uses t but not f; t spans 0..1/f seconds, so the shape '
+          'depends on the frequency setting.',
+        );
+      }
+      if (!formula.usesTimeVariable && !formula.usesPhaseVariable) {
+        warnings.add(
+          'The formula does not depend on t or x; the output is constant.',
+        );
+      }
     }
     if (request.frequencyHz > capabilities.tableRepetitionHz) {
       warnings.add(
@@ -420,6 +446,19 @@ class ArbWaveformSynthesizer {
     );
   }
 
+  static List<double> _resampleDrawing(List<double> samples, int count) {
+    if (samples.length == 1) return List<double>.filled(count, samples.first);
+    final result = List<double>.filled(count, 0.0);
+    for (var index = 0; index < count; index++) {
+      final position = index * samples.length / count;
+      final low = position.floor().clamp(0, samples.length - 1);
+      final high = position.ceil().clamp(0, samples.length - 1);
+      final fraction = position - low;
+      result[index] = samples[low] * (1 - fraction) + samples[high] * fraction;
+    }
+    return result;
+  }
+
   static double _harmonicAmplitude(List<double> samples, int harmonic) {
     final sampleCount = samples.length;
     var real = 0.0;
@@ -451,6 +490,30 @@ int quantizeArbSample(double normalized, int maxCode) {
 int _asInt(Object? value, int fallback) {
   if (value is num) return value.toInt();
   return int.tryParse('$value') ?? fallback;
+}
+
+/// Parses normalized hand-drawn samples, or returns null when absent/invalid.
+List<double>? parseArbDrawnSamples(Object? value) {
+  if (value is! List) return null;
+  final samples = <double>[];
+  for (final item in value) {
+    if (item is num) {
+      samples.add(item.toDouble().clamp(-1.0, 1.0));
+    }
+  }
+  if (samples.length < 2) return null;
+  return List.unmodifiable(samples);
+}
+
+String _drawingSignature(List<double>? samples) {
+  if (samples == null || samples.isEmpty) return '';
+  var hash = 2166136261;
+  for (final value in samples) {
+    final quantized = (value.clamp(-1.0, 1.0) * 1e6).round();
+    hash ^= quantized & 0xffffffff;
+    hash = (hash * 16777619) & 0xffffffff;
+  }
+  return '$hash:${samples.length}';
 }
 
 double _asDouble(Object? value, double fallback) {

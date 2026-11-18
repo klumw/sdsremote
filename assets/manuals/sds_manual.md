@@ -1842,6 +1842,15 @@ model in **Settings → AI**. Changes to these settings are pushed automatically
 to an open Signal Generator window; the assistant reconfigures itself without
 a manual reload.
 
+Use the **DRAW** button to sketch one period of a waveform with the mouse.
+**CLEAR** removes the sketch; the close button or **DRAW** again hides the
+pad, and sending a message hides it automatically while keeping the sketch
+attached. The drawing area fills the height of the response area and is square
+so the shape is not stretched. Enter the technical values such as Vpp,
+frequency, offset and phase in the normal message line below the drawing; the
+assistant applies the drawing and those values together. A design card for a
+drawing shows the sketch in a square preview instead of a formula.
+
 Device limits:
 * FY6900 — 64 slots per channel, 8192 points, 14-bit, ARB bandwidth up to
   10 MHz.

@@ -127,6 +127,42 @@ void main() {
 
       expect(result.stats.peak, closeTo(1, 1e-9));
     });
+    test('synthesizes a hand-drawn waveform without a formula', () {
+      final design = request(
+        formula: '',
+      ).copyWith(drawnSamples: const [0.0, 1.0, 0.0, -1.0]);
+      final result = const ArbWaveformSynthesizer().synthesize(
+        design,
+        capabilities: capabilities,
+      );
+
+      expect(result.normalizedSamples.length, capabilities.pointsPerSlot);
+      expect(result.stats.peak, closeTo(1, 1e-9));
+      expect(result.stats.fundamentalVpp, greaterThan(0));
+      expect(result.stats.thdPercent, greaterThan(0));
+    });
+
+    test('round-trips drawn samples and includes them in the signature', () {
+      final first = request(
+        formula: '',
+      ).copyWith(drawnSamples: const [0.0, 1.0, 0.0, -1.0]);
+      final second = request(
+        formula: '',
+      ).copyWith(drawnSamples: const [0.0, 1.0, 0.0, 1.0]);
+
+      expect(first.isDrawn, isTrue);
+      expect(ArbDesignRequest.fromJson(first.toJson()).drawnSamples, [
+        0.0,
+        1.0,
+        0.0,
+        -1.0,
+      ]);
+      expect(first.signature, isNot(second.signature));
+      expect(
+        first.copyWith(formula: 'sin(2*pi*f*t)').signature,
+        first.signature,
+      );
+    });
   });
 
   group('quantizeArbSample', () {

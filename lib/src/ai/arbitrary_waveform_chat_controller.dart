@@ -121,6 +121,8 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
 
   ArbitraryWaveformAiService? _service;
   AiSettings? _settings;
+  List<double>? _drawingSamples;
+  int _drawingRevision = 0;
 
   bool _isChatting = false;
   bool _disposed = false;
@@ -136,6 +138,27 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
   bool get isInitialized => _service?.isInitialized ?? false;
   bool get isAvailable => _settings?.isConfigured == true && isInitialized;
   List<String> get inputHistory => _inputHistory.entries;
+
+  /// Current hand-drawn waveform, normalized to -1..1.
+  List<double>? get drawingSamples => _drawingSamples;
+
+  bool get hasDrawing =>
+      _drawingSamples != null && _drawingSamples!.length >= 2;
+
+  /// Increments when the drawing is cleared so the pad can reset.
+  int get drawingRevision => _drawingRevision;
+
+  void setDrawing(List<double>? samples) {
+    if (samples != null && samples.length < 2) samples = null;
+    _drawingSamples = samples == null ? null : List.unmodifiable(samples);
+    notifyListeners();
+  }
+
+  void clearDrawing() {
+    _drawingSamples = null;
+    _drawingRevision++;
+    notifyListeners();
+  }
 
   String get statusLabel {
     if (!isAvailable) return 'AI not configured';
@@ -178,6 +201,7 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
       apiToken: settings.apiToken,
       model: settings.model,
       readContext: readContext,
+      readDrawing: () => drawingSamples,
       preview: preview,
       apply: apply,
       onToolResult: _handleToolResult,
@@ -199,6 +223,13 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
 
     _inputHistory.record(trimmed);
     final applyAllowed = hasExplicitArbitraryApplyIntent(trimmed);
+    final drawingAttached = hasDrawing;
+    final prompt = drawingAttached
+        ? '$trimmed\n\n[A hand-drawn waveform is attached. Set '
+              'useDrawing=true in preview_arbitrary_waveform, '
+              'apply_arbitrary_waveform and submit_waveform_design. Use the '
+              'technical values from this message.]'
+        : trimmed;
     final generation = _generation;
     final aiMessage = <String, String>{'role': 'ai', 'content': ''};
     _messages.add({'role': 'user', 'content': trimmed});
@@ -214,7 +245,11 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
     var receivedChunk = false;
     var hadError = false;
     final subscription = service
-        .sendMessageStream(text: trimmed, applyAllowed: applyAllowed)
+        .sendMessageStream(
+          text: prompt,
+          applyAllowed: applyAllowed,
+          drawingAttached: drawingAttached,
+        )
         .listen(
           (chunk) {
             if (_disposed || generation != _generation || _cancelRequested) {
@@ -282,6 +317,8 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
     _messages.clear();
     _results.clear();
     _currentAiIndex = null;
+    _drawingSamples = null;
+    _drawingRevision++;
     _service?.clearSession();
     notifyListeners();
   }

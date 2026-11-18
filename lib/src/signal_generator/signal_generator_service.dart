@@ -209,7 +209,9 @@ class SignalGeneratorService extends ChangeNotifier
         final capabilities = info.arbitraryCapabilities;
         _validateArbitraryRequest(request, info, capabilities);
 
-        final compiled = ArbFormula.compile(request.formula);
+        final compiled = request.isDrawn
+            ? null
+            : ArbFormula.compile(request.formula);
         final result = const ArbWaveformSynthesizer().synthesize(
           request,
           capabilities: capabilities,
@@ -564,10 +566,11 @@ class SignalGeneratorService extends ChangeNotifier
         '${capabilities.firstSlot}..${capabilities.lastSlot}',
       );
     }
-    if (request.formula.trim().isEmpty) {
+    if (!request.isDrawn && request.formula.trim().isEmpty) {
       throw const ArbFormulaException('Enter a waveform formula');
     }
-    if (request.formula.length > ArbFormula.maxSourceLength) {
+    if (!request.isDrawn &&
+        request.formula.length > ArbFormula.maxSourceLength) {
       throw const ArbFormulaException(
         'The formula is too long '
         '(maximum ${ArbFormula.maxSourceLength} characters)',

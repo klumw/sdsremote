@@ -158,7 +158,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
       settings,
       readContext: _buildContext,
       preview: _arb.previewDesign,
-      apply: _arb.uploadDesign,
+      apply: (request) => _arb.uploadDesign(request, updateEditorState: false),
     );
   }
 
@@ -235,6 +235,10 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
         'phase_deg': draft.phaseDeg,
       },
       'arbitrary': _arb.capabilities.toJson(),
+      'drawing': <String, dynamic>{
+        'available': _chat.hasDrawing,
+        'points': _chat.drawingSamples?.length ?? 0,
+      },
       'limits': <String, dynamic>{
         'min_frequency_hz': _panel.limits.minFrequencyHz,
         'max_frequency_hz': _arb.capabilities.maxFrequencyHz,
@@ -373,10 +377,10 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
       child: Dialog(
         insetPadding: const EdgeInsets.all(12),
         backgroundColor: const Color(0xFF0B1A2F),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720, maxHeight: 560),
+        child: SizedBox(
+          width: 720,
+          height: 560,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
               _buildHeader(),
               TabBar(
@@ -402,7 +406,10 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
                         if (!await _confirmOutputOn(adjusted.channel)) {
                           return false;
                         }
-                        final result = await _arb.uploadDesign(adjusted);
+                        final result = await _arb.uploadDesign(
+                          adjusted,
+                          updateEditorState: false,
+                        );
                         if (!mounted) return false;
                         if (result['ok'] == true) widget.onApplied?.call();
                         return result['ok'] == true;

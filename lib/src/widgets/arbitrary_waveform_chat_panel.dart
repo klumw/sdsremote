@@ -1,12 +1,16 @@
 /// AI assistant panel for the arbitrary-waveform dialog.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../ai/arbitrary_waveform_chat_controller.dart';
 import '../app/app_theme.dart';
 import '../signal_generator/arbitrary_waveform.dart';
+import 'arbitrary_waveform_preview.dart';
 import 'osci_chat_window.dart';
+import 'waveform_drawing_pad.dart';
 
 class ArbitraryWaveformChatPanel extends StatefulWidget {
   const ArbitraryWaveformChatPanel({
@@ -32,8 +36,16 @@ class ArbitraryWaveformChatPanel extends StatefulWidget {
 class _ArbitraryWaveformChatPanelState
     extends State<ArbitraryWaveformChatPanel> {
   final TextEditingController _input = TextEditingController();
+  bool _showDrawingPad = false;
 
   ArbitraryWaveformChatController get _chat => widget.controller;
+
+  void _sendMessage(String text) {
+    if (_showDrawingPad) {
+      setState(() => _showDrawingPad = false);
+    }
+    _chat.send(text);
+  }
 
   @override
   void dispose() {
@@ -61,26 +73,40 @@ class _ArbitraryWaveformChatPanelState
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-                  child: ChatWindow(
-                    chatMessages: _chat.messages,
-                    isChatting: _chat.isChatting,
-                    isInitialized: _chat.isAvailable,
-                    onSendMessage: _chat.send,
-                    onCancel: _chat.cancel,
-                    inputHistory: _chat.inputHistory,
-                    onHistorySelected: _chat.send,
-                    autofocus: true,
-                    inputController: _input,
-                    useSelectionArea: false,
-                    messageFooterBuilder: _buildDesignCards,
-                    hintText: 'Describe the waveform you need...',
-                    emptyStateText:
-                        'Design an arbitrary waveform\n\n'
-                        'Generate a sine with 1 kHz, 3 Vpp and 20 % third '
-                        'harmonic, offset 0 V.\n\n'
-                        'Design a 2 kHz asymmetric triangle with 5 % second '
-                        'harmonic.\n\n'
-                        'Show me a formula for a pulse with 10 % duty cycle.',
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: ChatWindow(
+                          chatMessages: _chat.messages,
+                          isChatting: _chat.isChatting,
+                          isInitialized: _chat.isAvailable,
+                          onSendMessage: _sendMessage,
+                          onCancel: _chat.cancel,
+                          inputHistory: _chat.inputHistory,
+                          onHistorySelected: _sendMessage,
+                          autofocus: true,
+                          inputController: _input,
+                          useSelectionArea: false,
+                          messageFooterBuilder: _buildDesignCards,
+                          hintText: 'Describe the waveform you need...',
+                          emptyStateText:
+                              'Design an arbitrary waveform\n\n'
+                              'Generate a sine with 1 kHz, 3 Vpp and 20 % third '
+                              'harmonic, offset 0 V.\n\n'
+                              'Design a 2 kHz asymmetric triangle with 5 % second '
+                              'harmonic.\n\n'
+                              'Show me a formula for a pulse with 10 % duty cycle.',
+                        ),
+                      ),
+                      if (_showDrawingPad)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          bottom: 68,
+                          child: _buildDrawingPad(),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -92,6 +118,7 @@ class _ArbitraryWaveformChatPanelState
   }
 
   Widget _buildHeader() {
+    final drawingActive = _showDrawingPad || _chat.hasDrawing;
     return Container(
       color: const Color(0xFF10233D),
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
@@ -114,6 +141,29 @@ class _ArbitraryWaveformChatPanelState
             _chat.statusLabel,
             style: const TextStyle(color: Colors.white54, fontSize: 11),
           ),
+          TextButton.icon(
+            key: const Key('arb-draw-button'),
+            onPressed: () => setState(() => _showDrawingPad = !_showDrawingPad),
+            icon: Icon(
+              Icons.gesture,
+              size: 18,
+              color: drawingActive ? Colors.cyanAccent : Colors.white70,
+            ),
+            label: Text(
+              'DRAW',
+              style: TextStyle(
+                color: drawingActive ? Colors.cyanAccent : Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              foregroundColor: drawingActive
+                  ? Colors.cyanAccent
+                  : Colors.white70,
+            ),
+          ),
           IconButton(
             tooltip: 'Clear conversation',
             visualDensity: VisualDensity.compact,
@@ -129,6 +179,115 @@ class _ArbitraryWaveformChatPanelState
             onPressed: widget.onClose,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDrawingPad() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = math.min(constraints.maxWidth, constraints.maxHeight);
+        return Center(
+          child: SizedBox.square(
+            dimension: side,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                WaveformDrawingPad(
+                  key: ValueKey('arb-drawing-${_chat.drawingRevision}'),
+                  dimension: side,
+                  initialSamples: _chat.drawingSamples,
+                  onChanged: _chat.setDrawing,
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: _buildDrawingHeader(),
+                ),
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    color: Colors.black54,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    child: const Text(
+                      'Vpp, frequency, offset and phase: use the message line '
+                      'below.',
+                      style: TextStyle(color: Colors.white54, fontSize: 9),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDrawingHeader() {
+    final hasDrawing = _chat.hasDrawing;
+    return Container(
+      color: Colors.black54,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.gesture, size: 15, color: Colors.cyanAccent),
+            const SizedBox(width: 4),
+            const Text(
+              'DRAW ONE PERIOD',
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.6,
+              ),
+              maxLines: 1,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              hasDrawing
+                  ? '${_chat.drawingSamples!.length} points'
+                  : 'No drawing',
+              style: const TextStyle(color: Colors.white38, fontSize: 9),
+            ),
+            const SizedBox(width: 4),
+            TextButton.icon(
+              key: const Key('arb-draw-clear-button'),
+              onPressed: hasDrawing ? _chat.clearDrawing : null,
+              icon: const Icon(Icons.clear, size: 13),
+              label: const Text('CLEAR'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.orangeAccent,
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 26),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+            ),
+            IconButton(
+              key: const Key('arb-draw-close-button'),
+              tooltip: 'Close drawing pad',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.close, size: 15),
+              color: Colors.white70,
+              onPressed: () => setState(() => _showDrawingPad = false),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -165,10 +324,12 @@ class _ArbitraryWaveformChatPanelState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final result in results)
-          _DesignCard(
-            result: result,
-            onLoad: () => widget.onLoadDesign(result.request),
-            onApply: () => widget.onApplyDesign(result.request),
+          RepaintBoundary(
+            child: _DesignCard(
+              result: result,
+              onLoad: () => widget.onLoadDesign(result.request),
+              onApply: () => widget.onApplyDesign(result.request),
+            ),
           ),
       ],
     );
@@ -201,6 +362,7 @@ class _DesignCardState extends State<_DesignCard> {
     final stats = result.stats;
     final applied = result.applied || _applied;
     return Container(
+      key: const Key('arb-design-card'),
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -251,14 +413,40 @@ class _DesignCardState extends State<_DesignCard> {
             ),
           ],
           const SizedBox(height: 6),
-          SelectableText(
-            request.formula,
-            style: const TextStyle(
-              color: Colors.cyanAccent,
-              fontSize: 12,
-              fontFamily: 'monospace',
+          if (request.isDrawn) ...[
+            Center(
+              child: Container(
+                width: 180,
+                height: 180,
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.border),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: RepaintBoundary(
+                  child: ArbWaveformPreview(
+                    samples: request.drawnSamples!,
+                    height: 180,
+                  ),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(height: 4),
+            const Text(
+              'Hand-drawn waveform (one period)',
+              style: TextStyle(color: Colors.white54, fontSize: 11),
+            ),
+          ] else
+            RepaintBoundary(
+              child: Text(
+                request.formula,
+                style: const TextStyle(
+                  color: Colors.cyanAccent,
+                  fontSize: 12,
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ),
           const SizedBox(height: 6),
           Text(
             'CH${request.channel} · slot ${request.slot} · '
@@ -297,48 +485,62 @@ class _DesignCardState extends State<_DesignCard> {
             ),
           ],
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              OutlinedButton.icon(
-                onPressed: widget.onLoad,
-                icon: const Icon(Icons.edit, size: 15),
-                label: const Text('LOAD INTO FORMULA'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.cyanAccent,
-                  side: const BorderSide(color: Colors.cyanAccent),
-                  visualDensity: VisualDensity.compact,
+          RepaintBoundary(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (!request.isDrawn)
+                  OutlinedButton.icon(
+                    onPressed: widget.onLoad,
+                    icon: const Icon(Icons.edit, size: 15),
+                    label: const Text('LOAD INTO FORMULA'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.cyanAccent,
+                      side: const BorderSide(color: Colors.cyanAccent),
+                      visualDensity: VisualDensity.compact,
+                      animationDuration: Duration.zero,
+                    ),
+                  ),
+                ElevatedButton.icon(
+                  onPressed: _applying || applied
+                      ? null
+                      : () async {
+                          setState(() => _applying = true);
+                          final success = await widget.onApply();
+                          if (mounted) {
+                            setState(() {
+                              _applying = false;
+                              _applied = success;
+                            });
+                          }
+                        },
+                  icon: _applying
+                      ? const SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.upload, size: 15),
+                  label: Text(_applying ? 'UPLOADING…' : 'UPLOAD & APPLY'),
+                  style:
+                      ElevatedButton.styleFrom(
+                        backgroundColor: Colors.cyan.shade800,
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
+                        animationDuration: Duration.zero,
+                      ).copyWith(
+                        // A static elevation avoids pointer-driven shadow
+                        // animations, which jitter inside the chat list on the
+                        // Linux Impeller renderer.
+                        elevation: const WidgetStatePropertyAll<double>(0),
+                        shadowColor: const WidgetStatePropertyAll<Color?>(
+                          Colors.transparent,
+                        ),
+                      ),
                 ),
-              ),
-              ElevatedButton.icon(
-                onPressed: _applying || applied
-                    ? null
-                    : () async {
-                        setState(() => _applying = true);
-                        final success = await widget.onApply();
-                        if (mounted) {
-                          setState(() {
-                            _applying = false;
-                            _applied = success;
-                          });
-                        }
-                      },
-                icon: _applying
-                    ? const SizedBox(
-                        width: 13,
-                        height: 13,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.upload, size: 15),
-                label: Text(_applying ? 'UPLOADING…' : 'UPLOAD & APPLY'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.cyan.shade800,
-                  foregroundColor: Colors.white,
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 ///
 /// The preview is four divisions high. The horizontal division count follows
 /// from the available width so that one grid cell is as wide as it is high.
-@visibleForTesting
 int arbPreviewVerticalDivisions(Size size) {
   if (size.height <= 0 || size.width <= 0) return 1;
   final cellHeight = size.height / _arbPreviewHorizontalDivisions;

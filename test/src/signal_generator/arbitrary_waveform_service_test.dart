@@ -58,6 +58,23 @@ void main() {
       expect(waveformIndex, greaterThan(uploadIndex));
     });
 
+    test('uploads a hand-drawn waveform without a formula', () async {
+      await service.connect('/dev/fake');
+      transport.sentCommands.clear();
+
+      await service.applyArbitraryWaveform(
+        request().copyWith(
+          formula: '',
+          drawnSamples: const [0.0, 1.0, 0.0, -1.0],
+        ),
+      );
+
+      expect(transport.arbitraryUploads[2], isNotNull);
+      expect(transport.arbitraryUploads[2]!.length, 2048);
+      expect(service.ch1.waveform, Jds6600Waveform.arbitrary);
+      expect(service.ch1.arbitrarySlot, 2);
+    });
+
     test('rejects an invalid formula before uploading', () async {
       await service.connect('/dev/fake');
       transport.sentCommands.clear();
