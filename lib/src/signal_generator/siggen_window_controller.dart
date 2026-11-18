@@ -228,6 +228,28 @@ class SignalGeneratorPanelController extends ChangeNotifier {
   SiggenArbCapabilities get arbitraryCapabilities =>
       deviceInfo.arbitraryCapabilities;
 
+  /// All arbitrary-waveform slots offered by the current generator.
+  List<int> get arbitrarySlots => [
+    for (
+      var slot = arbitraryCapabilities.firstSlot;
+      slot <= arbitraryCapabilities.lastSlot;
+      slot++
+    )
+      slot,
+  ];
+
+  /// Section caption for the arbitrary slots in the waveform drop-down.
+  String get arbitrarySlotSectionLabel =>
+      arbitraryCapabilities.slotsSharedBetweenChannels
+      ? 'Arbitrary slots (shared between channels)'
+      : 'Arbitrary slots (per channel)';
+
+  /// Label of one arbitrary slot, including the generator-specific sharing.
+  String arbitrarySlotLabel(int slot) =>
+      arbitraryCapabilities.slotsSharedBetweenChannels
+      ? 'Arbitrary slot $slot (shared)'
+      : 'Arbitrary slot $slot';
+
   /// Slot-aware label for a waveform.
   String waveformLabelFor(Jds6600Waveform waveform, {int? arbitrarySlot}) {
     if (waveform == Jds6600Waveform.arbitrary) {
@@ -281,8 +303,14 @@ class SignalGeneratorPanelController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateWaveform(Jds6600Waveform waveform) {
-    _updateDraft(draft.copyWith(waveform: waveform));
+  void updateWaveform(Jds6600Waveform waveform, {int? arbitrarySlot}) {
+    _updateDraft(
+      draft.copyWith(
+        waveform: waveform,
+        arbitrarySlot: arbitrarySlot,
+        clearArbitrarySlot: waveform != Jds6600Waveform.arbitrary,
+      ),
+    );
   }
 
   void updateFrequencyText(String text) {
@@ -480,8 +508,20 @@ class SignalGeneratorPanelController extends ChangeNotifier {
     final commands = <Future<SigGenCommandResult> Function()>[];
 
     // Waveform first: the frequency limit depends on it.
-    if (draft.waveform != confirmed.waveform) {
-      commands.add(() => client.setWaveform(channel, draft.waveform));
+    final draftSlot = draft.waveform == Jds6600Waveform.arbitrary
+        ? draft.arbitrarySlot
+        : null;
+    final confirmedSlot = confirmed.waveform == Jds6600Waveform.arbitrary
+        ? confirmed.arbitrarySlot
+        : null;
+    if (draft.waveform != confirmed.waveform || draftSlot != confirmedSlot) {
+      commands.add(
+        () => client.setWaveform(
+          channel,
+          draft.waveform,
+          arbitrarySlot: draftSlot,
+        ),
+      );
     }
     final frequency = draft.frequencyHz;
     if (frequency != null && _differs(frequency, confirmed.frequencyHz)) {
@@ -520,9 +560,16 @@ class SignalGeneratorPanelController extends ChangeNotifier {
     if (draft.phaseDeg == null) {
       return 'Phase: enter a valid number';
     }
-    if (draft.waveform == Jds6600Waveform.arbitrary &&
-        confirmedChannel.waveform != Jds6600Waveform.arbitrary) {
-      return 'Use the Arbitrary Waveform editor to select and upload a slot.';
+    if (draft.waveform == Jds6600Waveform.arbitrary) {
+      final slot = draft.arbitrarySlot;
+      if (slot == null) {
+        return 'Arbitrary waveform: select a slot';
+      }
+      final slots = arbitraryCapabilities;
+      if (slot < slots.firstSlot || slot > slots.lastSlot) {
+        return 'Arbitrary slot $slot is outside '
+            '${slots.firstSlot}..${slots.lastSlot}';
+      }
     }
     if (generator.family != SiggenFamily.fy6900 &&
         !draft.waveform.isJds6600Shape) {

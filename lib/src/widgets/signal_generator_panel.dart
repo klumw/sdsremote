@@ -475,38 +475,83 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
   Widget _buildWaveformField(bool enabled, SigGenChannelDraft draft) {
     final selectable = _controller.selectableWaveforms;
     final supported = selectable.contains(draft.waveform);
-    return DropdownButtonFormField<Jds6600Waveform>(
-      // Recreate when the value is changed externally (refresh/revert).
-      key: ValueKey(
-        'waveform-${_controller.selectedChannel}-${draft.waveform.name}',
-      ),
-      initialValue: draft.waveform,
+    const arbitrary = Jds6600Waveform.arbitrary;
+    final slots = _controller.arbitraryCapabilities;
+    final selected = draft.waveform == arbitrary
+        ? 'arbitrary:${draft.arbitrarySlot ?? slots.firstSlot}'
+        : draft.waveform.name;
+    final selectedSlot = draft.arbitrarySlot;
+    final slotOutOfRange =
+        draft.waveform == arbitrary &&
+        selectedSlot != null &&
+        (selectedSlot < slots.firstSlot || selectedSlot > slots.lastSlot);
+
+    return DropdownButtonFormField<String>(
+      // Recreate when the value is changed externally (refresh/revert/slot).
+      key: ValueKey('waveform-${_controller.selectedChannel}-$selected'),
+      initialValue: selected,
       isExpanded: true,
       dropdownColor: const Color(0xFF1E1E1E),
       decoration: _decoration('Waveform'),
       items: [
-        // A device waveform the panel cannot select (for example an
-        // arbitrary waveform) is shown with its slot instead of a blank field.
-        if (!supported)
+        // A device waveform the panel cannot select (for example a preset the
+        // connected family does not offer) is shown instead of a blank field.
+        if (!supported && draft.waveform != arbitrary)
           DropdownMenuItem(
-            value: draft.waveform,
+            value: selected,
             enabled: false,
             child: Text(
               _controller.waveformLabelFor(
                 draft.waveform,
-                arbitrarySlot: draft.arbitrarySlot,
+                arbitrarySlot: selectedSlot,
               ),
             ),
           ),
+        if (slotOutOfRange)
+          DropdownMenuItem(
+            value: selected,
+            enabled: false,
+            child: Text(_controller.arbitrarySlotLabel(selectedSlot)),
+          ),
         for (final waveform in selectable)
           DropdownMenuItem(
-            value: waveform,
+            value: waveform.name,
             child: Text(waveform.displayNameFor(_controller.generator.family)),
+          ),
+        DropdownMenuItem(
+          value: '__arbitrary_header',
+          enabled: false,
+          child: Text(
+            _controller.arbitrarySlotSectionLabel,
+            style: const TextStyle(
+              color: Colors.white38,
+              fontSize: 11,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ),
+        for (final slot in _controller.arbitrarySlots)
+          DropdownMenuItem(
+            value: 'arbitrary:$slot',
+            child: Text(_controller.arbitrarySlotLabel(slot)),
           ),
       ],
       onChanged: enabled
           ? (value) {
-              if (value != null) _controller.updateWaveform(value);
+              if (value == null || value == '__arbitrary_header') return;
+              if (value.startsWith('arbitrary:')) {
+                final slot = int.tryParse(value.substring('arbitrary:'.length));
+                if (slot != null) {
+                  _controller.updateWaveform(arbitrary, arbitrarySlot: slot);
+                }
+                return;
+              }
+              for (final waveform in Jds6600Waveform.values) {
+                if (waveform.name == value) {
+                  _controller.updateWaveform(waveform);
+                  return;
+                }
+              }
             }
           : null,
     );

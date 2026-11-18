@@ -83,6 +83,67 @@ void main() {
     expect(controller.selectableWaveforms, contains(Jds6600Waveform.sine));
   });
 
+  test('offers the JDS6600 shared arbitrary slots', () {
+    expect(controller.arbitrarySlots.length, 60);
+    expect(controller.arbitrarySlots.first, 1);
+    expect(controller.arbitrarySlots.last, 60);
+    expect(
+      controller.arbitrarySlotSectionLabel,
+      contains('shared between channels'),
+    );
+    expect(controller.arbitrarySlotLabel(3), 'Arbitrary slot 3 (shared)');
+  });
+
+  test('FY6900 offers 64 arbitrary slots per channel', () async {
+    final fyClient = FakeSigGenWindowClient(
+      fakeWindowState(family: SiggenFamily.fy6900, modelMHz: 60),
+    );
+    final fyController = SignalGeneratorPanelController(
+      client: fyClient,
+      refreshInterval: Duration.zero,
+    );
+    await fyController.init();
+    addTearDown(fyController.dispose);
+
+    expect(fyController.arbitrarySlots.length, 64);
+    expect(fyController.arbitrarySlots.last, 64);
+    expect(fyController.arbitrarySlotSectionLabel, contains('per channel'));
+    expect(fyController.arbitrarySlotLabel(3), 'Arbitrary slot 3');
+  });
+
+  test('selecting an arbitrary slot applies the slot selection', () async {
+    controller.updateWaveform(Jds6600Waveform.arbitrary, arbitrarySlot: 7);
+
+    expect(controller.draft.waveform, Jds6600Waveform.arbitrary);
+    expect(controller.draft.arbitrarySlot, 7);
+    expect(controller.dutyApplicable, isFalse);
+    expect(controller.isDirty, isTrue);
+    expect(controller.validationError, isNull);
+
+    client.calls.clear();
+    await controller.applyChanges();
+
+    expect(client.calls, equals(['setWaveform:1:arbitrary:7']));
+    expect(controller.generator.ch1.waveform, Jds6600Waveform.arbitrary);
+    expect(controller.generator.ch1.arbitrarySlot, 7);
+  });
+
+  test('selecting a preset clears the arbitrary slot', () {
+    controller.updateWaveform(Jds6600Waveform.arbitrary, arbitrarySlot: 7);
+
+    controller.updateWaveform(Jds6600Waveform.sine);
+
+    expect(controller.draft.waveform, Jds6600Waveform.sine);
+    expect(controller.draft.arbitrarySlot, isNull);
+  });
+
+  test('rejects an arbitrary slot outside the generator range', () {
+    controller.updateWaveform(Jds6600Waveform.arbitrary, arbitrarySlot: 61);
+
+    expect(controller.validationError, contains('outside'));
+    expect(controller.canApply, isFalse);
+  });
+
   test('FY6900 offers its own waveform list per channel', () async {
     final fyClient = FakeSigGenWindowClient(
       fakeWindowState(family: SiggenFamily.fy6900, modelMHz: 60),

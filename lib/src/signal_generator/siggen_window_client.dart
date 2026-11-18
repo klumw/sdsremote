@@ -31,8 +31,9 @@ abstract class SigGenWindowClient {
 
   Future<SigGenCommandResult> setWaveform(
     int channel,
-    Jds6600Waveform waveform,
-  );
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  });
   Future<SigGenCommandResult> setFrequency(int channel, double hz);
   Future<SigGenCommandResult> setAmplitude(int channel, double vpp);
   Future<SigGenCommandResult> setOffset(int channel, double volts);
@@ -161,10 +162,12 @@ class DesktopSigGenWindowClient implements SigGenWindowClient {
   @override
   Future<SigGenCommandResult> setWaveform(
     int channel,
-    Jds6600Waveform waveform,
-  ) => _invoke(SigGenWindowMethods.setWaveform, {
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  }) => _invoke(SigGenWindowMethods.setWaveform, {
     'channel': channel,
     'waveform': waveform.name,
+    if (arbitrarySlot != null) 'arbitrarySlot': arbitrarySlot,
   });
 
   @override

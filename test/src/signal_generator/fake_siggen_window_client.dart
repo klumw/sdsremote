@@ -118,9 +118,12 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
   @override
   Future<SigGenCommandResult> setWaveform(
     int channel,
-    Jds6600Waveform waveform,
-  ) async {
-    final call = 'setWaveform:$channel:${waveform.name}';
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  }) async {
+    final call =
+        'setWaveform:$channel:${waveform.name}'
+        '${arbitrarySlot == null ? '' : ':$arbitrarySlot'}';
     final failure = _failure(call);
     if (failure != null) return failure;
     final current = state.generator.channel(channel);
@@ -128,6 +131,7 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
       channel,
       current.copyWith(
         waveform: waveform,
+        arbitrarySlot: arbitrarySlot,
         clearArbitrarySlot: waveform != Jds6600Waveform.arbitrary,
       ),
     );

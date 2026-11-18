@@ -123,10 +123,43 @@ void main() {
 
     expect(controller.draft.waveform, Jds6600Waveform.arbitrary);
     expect(controller.draft.arbitrarySlot, 3);
-    expect(find.text('Arbitrary (slot 3)'), findsWidgets);
+    expect(find.text('Arbitrary slot 3 (shared)'), findsWidgets);
+    expect(find.textContaining('Arbitrary (slot 3)'), findsWidgets);
     expect(find.textContaining('Arbitrary'), findsWidgets);
     expect(find.text('Unknown'), findsNothing);
     expect(find.textContaining('(Unknown)'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('waveform dropdown appends the generator arbitrary slots', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    final controller = await _pumpPanel(tester, client: client);
+
+    controller.updateWaveform(Jds6600Waveform.arbitrary, arbitrarySlot: 7);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Arbitrary slot 7 (shared)'), findsOneWidget);
+    final dropdown = tester
+        .widgetList<DropdownButton<String>>(find.byType(DropdownButton<String>))
+        .firstWhere((button) => button.value == 'arbitrary:7');
+    final values = dropdown.items!.map((item) => item.value).toList();
+    expect(values, contains('__arbitrary_header'));
+    expect(values, contains('arbitrary:1'));
+    expect(values, contains('arbitrary:60'));
+    expect(values, isNot(contains('arbitrary:61')));
+    expect(
+      values.indexOf('arbitrary:1'),
+      greaterThan(values.indexOf(Jds6600Waveform.sine.name)),
+    );
+
+    client.calls.clear();
+    await tester.ensureVisible(find.text('APPLY CHANGES'));
+    await tester.tap(find.text('APPLY CHANGES'));
+    await tester.pumpAndSettle();
+
+    expect(client.calls, contains('setWaveform:1:arbitrary:7'));
     expect(tester.takeException(), isNull);
   });
 

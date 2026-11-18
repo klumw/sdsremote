@@ -110,9 +110,13 @@ class SigGenWindowHost {
         case SigGenWindowMethods.refreshGenerator:
           await service.refreshAll();
         case SigGenWindowMethods.setWaveform:
+          final waveform = sigGenWaveformFromArgs(args['waveform']);
           await service.setWaveform(
             sigGenChannelFromArgs(args['channel']),
-            sigGenWaveformFromArgs(args['waveform']),
+            waveform,
+            arbitrarySlot: waveform == Jds6600Waveform.arbitrary
+                ? sigGenSlotFromArgs(args['arbitrarySlot'])
+                : null,
           );
         case SigGenWindowMethods.setFrequency:
           await service.setFrequency(

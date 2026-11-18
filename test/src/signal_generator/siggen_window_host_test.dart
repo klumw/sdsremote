@@ -126,7 +126,6 @@ void main() {
       isTrue,
     );
     expect(transport.registers[21], equals([1]));
-
     expect(
       (await host.handleCommand(SigGenWindowMethods.setAmplitude, {
         'channel': 1,
@@ -153,6 +152,19 @@ void main() {
       isTrue,
     );
     expect(transport.registers[29], equals([250]));
+  });
+
+  test('dispatches an arbitrary slot selection', () async {
+    final result = await host.handleCommand(SigGenWindowMethods.setWaveform, {
+      'channel': 1,
+      'waveform': Jds6600Waveform.arbitrary.name,
+      'arbitrarySlot': 7,
+    });
+
+    expect(result.ok, isTrue);
+    expect(transport.registers[21], equals([107]));
+    expect(result.state.generator.ch1.waveform, Jds6600Waveform.arbitrary);
+    expect(result.state.generator.ch1.arbitrarySlot, equals(7));
   });
 
   test('dispatches global phase', () async {

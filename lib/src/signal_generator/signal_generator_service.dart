@@ -186,18 +186,27 @@ class SignalGeneratorService extends ChangeNotifier
   // ---------------------------------------------------------------------------
 
   @override
-  Future<void> setWaveform(int channel, Jds6600Waveform waveform) =>
-      _guard(() async {
-        await _enqueue(() async {
-          await _requireDriver().setWaveform(channel, waveform);
-          _updateChannel(
-            channel,
-            channel == 1
-                ? _ch1.copyWith(waveform: waveform)
-                : _ch2.copyWith(waveform: waveform),
-          );
-        });
-      });
+  Future<void> setWaveform(
+    int channel,
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  }) => _guard(() async {
+    await _enqueue(() async {
+      await _requireDriver().setWaveform(
+        channel,
+        waveform,
+        arbitrarySlot: arbitrarySlot,
+      );
+      _updateChannel(
+        channel,
+        (channel == 1 ? _ch1 : _ch2).copyWith(
+          waveform: waveform,
+          arbitrarySlot: arbitrarySlot,
+          clearArbitrarySlot: waveform != Jds6600Waveform.arbitrary,
+        ),
+      );
+    });
+  });
 
   /// Uploads a formula-defined waveform, selects its slot and applies the
   /// frequency, amplitude, offset and phase as one queued operation.
