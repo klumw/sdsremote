@@ -20,6 +20,7 @@ class LiveScreenController extends ChangeNotifier {
     required this.isOnline,
     required this.isAcquiring,
     required this.isAcquiringWaveform,
+    required this.isAcquiringDigital,
     required this.isProcessingEvent,
     required this.isAutoCaptureEnabled,
     required this.stopAutoCapture,
@@ -42,6 +43,7 @@ class LiveScreenController extends ChangeNotifier {
   final bool Function() isOnline;
   final bool Function() isAcquiring;
   final bool Function() isAcquiringWaveform;
+  final bool Function() isAcquiringDigital;
   final bool Function() isProcessingEvent;
   final bool Function() isAutoCaptureEnabled;
 
@@ -262,6 +264,7 @@ class LiveScreenController extends ChangeNotifier {
         isOnline() &&
         !isAcquiring() &&
         !isAcquiringWaveform() &&
+        !isAcquiringDigital() &&
         !isProcessingEvent()) {
       unawaited(acquireScreenshot(keepPanels: true));
     }

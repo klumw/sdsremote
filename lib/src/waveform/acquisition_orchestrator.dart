@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show compute;
 
 import '../core/logger.dart';
+import '../digital/digital_acquisition.dart';
+import '../digital/digital_acquisition_controller.dart';
 import '../instrument/dart_vxi11.dart';
 import '../instrument/scpi_parser.dart';
 import '../spectrum/spectrum_controller.dart';
@@ -23,6 +25,7 @@ class AcquisitionOrchestrator {
     required this.acquisition,
     required this.spectrum,
     required this.reference,
+    required this.digital,
     required this.getInstrument,
     required this.closeInstrument,
     required this.host,
@@ -40,6 +43,8 @@ class AcquisitionOrchestrator {
     required this.setOnline,
     required this.setDeviceParams,
     required this.setWaveformAcquired,
+    required this.setDigitalAcquired,
+    required this.setDigitalSupported,
     required this.setTriggerSourceChannel,
     required this.isSpectrumView,
     required this.hasEnoughSpectrumData,
@@ -53,6 +58,7 @@ class AcquisitionOrchestrator {
   final WaveformAcquisitionController acquisition;
   final SpectrumController spectrum;
   final ReferenceWaveformController reference;
+  final DigitalAcquisitionController digital;
 
   final Future<Vxi11Instrument?> Function() getInstrument;
   final void Function() closeInstrument;
@@ -73,6 +79,8 @@ class AcquisitionOrchestrator {
   final void Function(bool online) setOnline;
   final void Function(DeviceParams? params) setDeviceParams;
   final void Function(bool acquired) setWaveformAcquired;
+  final void Function(bool acquired) setDigitalAcquired;
+  final void Function(bool supported) setDigitalSupported;
   final void Function(String? channel) setTriggerSourceChannel;
   final bool Function() isSpectrumView;
   final bool Function() hasEnoughSpectrumData;
@@ -86,6 +94,7 @@ class AcquisitionOrchestrator {
   Future<void> acquireScreenshot({bool keepPanels = false}) async {
     if (acquisition.isAcquiring ||
         acquisition.isAcquiringWaveform ||
+        digital.isAcquiringDigital ||
         isTimelapseRunning()) {
       return;
     }
@@ -129,6 +138,7 @@ class AcquisitionOrchestrator {
         setDeviceParams(null);
         setOnline(true);
         setWaveformAcquired(false);
+        setDigitalAcquired(false);
         notify();
         // Opening the Control Panel is the moment the Live toggle matters;
         // probe right away instead of waiting for the next ping tick, and
@@ -161,7 +171,7 @@ class AcquisitionOrchestrator {
   /// triggered by an AI scope command use it so the acquisition never
   /// navigates the user away from the conversation.
   Future<void> acquireWaveform({bool keepPanels = false}) async {
-    if (isTimelapseRunning()) return;
+    if (isTimelapseRunning() || digital.isAcquiringDigital) return;
     // Stop the Data Logger immediately when switching away from it
     stopDataLogger();
     stopBode();
@@ -241,6 +251,7 @@ class AcquisitionOrchestrator {
       acquisition.screenshotCapturedAt = null;
       setOnline(true);
       setWaveformAcquired(true);
+      setDigitalAcquired(false);
       acquisition.lastRawData = raw;
       // Invalidate an in-flight spectrum computation from the previous
       // acquisition so it cannot publish stale FFT values.
@@ -270,6 +281,141 @@ class AcquisitionOrchestrator {
         acquisition.isAcquiringWaveform = false;
         notify();
       }
+    }
+  }
+
+  /// Acquires all 16 digital channels and switches the main view to the
+  /// Digital panel.
+  Future<void> acquireDigital() async {
+    if (isTimelapseRunning() ||
+        digital.isAcquiringDigital ||
+        acquisition.isAcquiring ||
+        acquisition.isAcquiringWaveform) {
+      return;
+    }
+
+    stopDataLogger();
+    stopBode();
+    stopAutoCapture();
+    stopLive();
+
+    digital.isAcquiringDigital = true;
+    digital.lastError = null;
+    digital.progressDone = 0;
+    final selected = digital.selectedChannels;
+    digital.progressTotal = selected.isEmpty ? 16 : selected.length;
+    resetPanels();
+    setWaveformAcquired(false);
+    setDigitalAcquired(true);
+
+    // Clear the previous analog capture immediately so the view never shows
+    // stale traces while the digital transfer is in flight.
+    acquisition.screenshot = null;
+    acquisition.screenshotCapturedAt = null;
+    acquisition.ch1 = null;
+    acquisition.ch2 = null;
+    acquisition.ch3 = null;
+    acquisition.ch4 = null;
+    acquisition.measurementsCh1 = null;
+    acquisition.measurementsCh2 = null;
+    acquisition.measurementsCh3 = null;
+    acquisition.measurementsCh4 = null;
+    acquisition.lastRawData = null;
+    spectrum.clearResultSilently();
+    reference.clearAnalysis();
+    setDeviceParams(null);
+    notify();
+
+    try {
+      final instr = await getInstrument();
+      final raw = await DigitalAcquisition(host()).acquire(
+        instr: instr,
+        channels: digital.channelVisible,
+        onProgress: (done, total) {
+          digital.progressDone = done;
+          digital.progressTotal = total;
+          if (isMounted()) notify();
+        },
+      );
+      if (isMounted()) {
+        digital.apply(raw, channels: selected);
+        setOnline(true);
+        resetZoom();
+        notify();
+      }
+    } on DigitalUnsupportedException catch (e) {
+      setDigitalSupported(false);
+      digital.lastError = 'Digital mode is not available on this instrument.';
+      AppLogger().error('Digital unsupported: ${e.reason}');
+      if (isMounted()) notify();
+    } catch (e) {
+      final reason = e is AcquisitionException ? e.reason : e.toString();
+      AppLogger().error('Acquire digital error: $reason');
+      digital.lastError = 'Digital error: $reason';
+      showError('Digital error: $reason');
+      if (isMounted()) notify();
+    } finally {
+      digital.isAcquiringDigital = false;
+      if (isMounted()) notify();
+    }
+  }
+
+  /// Reads only [channels] while the digital view stays open.
+  ///
+  /// Used when the user switches a channel on: the channel selection of the
+  /// other channels and their cached traces stay untouched.
+  Future<void> acquireDigitalChannels(List<int> channels) async {
+    final unique = channels.toSet().where((c) => c >= 0 && c < 16).toList()
+      ..sort();
+    if (unique.isEmpty ||
+        isTimelapseRunning() ||
+        digital.isAcquiringDigital ||
+        acquisition.isAcquiring ||
+        acquisition.isAcquiringWaveform) {
+      return;
+    }
+
+    final selection = List<bool>.filled(16, false);
+    for (final channel in unique) {
+      selection[channel] = true;
+    }
+
+    digital.isAcquiringDigital = true;
+    digital.lastError = null;
+    digital.progressDone = 0;
+    digital.progressTotal = unique.length;
+    notify();
+
+    try {
+      final instr = await getInstrument();
+      final raw = await DigitalAcquisition(host()).acquire(
+        instr: instr,
+        channels: selection,
+        onProgress: (done, total) {
+          digital.progressDone = done;
+          digital.progressTotal = total;
+          if (isMounted()) notify();
+        },
+      );
+      if (isMounted()) {
+        digital.apply(raw, channels: unique);
+        setOnline(true);
+        notify();
+      }
+    } on DigitalUnsupportedException catch (e) {
+      setDigitalSupported(false);
+      digital.lastError = 'Digital mode is not available on this instrument.';
+      AppLogger().error('Digital unsupported: ${e.reason}');
+      if (isMounted()) notify();
+    } catch (e) {
+      final reason = e is AcquisitionException ? e.reason : e.toString();
+      AppLogger().error('Acquire digital channels error: $reason');
+      digital.lastError = 'Digital error: $reason';
+      showError('Digital error: $reason');
+      if (isMounted()) notify();
+    } finally {
+      digital.isAcquiringDigital = false;
+      if (isMounted()) notify();
     }
   }
 }

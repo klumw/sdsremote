@@ -1,0 +1,371 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+/// Display colours for the 16 digital channels D0–D15.
+///
+/// The first eight are warm, the upper eight cool, so the two threshold
+/// groups (L8 = D0–D7, H8 = D8–D15) are visually distinct.
+const List<Color> digitalChannelColors = [
+  Color(0xFFFFD54F),
+  Color(0xFFFFB74D),
+  Color(0xFFFF8A65),
+  Color(0xFFFF7A7A),
+  Color(0xFFF06292),
+  Color(0xFFBA68C8),
+  Color(0xFF9575CD),
+  Color(0xFF7986CB),
+  Color(0xFF4FC3F7),
+  Color(0xFF4DD0E1),
+  Color(0xFF4DB6AC),
+  Color(0xFF66BB6A),
+  Color(0xFF9CCC65),
+  Color(0xFFD4E157),
+  Color(0xFFA1887F),
+  Color(0xFFB0BEC5),
+];
+
+/// Channel group shown in the digital bus strip.
+enum DigitalBusGroup {
+  all('D0–D15', 0, 15),
+  low('D0–D7', 0, 7),
+  high('D8–D15', 8, 15);
+
+  const DigitalBusGroup(this.label, this.firstChannel, this.lastChannel);
+
+  final String label;
+  final int firstChannel;
+  final int lastChannel;
+
+  int get bitCount => lastChannel - firstChannel + 1;
+}
+
+/// Format of the bus value display.
+enum DigitalBusFormat {
+  binary('Binary'),
+  decimal('Decimal'),
+  hex('Hex');
+
+  const DigitalBusFormat(this.label);
+
+  final String label;
+
+  String format(int value, int bitCount) {
+    switch (this) {
+      case DigitalBusFormat.binary:
+        return value.toRadixString(2).padLeft(bitCount, '0');
+      case DigitalBusFormat.decimal:
+        return value.toString();
+      case DigitalBusFormat.hex:
+        final digits = (bitCount / 4).ceil();
+        return value.toRadixString(16).toUpperCase().padLeft(digits, '0');
+    }
+  }
+}
+
+/// Whether at least one channel of [group] has decoded data.
+bool digitalBusHasData(List<DigitalTrace?> traces, DigitalBusGroup group) {
+  for (
+    var channel = group.firstChannel;
+    channel <= group.lastChannel;
+    channel++
+  ) {
+    if (traces[channel] != null) return true;
+  }
+  return false;
+}
+
+/// Bus value at [sample]; D0 (or D8 in the high group) is the least
+/// significant bit. Missing traces contribute a zero bit.
+int digitalBusValue(
+  List<DigitalTrace?> traces,
+  DigitalBusGroup group,
+  int sample,
+) {
+  var value = 0;
+  var bit = 0;
+  for (
+    var channel = group.firstChannel;
+    channel <= group.lastChannel;
+    channel++
+  ) {
+    final trace = traces[channel];
+    if (trace != null && trace.levelAtSample(sample)) {
+      value |= 1 << bit;
+    }
+    bit++;
+  }
+  return value;
+}
+
+/// Logic-family presets accepted by the digital threshold command.
+enum DigitalLogicFamily {
+  ttl('TTL', 'TTL'),
+  cmos('CMOS', 'CMOS'),
+  lvcmos33('LVCMOS3.3', 'LVCMOS 3.3 V'),
+  lvcmos25('LVCMOS2.5', 'LVCMOS 2.5 V'),
+  custom('CUSTOM', 'Custom');
+
+  const DigitalLogicFamily(this.scpiValue, this.label);
+
+  /// Value used on the wire, e.g. `LVCMOS3.3`.
+  final String scpiValue;
+
+  /// Human-readable label for the control panel.
+  final String label;
+
+  /// Parses a `TSM?` response such as `L8:TSM CUSTOM`.
+  static DigitalLogicFamily? fromScpi(String raw) {
+    var token = raw.trim().toUpperCase();
+    final lastSpace = token.lastIndexOf(' ');
+    if (lastSpace >= 0) token = token.substring(lastSpace + 1).trim();
+    for (final family in values) {
+      if (family.scpiValue == token) return family;
+    }
+    return null;
+  }
+}
+
+/// Threshold configuration of one digital channel group (L8 or H8).
+@immutable
+class DigitalGroupThreshold {
+  const DigitalGroupThreshold({required this.family, this.customVolts = 0.0});
+
+  final DigitalLogicFamily family;
+  final double customVolts;
+
+  DigitalGroupThreshold copyWith({
+    DigitalLogicFamily? family,
+    double? customVolts,
+  }) => DigitalGroupThreshold(
+    family: family ?? this.family,
+    customVolts: customVolts ?? this.customVolts,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is DigitalGroupThreshold &&
+      other.family == family &&
+      other.customVolts == customVolts;
+
+  @override
+  int get hashCode => Object.hash(family, customVolts);
+}
+
+/// Maps sample indices to time for one transferred digital record.
+@immutable
+class DigitalTimebase {
+  const DigitalTimebase({
+    required this.timebase,
+    required this.trdl,
+    required this.startTime,
+    required this.sampleInterval,
+    required this.pointCount,
+  });
+
+  /// Seconds per horizontal division (TDIV).
+  final double timebase;
+
+  /// Trigger delay (TRDL).
+  final double trdl;
+
+  /// Time of transferred sample 0.
+  final double startTime;
+
+  /// Time between two transferred samples.
+  final double sampleInterval;
+
+  /// Number of transferred sample points.
+  final int pointCount;
+
+  double timeForSample(int sample) => startTime + sample * sampleInterval;
+
+  /// Returns the sample index at [time], or `null` when the interval is zero.
+  int? sampleForTime(double time) {
+    if (sampleInterval <= 0) return null;
+    return ((time - startTime) / sampleInterval).floor();
+  }
+}
+
+/// One decoded digital channel.
+///
+/// Samples are stored as transitions instead of one value per sample. With a
+/// record of 250 000 points the transition list is at most 250 000 entries
+/// and is usually far smaller. [stride] greater than one means the trace was
+/// decimated to keep memory bounded; transition indices are then in stride
+/// units.
+class DigitalTrace {
+  const DigitalTrace({
+    required this.channel,
+    required this.pointCount,
+    required this.transitionSamples,
+    required this.initialLevel,
+    this.stride = 1,
+    this.truncated = false,
+  });
+
+  final int channel;
+
+  /// Original number of sample points in the transfer.
+  final int pointCount;
+
+  /// Ascending indices where the level changes, in stride units.
+  final Uint32List transitionSamples;
+
+  /// Level at sample 0.
+  final bool initialLevel;
+
+  /// Decoding stride (1 = every sample).
+  final int stride;
+
+  /// Whether decoding was decimated because the record exceeded the cap.
+  final bool truncated;
+
+  /// Returns the level at [sample].
+  bool levelAtSample(int sample) {
+    if (sample < 0) sample = 0;
+    final int unit = sample ~/ stride;
+    // Count transitions with index <= unit.
+    int low = 0;
+    int high = transitionSamples.length;
+    while (low < high) {
+      final int mid = (low + high) >> 1;
+      if (transitionSamples[mid] <= unit) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return (low.isEven) ? initialLevel : !initialLevel;
+  }
+
+  /// Whether the open-closed interval `(firstExclusive, lastInclusive]`
+  /// contains a level change.
+  bool hasTransitionInRange(int firstExclusive, int lastInclusive) {
+    if (lastInclusive <= firstExclusive) return false;
+    final int lowUnit = (firstExclusive + stride) ~/ stride;
+    final int highUnit = lastInclusive ~/ stride;
+    if (lowUnit > highUnit) return false;
+
+    int low = 0;
+    int high = transitionSamples.length;
+    while (low < high) {
+      final int mid = (low + high) >> 1;
+      if (transitionSamples[mid] < lowUnit) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low < transitionSamples.length && transitionSamples[low] <= highUnit;
+  }
+}
+
+/// Raw result of one digital acquisition.
+@immutable
+class DigitalRawData {
+  const DigitalRawData({
+    required this.digitalEnabled,
+    required this.traceEnabled,
+    required this.timebase,
+    required this.trdl,
+    required this.sampleRate,
+    required this.recordPoints,
+    required this.sparsing,
+    required this.packedChannels,
+    required this.pointCounts,
+    required this.acquiredAt,
+    this.lowThreshold,
+    this.highThreshold,
+  });
+
+  /// Whether `DI:SW?` reported ON.
+  final bool digitalEnabled;
+
+  /// Channels requested for this acquisition (16 entries). The app's local
+  /// selection is authoritative; the scope's `TRA` state is not used for
+  /// deciding what the digital view displays.
+  final List<bool> traceEnabled;
+
+  /// Threshold of the L8 group (D0–D7), when it could be read.
+  final DigitalGroupThreshold? lowThreshold;
+
+  /// Threshold of the H8 group (D8–D15), when it could be read.
+  final DigitalGroupThreshold? highThreshold;
+
+  /// TDIV in seconds per division.
+  final double timebase;
+
+  /// TRDL in seconds.
+  final double trdl;
+
+  /// Digital sample rate from `DI:SARA?`.
+  final double sampleRate;
+
+  /// Record length from `SANU? D0` in sample points.
+  final int recordPoints;
+
+  /// Effective `WFSU` sparsing factor.
+  final int sparsing;
+
+  /// Packed payload per channel (16 entries), `null` when not transferred.
+  final List<Uint8List?> packedChannels;
+
+  /// Declared point count per channel (16 entries).
+  final List<int> pointCounts;
+
+  final DateTime acquiredAt;
+
+  int get maxPointCount {
+    var max = 0;
+    for (final count in pointCounts) {
+      if (count > max) max = count;
+    }
+    return max;
+  }
+
+  bool get hasAnyPayload =>
+      packedChannels.any((payload) => payload != null && payload.isNotEmpty);
+}
+
+/// Local display choices that do not have a SCPI representation on the
+/// SDS1000X-E series.
+@immutable
+class DigitalDisplaySettings {
+  const DigitalDisplaySettings({
+    this.compactRows = false,
+    this.busEnabled = true,
+    this.busGroup = DigitalBusGroup.all,
+    this.busFormat = DigitalBusFormat.hex,
+  });
+
+  final bool compactRows;
+  final bool busEnabled;
+  final DigitalBusGroup busGroup;
+  final DigitalBusFormat busFormat;
+
+  double get traceHeightFraction => compactRows ? 0.35 : 0.55;
+
+  DigitalDisplaySettings copyWith({
+    bool? compactRows,
+    bool? busEnabled,
+    DigitalBusGroup? busGroup,
+    DigitalBusFormat? busFormat,
+  }) => DigitalDisplaySettings(
+    compactRows: compactRows ?? this.compactRows,
+    busEnabled: busEnabled ?? this.busEnabled,
+    busGroup: busGroup ?? this.busGroup,
+    busFormat: busFormat ?? this.busFormat,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is DigitalDisplaySettings &&
+      other.compactRows == compactRows &&
+      other.busEnabled == busEnabled &&
+      other.busGroup == busGroup &&
+      other.busFormat == busFormat;
+
+  @override
+  int get hashCode => Object.hash(compactRows, busEnabled, busGroup, busFormat);
+}

@@ -6,6 +6,7 @@ extension _HomeSaveExport on _OsciHomePageState {
   /// Whether the standard save (screenshot or waveform) is available.
   bool get _canSaveStandard =>
       _activePanel == ActivePanel.none &&
+      !_digitalAcquired &&
       (_screenshot != null || _waveformAcquired);
 
   /// Whether the current waveform can be exported in an external format.

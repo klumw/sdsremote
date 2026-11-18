@@ -43,12 +43,37 @@ class WaveformConverter {
     int triggerPosition = 0,
     int sparsing = 1,
   }) {
+    final (tStart, dt) = computeTimeAxisOrigin(
+      count,
+      trdl,
+      timebase,
+      sampleRate,
+      triggerPosition: triggerPosition,
+      sparsing: sparsing,
+    );
+    return List.generate(count, (n) => tStart + n * dt);
+  }
+
+  /// Returns the start time of the first transferred sample and the interval
+  /// between consecutive transferred samples.
+  ///
+  /// This is the non-allocating form of [computeTimeAxis]; the digital view
+  /// uses it to map screen pixels to packed sample bits without materialising
+  /// a time value for every sample.
+  static (double startTime, double sampleInterval) computeTimeAxisOrigin(
+    int count,
+    double trdl,
+    double timebase,
+    double sampleRate, {
+    int triggerPosition = 0,
+    int sparsing = 1,
+  }) {
     final int effectiveSparsing = sparsing > 0 ? sparsing : 1;
     final double dt = sampleRate > 0 ? effectiveSparsing / sampleRate : 0.0;
 
     if (triggerPosition > 0 && sampleRate > 0) {
       final double tStart = -(triggerPosition) / sampleRate + trdl;
-      return List.generate(count, (n) => tStart + n * dt);
+      return (tStart, dt);
     }
 
     // No trigger position: the transferred record covers only
@@ -56,8 +81,7 @@ class WaveformConverter {
     // the scope sparses the transfer. Centre it around the trigger delay
     // instead of stretching it over the full screen.
     final double recordSpan = (count > 1 ? count - 1 : 1) * dt;
-    final double tStart = trdl - recordSpan / 2.0;
-    return List.generate(count, (n) => tStart + n * dt);
+    return (trdl - recordSpan / 2.0, dt);
   }
 
   /// Combines time and voltage values into a list of (time, voltage) pairs.

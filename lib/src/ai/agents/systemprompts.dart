@@ -832,9 +832,10 @@ Returns sample rate.
 Exact command pattern: `SARA?`  
 Query only.
 
-**SANU?** (SAMPLE_NUM?)  
-Returns number of sampled points.  
-Exact command pattern: `SANU? <channel>`  
+**SANU?** (SAMPLE_NUM?)
+Returns number of sampled points.
+Exact command pattern: `SANU? <channel>` (channel = C1..C4, D0..D15)
+For a digital channel (`SANU? D0`) the response contains only the point count, without a trigger position.
 Query only.
 
 **SET50**  
@@ -954,14 +955,17 @@ Sets vertical sensitivity.
 Exact command pattern: `C<n>:VDIV <v_gain>`  
 Query: `C<n>:VDIV?`
 
-**WF?** (WAVEFORM?)  
-Transfers waveform data.  
-Exact command pattern: `C<n>:WF? [<section>]`  
+**WF?** (WAVEFORM?)
+Transfers waveform data.
+Exact command pattern: `C<n>:WF? [<section>]`
+Digital variant: `<digital>:WF? [<section>]` (digital = D0..D15, section = DAT2|DESC)
+For a digital transfer the IEEE header declares the point count, not the byte count; the payload packs 8 samples per byte, least-significant bit first. Use `DAT2`.
 Query only.
 
-**WFSU** (WAVEFORM_SETUP)  
-Sets waveform transfer parameters.  
-Exact command pattern: `WFSU SP,<sp>,NP,<np>,FP,<fp>` or `WFSU TYPE,<len>`  
+**WFSU** (WAVEFORM_SETUP)
+Sets waveform transfer parameters.
+Exact command pattern: `WFSU SP,<sp>,NP,<np>,FP,<fp>` or `WFSU TYPE,<len>`
+For digital channels (`D0..D15`) the scope ignores `SP`, and `NP` greater than 0 truncates the record to its first NP points. Use `WFSU SP,1,NP,0,FP,0` to receive the complete digital record.
 Query: `WFSU?`
 
 **XYDS** (XY_DISPLAY)  
@@ -1025,9 +1029,9 @@ Selects the cursor type in manual cursor mode (X, Y, X-Y).
 Exact command pattern: `CRTY <type>`  
 Query: `CRTY?`
 
-**CUS** (CUSTOM)  
-Sets the custom threshold for a digital channel group (4-channel models only, group H8 or L8).  
-Exact command pattern: `<group>:CUS <value>`  
+**CUS** (CUSTOM)
+Sets the custom threshold for a digital channel group (4-channel models only, group H8 or L8).
+Exact command pattern: `<group>:CUS <value>` (group = L8, H8; value = -3 V to +3 V)
 Query: `<group>:CUS?`
 
 **DCPA** (Decode common parameters)  
@@ -1040,10 +1044,15 @@ Turns serial decode on or off.
 Exact command pattern: `DCST <state>` (OFF, ON)  
 Query: `DCST?`
 
-**DI:SW** (DI:SWITCH)  
-Turns the digital channels on or off (4-channel models only).  
-Exact command pattern: `DI:SW <state>` (OFF, ON)  
+**DI:SW** (DI:SWITCH)
+Turns the digital channels on or off (4-channel models only).
+Exact command pattern: `DI:SW <state>` (OFF, ON)
 Query: `DI:SW?`
+
+**DI:SARA?** (SAMPLE_RATE, Digital)
+Returns the digital acquisition sample rate (4-channel models in digital mode).
+Exact command pattern: `DI:SARA?`
+Query only.
 
 **EMOD** (EduMode)  
 Sets the education mode that locks Auto Setup, Measure and Cursors.  
@@ -1190,9 +1199,9 @@ Sets the time interval from the horizontal center to the trigger event.
 Exact command pattern: `TIM:DEL <delay>`  
 Query: `TIM:DEL?`
 
-**TRA (Digital)** (TRACE)  
-Turns the display of a digital channel on or off (4-channel models only, D0-D15).  
-Exact command pattern: `<digital>:TRA <state>`  
+**TRA (Digital)** (TRACE)
+Turns the display of a digital channel on or off (4-channel models only, D0-D15).
+Exact command pattern: `<digital>:TRA <state>` (digital = D0..D15, state = ON|OFF)
 Query: `<digital>:TRA?`
 
 **TRCAN:BAUD** (Serial trigger CAN baud rate)  
@@ -1430,9 +1439,9 @@ Sets source and threshold for TX of the UART trigger.
 Exact command pattern: `TRUART:TX <source>[,<threshold>]`  
 Query: `TRUART:TX?`
 
-**TSM** (THRESHOLD_MODE)  
-Sets the threshold type for a digital channel group (4-channel models only, group H8 or L8).  
-Exact command pattern: `<group>:TSM <type>`  
+**TSM** (THRESHOLD_MODE)
+Sets the threshold type for a digital channel group (4-channel models only, group H8 or L8).
+Exact command pattern: `<group>:TSM <type>` (group = L8, H8; type = TTL, CMOS, LVCMOS3.3, LVCMOS2.5, CUSTOM)
 Query: `<group>:TSM?`
 
 **VOLTPRT** (Over voltage protection)  

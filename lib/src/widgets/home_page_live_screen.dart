@@ -12,6 +12,7 @@ extension _HomeLiveScreen on _OsciHomePageState {
   bool get _isControlPanelVisible =>
       _activePanel == ActivePanel.none &&
       !_waveformAcquired &&
+      !_digitalAcquired &&
       _screenshot != null;
 
   /// Whether the Live toggle should be rendered. After a failed session it

@@ -16,7 +16,7 @@ extension _HomeSnapshots on _OsciHomePageState {
   /// the failure. The acquisition itself updates the chart and measurements
   /// and appends to the history.
   Future<Map<String, dynamic>> _acquireWaveformForAi() async {
-    if (_isAcquiringWaveform) {
+    if (_isAcquiringWaveform || _digitalController.isAcquiringDigital) {
       return {'error': 'A waveform acquisition is already running.'};
     }
     if (!_isOnline) {

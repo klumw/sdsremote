@@ -46,7 +46,11 @@ extension _HomeCaptureTools on _OsciHomePageState {
     );
     // A manual acquisition started during the settling delay already refreshes
     // the view with the new timebase, so do not start a second one.
-    if (!mounted || _isAcquiringWaveform) return;
+    if (!mounted ||
+        _isAcquiringWaveform ||
+        _digitalController.isAcquiringDigital) {
+      return;
+    }
     await _acquireWaveform();
   }
 
@@ -88,7 +92,10 @@ extension _HomeCaptureTools on _OsciHomePageState {
   /// while the run is active.
   Future<void> _runTimelapse(TimelapsePlan plan) async {
     if (_timelapseRunning) return;
-    if (_isAcquiring || _isAcquiringWaveform || _bodeIsRunning) {
+    if (_isAcquiring ||
+        _isAcquiringWaveform ||
+        _digitalController.isAcquiringDigital ||
+        _bodeIsRunning) {
       _showInfoSnackBar('Another capture is running. Try again afterwards.');
       return;
     }

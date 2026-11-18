@@ -31,6 +31,7 @@ extension _HomeVoiceNews on _OsciHomePageState {
       'control_panel_ai' =>
         _activePanel == ActivePanel.none &&
             !_waveformAcquired &&
+            !_digitalAcquired &&
             _screenshot != null &&
             _controlPanelChatController.isOpen,
       'waveform_ai' =>

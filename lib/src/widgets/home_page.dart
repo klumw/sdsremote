@@ -51,6 +51,9 @@ import '../waveform/report_export_controller.dart';
 import '../waveform/waveform_view_transform.dart';
 import '../waveform/ripple_noise.dart';
 import '../waveform/clock_detection.dart';
+import '../digital/digital_acquisition.dart';
+import '../digital/digital_acquisition_controller.dart';
+import '../digital/digital_models.dart';
 import '../waveform/analysis/waveform_analysis_models.dart';
 import '../waveform/analysis/waveform_analysis_service.dart';
 import '../waveform/analysis/digital_measurements.dart';
@@ -90,6 +93,8 @@ import 'osci_chat_window.dart';
 import 'osci_help_window.dart';
 import 'osci_news_notification.dart';
 import 'osci_device_params_panel.dart';
+import 'digital_control_panel.dart';
+import 'digital_chart.dart';
 import 'display_adjust_panel.dart';
 import 'osci_settings_panel.dart';
 import 'osci_profiles_panel.dart';
@@ -136,6 +141,7 @@ import '../ai/tools/vxi11_tool.dart' show onScpiCommandSent;
 part 'home_page_voice_news.dart';
 part 'home_page_child_windows.dart';
 part 'home_page_waveform_view.dart';
+part 'home_page_digital_view.dart';
 part 'home_page_chrome.dart';
 part 'home_page_chat.dart';
 part 'home_page_profiles.dart';
@@ -288,6 +294,15 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   DeviceParams? _deviceParams;
   bool _waveformAcquired = false;
+
+  /// Whether the main content shows the digital (MSO) view.
+  bool _digitalAcquired = false;
+
+  /// null = not probed, false = the instrument has no digital option.
+  bool? _digitalSupported;
+
+  /// Owns the digital acquisition state and the last decoded traces.
+  late final DigitalAcquisitionController _digitalController;
 
   /// The reference may be moved by at most half of the visible graticule —
   /// seven divisions horizontally, four vertically — so it can never be
@@ -558,6 +573,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       isOnline: () => _isOnline,
       isAcquiring: () => _isAcquiring,
       isAcquiringWaveform: () => _isAcquiringWaveform,
+      isAcquiringDigital: () => _digitalController.isAcquiringDigital,
       isProcessingEvent: () => _isProcessingEvent,
       isAutoCaptureEnabled: () => _autoCaptureEnabled,
       stopAutoCapture: _stopAutoCapture,
@@ -597,6 +613,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       },
       channelCount: () => _numChannels,
     );
+    _digitalController = DigitalAcquisitionController();
     _referenceController = ReferenceWaveformController(
       liveWaveformForChannel: (channel) => switch (channel) {
         'ch1' => _waveformCh1,
@@ -670,6 +687,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       acquisition: _acquisitionController,
       spectrum: _spectrumController,
       reference: _referenceController,
+      digital: _digitalController,
       getInstrument: _getInstrument,
       closeInstrument: _closeInstrument,
       host: () => _ipAddress,
@@ -699,6 +717,8 @@ class _OsciHomePageState extends State<OsciHomePage>
       setOnline: (online) => _isOnline = online,
       setDeviceParams: (params) => _deviceParams = params,
       setWaveformAcquired: (acquired) => _waveformAcquired = acquired,
+      setDigitalAcquired: (acquired) => _digitalAcquired = acquired,
+      setDigitalSupported: (supported) => _digitalSupported = supported,
       setTriggerSourceChannel: (channel) => _triggerSourceChannel = channel,
       isSpectrumView: () =>
           _effectiveWaveformViewMode == _WaveformViewMode.spectrum,
@@ -890,7 +910,34 @@ class _OsciHomePageState extends State<OsciHomePage>
                             child: Center(child: _buildMainContent()),
                           ),
                         ),
-                        if (_waveformAcquired &&
+                        if (_digitalAcquired &&
+                            _activePanel == ActivePanel.none)
+                          DigitalControlPanel(
+                            isOnline: _isOnline,
+                            isAcquiring: _digitalController.isAcquiringDigital,
+                            digitalEnabled: _digitalController.digitalEnabled,
+                            channelVisible: _digitalController.channelVisible,
+                            channelHasData: [
+                              for (final trace in _digitalController.traces)
+                                trace != null,
+                            ],
+                            lowThreshold: _digitalController.lowThreshold,
+                            highThreshold: _digitalController.highThreshold,
+                            lastError: _digitalController.lastError,
+                            display: _digitalController.display,
+                            zoomFactor: _zoomState.zoomFactor,
+                            onDigitalEnabledChanged: _setDigitalEnabled,
+                            onChannelChanged: _setDigitalChannelVisible,
+                            onChannelGroupChanged:
+                                _setDigitalChannelGroupVisible,
+                            onLogicFamilyChanged: _setDigitalLogicFamily,
+                            onCustomThresholdChanged:
+                                _setDigitalCustomThreshold,
+                            onBusGroupChanged: _setDigitalBusGroup,
+                            onBusFormatChanged: _setDigitalBusFormat,
+                            onZoomChanged: _onZoomFactorChanged,
+                          )
+                        else if (_waveformAcquired &&
                             _activePanel == ActivePanel.none &&
                             _deviceParams != null)
                           DeviceParametersPanel(

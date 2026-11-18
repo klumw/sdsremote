@@ -199,16 +199,118 @@ class ScpiParser {
 
   /// Parses a SCPI status string such as `"C1:TRA ON"`, `"C1:TRA OFF"`, `"1"`, `"0"`.
   ///
-  /// Returns `true` for ON/1 and `false` for OFF/0.
-  static bool parseStatus(String raw) {
+  /// Returns `true` for ON/1, `false` for OFF/0 and `null` when the response
+  /// cannot be interpreted. A `null` result lets callers distinguish a valid
+  /// `OFF` answer from an unsupported command or a timeout.
+  static bool? tryParseStatus(String raw) {
     var s = raw.trim().toUpperCase();
-    if (s.isEmpty) return false;
+    if (s.isEmpty) return null;
 
     // Strip command echo if present
     final lastSpace = s.lastIndexOf(' ');
     if (lastSpace >= 0) s = s.substring(lastSpace + 1).trim();
 
-    return s == 'ON' || s == '1';
+    return switch (s) {
+      'ON' || '1' => true,
+      'OFF' || '0' => false,
+      _ => null,
+    };
+  }
+
+  /// Parses a SCPI status string such as `"C1:TRA ON"`, `"C1:TRA OFF"`, `"1"`, `"0"`.
+  ///
+  /// Returns `true` for ON/1 and `false` for OFF/0 or an unparseable response.
+  static bool parseStatus(String raw) => tryParseStatus(raw) ?? false;
+
+  /// Parses a digital waveform block returned by `<digital>:WF? DAT2`.
+  ///
+  /// The Siglent SDS1000X-E family declares the **number of sample points** in
+  /// the IEEE-488.2 header (not the number of payload bytes). Each sample is
+  /// one bit, packed eight samples per byte, least-significant bit first, so
+  /// the payload is `ceil(pointCount / 8)` bytes.
+  ///
+  /// The response may be prefixed with a command echo such as
+  /// `D0:WF DAT2,` and followed by the terminator `0x0A 0x0A`; both are
+  /// ignored. Returns the declared point count and the exact payload bytes.
+  static (int pointCount, Uint8List payload) parseDigitalDataBlock(
+    Uint8List raw,
+  ) {
+    int offset = 0;
+    while (offset < raw.length && raw[offset] != 0x23 /* '#' */ ) {
+      offset++;
+    }
+
+    if (offset >= raw.length) {
+      throw FormatException(
+        'Invalid digital waveform block: missing # marker',
+        raw,
+      );
+    }
+
+    final raw2 = Uint8List.sublistView(raw, offset);
+    if (raw2.length < 2) {
+      throw FormatException(
+        'Invalid digital waveform block: too short to contain n digit',
+        raw,
+      );
+    }
+
+    int dataStart;
+    int pointCount;
+    if (raw2[1] == 0x21 /* '!' */ ) {
+      if (raw2.length < 6) {
+        throw FormatException(
+          'Invalid digital waveform block: too short for #! header',
+          raw,
+        );
+      }
+      pointCount = (raw2[2] << 24) | (raw2[3] << 16) | (raw2[4] << 8) | raw2[5];
+      dataStart = 6;
+    } else {
+      final nDigit = raw2[1] - 0x30;
+      if (nDigit < 1 || nDigit > 9) {
+        throw FormatException(
+          'Invalid digital waveform block: n digit out of range (got $nDigit)',
+          raw,
+        );
+      }
+
+      final headerLen = 2 + nDigit;
+      if (raw2.length < headerLen) {
+        throw FormatException(
+          'Invalid digital waveform block: too short to contain length field',
+          raw,
+        );
+      }
+
+      pointCount = 0;
+      for (int i = 2; i < headerLen; i++) {
+        final digit = raw2[i] - 0x30;
+        if (digit < 0 || digit > 9) {
+          throw FormatException(
+            'Invalid digital waveform block: non-digit in length field',
+            raw,
+          );
+        }
+        pointCount = pointCount * 10 + digit;
+      }
+      dataStart = headerLen;
+    }
+
+    final payloadBytes = (pointCount + 7) ~/ 8;
+    final available = raw2.length - dataStart;
+    if (payloadBytes > available) {
+      throw FormatException(
+        'Invalid digital waveform block: declared $pointCount points need '
+        '$payloadBytes bytes but only $available are available',
+        raw,
+      );
+    }
+
+    return (
+      pointCount,
+      Uint8List.sublistView(raw2, dataStart, dataStart + payloadBytes),
+    );
   }
 
   /// Formats a [double] value as a SCPI-compatible string.

@@ -47,8 +47,16 @@ extension _HomeAiService on _OsciHomePageState {
     if (!_isOnline) {
       return {'error': 'The oscilloscope is offline.'};
     }
-    if (_isAcquiring || _isAcquiringWaveform || _timelapseRunning) {
+    if (_isAcquiring ||
+        _isAcquiringWaveform ||
+        _digitalController.isAcquiringDigital ||
+        _timelapseRunning) {
       return {'error': 'The oscilloscope is busy.'};
+    }
+    if (_digitalAcquired) {
+      return {
+        'error': 'The digital view is open. Switch to the Control Panel first.',
+      };
     }
     await _acquireScreenshot(keepPanels: true);
     if (!mounted || !_isOnline || _screenshot == null) {

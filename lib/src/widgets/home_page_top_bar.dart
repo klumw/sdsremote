@@ -19,6 +19,10 @@ class HomePageTopBar extends StatelessWidget {
     required this.activePanel,
     required this.hasScreenshot,
     required this.waveformAcquired,
+    required this.digitalAcquired,
+    required this.isAcquiringDigital,
+    required this.showDigital,
+    required this.digitalAvailable,
     required this.isOnline,
     required this.isAcquiring,
     required this.isAcquiringWaveform,
@@ -33,6 +37,7 @@ class HomePageTopBar extends StatelessWidget {
     required this.loggerIcon,
     required this.onAcquireScreenshot,
     required this.onAcquireWaveform,
+    required this.onAcquireDigital,
     required this.onTogglePanel,
     required this.onShowNews,
     required this.onOpenSettings,
@@ -44,6 +49,10 @@ class HomePageTopBar extends StatelessWidget {
   final ActivePanel activePanel;
   final bool hasScreenshot;
   final bool waveformAcquired;
+  final bool digitalAcquired;
+  final bool isAcquiringDigital;
+  final bool showDigital;
+  final bool digitalAvailable;
   final bool isOnline;
   final bool isAcquiring;
   final bool isAcquiringWaveform;
@@ -58,6 +67,7 @@ class HomePageTopBar extends StatelessWidget {
   final Widget loggerIcon;
   final VoidCallback onAcquireScreenshot;
   final VoidCallback onAcquireWaveform;
+  final VoidCallback onAcquireDigital;
   final ValueChanged<ActivePanel> onTogglePanel;
   final VoidCallback onShowNews;
   final VoidCallback onOpenSettings;
@@ -78,7 +88,10 @@ class HomePageTopBar extends StatelessWidget {
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _buildToolbarButtons(),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: _buildToolbarButtons(),
+              ),
             ),
           ),
           ValueListenableBuilder<VoiceInputStatus>(
@@ -164,6 +177,7 @@ class HomePageTopBar extends StatelessWidget {
           active:
               activePanel == ActivePanel.none &&
               !waveformAcquired &&
+              !digitalAcquired &&
               hasScreenshot,
           icon: isAcquiring
               ? const AnimatedSyncIcon(size: 25, color: Colors.white)
@@ -171,6 +185,7 @@ class HomePageTopBar extends StatelessWidget {
           onPressed:
               (isAcquiring ||
                   isAcquiringWaveform ||
+                  isAcquiringDigital ||
                   !isOnline ||
                   isMacroPlaying)
               ? null
@@ -180,14 +195,44 @@ class HomePageTopBar extends StatelessWidget {
         // Acquire Waveform
         OsciToolbarButton(
           label: isAcquiringWaveform ? "Acquiring..." : "Waveform",
-          active: activePanel == ActivePanel.none && waveformAcquired,
+          active:
+              activePanel == ActivePanel.none &&
+              waveformAcquired &&
+              !digitalAcquired,
           icon: isAcquiringWaveform
               ? const AnimatedSyncIcon(size: 25, color: Colors.white)
               : const Icon(Icons.show_chart, size: 25),
-          onPressed: (isAcquiringWaveform || !isOnline || isMacroPlaying)
+          onPressed:
+              (isAcquiringWaveform ||
+                  isAcquiringDigital ||
+                  !isOnline ||
+                  isMacroPlaying)
               ? null
               : onAcquireWaveform,
         ),
+        if (showDigital) ...[
+          const SizedBox(width: 16),
+          // Acquire Digital (MSO) channels
+          OsciToolbarButton(
+            label: isAcquiringDigital ? "Acquiring..." : "Digital",
+            active: activePanel == ActivePanel.none && digitalAcquired,
+            icon: isAcquiringDigital
+                ? const AnimatedSyncIcon(size: 25, color: Colors.white)
+                : const Icon(Icons.stairs, size: 25),
+            tooltip: digitalAvailable
+                ? 'Digital channels (D0-D15)'
+                : 'Digital mode is not available on this instrument',
+            onPressed:
+                (digitalAvailable &&
+                    !isAcquiringDigital &&
+                    !isAcquiring &&
+                    !isAcquiringWaveform &&
+                    isOnline &&
+                    !isMacroPlaying)
+                ? onAcquireDigital
+                : null,
+          ),
+        ],
         const SizedBox(width: 16),
         // Profiles
         OsciToolbarButton(
@@ -219,7 +264,8 @@ class HomePageTopBar extends StatelessWidget {
                     signalGeneratorDetected &&
                     !isMacroPlaying &&
                     !isAcquiring &&
-                    !isAcquiringWaveform)
+                    !isAcquiringWaveform &&
+                    !isAcquiringDigital)
                 ? () => onTogglePanel(ActivePanel.bode)
                 : null,
           ),

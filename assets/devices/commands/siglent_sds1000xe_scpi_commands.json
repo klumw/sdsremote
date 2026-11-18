@@ -1377,6 +1377,17 @@
       "alias_or_description": "SAMPLE_NUM?",
       "description": "Returns number of sampled points.",
       "scpi_pattern": "SANU? <channel>",
+      "parameters": [
+        {
+          "name": "channel",
+          "type": "enum",
+          "allowed_values": [
+            "C1", "C2", "C3", "C4",
+            "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7",
+            "D8", "D9", "D10", "D11", "D12", "D13", "D14", "D15"
+          ]
+        }
+      ],
       "operation_kind": "query",
       "query_pattern": "SANU? <channel>",
       "query_support": "query_only",
@@ -1774,6 +1785,43 @@
       }
     },
     {
+      "command_id": "wf.digital",
+      "name": "WF? (Digital)",
+      "alias_or_description": "WAVEFORM? (Digital)",
+      "description": "Transfers a digital channel waveform. The IEEE header declares the point count; the payload packs 8 samples per byte, least-significant bit first. DAT2 is the transfer section. WFSU SP is ignored for digital transfers; set NP=0 to receive the complete record.",
+      "scpi_pattern": "<digital>:WF? [<section>]",
+      "parameters": [
+        {
+          "name": "digital",
+          "type": "enum",
+          "allowed_values": [
+            "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7",
+            "D8", "D9", "D10", "D11", "D12", "D13", "D14", "D15"
+          ]
+        },
+        {
+          "name": "section",
+          "type": "enum",
+          "required": false,
+          "allowed_values": ["DAT2", "DESC"]
+        }
+      ],
+      "operation_kind": "query",
+      "query_pattern": "<digital>:WF? [<section>]",
+      "query_support": "query_only",
+      "device_scope": {
+        "manufacturer": "SIGLENT",
+        "series": "SDS1000X-E",
+        "model": "not_specified",
+        "firmware": "not_specified"
+      },
+      "provenance": {
+        "source_file": "live SDS1104X-E F/W 8.1.6.1.37R17",
+        "source_section": "digital channel acquisition",
+        "verification_status": "live_verified"
+      }
+    },
+    {
       "command_id": "wfsu",
       "name": "WFSU",
       "alias_or_description": "WAVEFORM_SETUP",
@@ -2031,6 +2079,23 @@
       "alias_or_description": "CUSTOM",
       "description": "Sets the custom threshold for a digital channel group (4-channel models only, group H8 or L8).",
       "scpi_pattern": "<group>:CUS <value>",
+      "parameters": [
+        {
+          "name": "group",
+          "type": "enum",
+          "allowed_values": ["L8", "H8"]
+        },
+        {
+          "name": "value",
+          "type": "number",
+          "unit": {
+            "accepted": ["V", "MV"],
+            "default": "V"
+          },
+          "minimum": -3,
+          "maximum": 3
+        }
+      ],
       "operation_kind": "setter_query",
       "query_pattern": "<group>:CUS?",
       "query_support": "documented",
@@ -2094,6 +2159,13 @@
       "alias_or_description": "DI:SWITCH",
       "description": "Turns the digital channels on or off (4-channel models only).",
       "scpi_pattern": "DI:SW <state>",
+      "parameters": [
+        {
+          "name": "state",
+          "type": "enum",
+          "allowed_values": ["ON", "OFF"]
+        }
+      ],
       "operation_kind": "setter_query",
       "query_pattern": "DI:SW?",
       "query_support": "documented",
@@ -2107,6 +2179,27 @@
         "source_file": "Pasted text(1).txt",
         "source_section": "known SCPI command list",
         "verification_status": "source_transcribed_not_independently_verified"
+      }
+    },
+    {
+      "command_id": "di.sara",
+      "name": "DI:SARA?",
+      "alias_or_description": "SAMPLE_RATE (Digital)",
+      "description": "Returns the digital acquisition sample rate (4-channel models in digital mode).",
+      "scpi_pattern": "DI:SARA?",
+      "operation_kind": "query",
+      "query_pattern": "DI:SARA?",
+      "query_support": "query_only",
+      "device_scope": {
+        "manufacturer": "SIGLENT",
+        "series": "SDS1000X-E",
+        "model": "not_specified",
+        "firmware": "not_specified"
+      },
+      "provenance": {
+        "source_file": "live SDS1104X-E F/W 8.1.6.1.37R17",
+        "source_section": "digital channel acquisition",
+        "verification_status": "live_verified"
       }
     },
     {
@@ -2724,6 +2817,21 @@
       "alias_or_description": "TRACE",
       "description": "Turns the display of a digital channel on or off (4-channel models only, D0-D15).",
       "scpi_pattern": "<digital>:TRA <state>",
+      "parameters": [
+        {
+          "name": "digital",
+          "type": "enum",
+          "allowed_values": [
+            "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7",
+            "D8", "D9", "D10", "D11", "D12", "D13", "D14", "D15"
+          ]
+        },
+        {
+          "name": "state",
+          "type": "enum",
+          "allowed_values": ["ON", "OFF"]
+        }
+      ],
       "operation_kind": "setter_query",
       "query_pattern": "<digital>:TRA?",
       "query_support": "documented",
@@ -3732,6 +3840,20 @@
       "alias_or_description": "THRESHOLD_MODE",
       "description": "Sets the threshold type for a digital channel group (4-channel models only, group H8 or L8).",
       "scpi_pattern": "<group>:TSM <type>",
+      "parameters": [
+        {
+          "name": "group",
+          "type": "enum",
+          "allowed_values": ["L8", "H8"]
+        },
+        {
+          "name": "type",
+          "type": "enum",
+          "allowed_values": [
+            "TTL", "CMOS", "LVCMOS3.3", "LVCMOS2.5", "CUSTOM"
+          ]
+        }
+      ],
       "operation_kind": "setter_query",
       "query_pattern": "<group>:TSM?",
       "query_support": "documented",

@@ -15,6 +15,7 @@ extension _HomeChrome on _OsciHomePageState {
         _ => const SizedBox.shrink(),
       };
     }
+    if (_digitalAcquired) return _buildDigitalView();
     if (_waveformAcquired) return _buildWaveformAnalysisView();
     if (_screenshot != null) return _buildPhysicalPanel();
     return _buildWelcomeScreen();
@@ -26,6 +27,10 @@ extension _HomeChrome on _OsciHomePageState {
       activePanel: _activePanel,
       hasScreenshot: _screenshot != null,
       waveformAcquired: _waveformAcquired,
+      digitalAcquired: _digitalAcquired,
+      isAcquiringDigital: _digitalController.isAcquiringDigital,
+      showDigital: _numChannels >= 4,
+      digitalAvailable: _digitalSupported != false,
       isOnline: _isOnline,
       isAcquiring: _isAcquiring,
       isAcquiringWaveform: _isAcquiringWaveform,
@@ -41,6 +46,7 @@ extension _HomeChrome on _OsciHomePageState {
       loggerIcon: _buildDlButtonIcon(),
       onAcquireScreenshot: _acquireScreenshot,
       onAcquireWaveform: _acquireWaveform,
+      onAcquireDigital: () => unawaited(_acquireDigital()),
       onTogglePanel: _togglePanel,
       onShowNews: _showNewsDialog,
       onOpenSettings: () => _showConfigDialog(context),
@@ -66,7 +72,9 @@ extension _HomeChrome on _OsciHomePageState {
     unawaited(_voiceInputService.stop());
     final previousActivePanel = _activePanel;
     final bool wasOnControlPanel =
-        _activePanel == ActivePanel.none && !_waveformAcquired;
+        _activePanel == ActivePanel.none &&
+        !_waveformAcquired &&
+        !_digitalAcquired;
     // Leaving the Control Panel stops its periodic screen capture and the
     // live screen stream. A running live screen is remembered and restored
     // when the Control Panel is shown again.
@@ -127,7 +135,9 @@ extension _HomeChrome on _OsciHomePageState {
 
     // Back on the Control Panel: re-check the VNC server and restore the
     // live screen when it was active before switching away.
-    if (_activePanel == ActivePanel.none && !_waveformAcquired) {
+    if (_activePanel == ActivePanel.none &&
+        !_waveformAcquired &&
+        !_digitalAcquired) {
       unawaited(_refreshVncAndRestoreLive());
     }
   }

@@ -40,6 +40,9 @@ extension _HomeConnection on _OsciHomePageState {
       _deviceName = null;
       _deviceModel = null;
       _numChannels = 2;
+      _digitalSupported = null;
+      _digitalAcquired = false;
+      _digitalController.clear();
     });
     _setFallbackWindowTitle();
     _restoreLiveOnPanelReturn = false;
@@ -48,7 +51,11 @@ extension _HomeConnection on _OsciHomePageState {
   }
 
   Future<void> _pingDevice() async {
-    if (_isPinging || _isAcquiring || _isAcquiringWaveform || _bodeIsRunning) {
+    if (_isPinging ||
+        _isAcquiring ||
+        _isAcquiringWaveform ||
+        _digitalController.isAcquiringDigital ||
+        _bodeIsRunning) {
       return;
     }
     _isPinging = true;
@@ -82,6 +89,9 @@ extension _HomeConnection on _OsciHomePageState {
             // otherwise never learn it again.
             _aiChatService.updateInstrumentModel(_deviceModel);
           }
+          if (_numChannels >= 4 && _digitalSupported == null) {
+            unawaited(_probeDigitalSupport());
+          }
         }
       } else {
         final socket = await Socket.connect(
@@ -99,6 +109,9 @@ extension _HomeConnection on _OsciHomePageState {
             // Re-assert the name; see the note in the USB branch above.
             _aiChatService.updateInstrumentModel(_deviceModel);
           }
+          if (_numChannels >= 4 && _digitalSupported == null) {
+            unawaited(_probeDigitalSupport());
+          }
           unawaited(_refreshVncAvailability());
         }
       }
@@ -108,7 +121,12 @@ extension _HomeConnection on _OsciHomePageState {
         // *IDN? after the device becomes reachable again.
         _markUsbDeviceOffline();
       } else if (mounted) {
-        _setState(() => _isOnline = false);
+        _setState(() {
+          _isOnline = false;
+          _digitalSupported = null;
+          _digitalAcquired = false;
+          _digitalController.clear();
+        });
         _setFallbackWindowTitle();
         _restoreLiveOnPanelReturn = false;
         _stopVncLive(fetchScreen: false, restoreAutoCapture: false);
@@ -161,12 +179,23 @@ extension _HomeConnection on _OsciHomePageState {
         AppLogger().warning('CHS? query failed, using model number: $e');
       }
       if (mounted) {
+        final bool modelChanged = _deviceModel != model;
         _setState(() {
           _deviceName = name;
           _deviceModel = model;
           _sdsDeviceContext = _sdsDeviceContext?.withInstrumentModel(model);
           _numChannels = chsChannels ?? channelCountForModel(model);
           if (_selectedChannel > _numChannels) _selectedChannel = 1;
+          if (modelChanged) {
+            _digitalSupported = null;
+            _digitalAcquired = false;
+            _digitalController.clear();
+          }
+          if (_numChannels < 4) {
+            _digitalSupported = false;
+            _digitalAcquired = false;
+            _digitalController.clear();
+          }
         });
         windowManager.setTitle(name);
         // Tell the AI which oscilloscope it is answering for. The agent is
@@ -182,11 +211,67 @@ extension _HomeConnection on _OsciHomePageState {
           }
         }
         unawaited(_refreshVncAvailability(force: true));
+        if (_numChannels >= 4 && _digitalSupported == null) {
+          unawaited(_probeDigitalSupport());
+        }
       }
     } catch (_) {
       if (mounted) {
         _setFallbackWindowTitle();
       }
+    }
+  }
+
+  /// Probes whether the connected instrument exposes the digital (MSO)
+  /// subsystem.
+  ///
+  /// `*OPT?` is not supported by the tested SDS1000X-E firmware, so `DI:SW?`
+  /// is used as the capability probe. A valid ON/OFF answer means the digital
+  /// subsystem exists; a timeout, error or unparseable answer disables the
+  /// Digital button.
+  Future<void> _probeDigitalSupport({bool force = false}) async {
+    if (!mounted) return;
+    if (_numChannels < 4) {
+      if (_digitalSupported != false) {
+        _setState(() {
+          _digitalSupported = false;
+          _digitalAcquired = false;
+          _digitalController.clear();
+        });
+      }
+      return;
+    }
+    if (!force && _digitalSupported != null) return;
+    if (!_isOnline ||
+        _isAcquiring ||
+        _isAcquiringWaveform ||
+        _digitalController.isAcquiringDigital) {
+      return;
+    }
+    try {
+      final instr = await _getInstrument();
+      if (instr == null || !mounted) return;
+      final raw = await instr.queryString(
+        'DI:SW?',
+        readTimeout: const Duration(seconds: 2),
+      );
+      final supported = ScpiParser.tryParseStatus(raw) != null;
+      if (!mounted) return;
+      if (_digitalSupported == supported) return;
+      _setState(() {
+        _digitalSupported = supported;
+        if (!supported) {
+          _digitalAcquired = false;
+          _digitalController.clear();
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      _setState(() {
+        _digitalSupported = false;
+        _digitalAcquired = false;
+        _digitalController.clear();
+      });
     }
   }
 
@@ -262,7 +347,12 @@ extension _HomeConnection on _OsciHomePageState {
       Duration(milliseconds: _OsciHomePageState._refreshDelayMs) + extraDelay,
       () {
         _refreshPending = false;
-        if (mounted && _isOnline && !_isAcquiringWaveform && !_bodeIsRunning) {
+        if (mounted &&
+            _isOnline &&
+            !_isAcquiringWaveform &&
+            !_digitalController.isAcquiringDigital &&
+            !_digitalAcquired &&
+            !_bodeIsRunning) {
           _acquireScreenshot(keepPanels: true);
         }
       },
@@ -289,6 +379,8 @@ extension _HomeConnection on _OsciHomePageState {
             !_isOnline ||
             _isAcquiring ||
             _isAcquiringWaveform ||
+            _digitalController.isAcquiringDigital ||
+            _digitalAcquired ||
             _bodeIsRunning ||
             _timelapseRunning ||
             _screenshot == null ||
