@@ -274,6 +274,37 @@ class WaveformAcquisitionController {
     'ch4': historyCh4,
   };
 
+  /// Serializes the stored per-channel measurement history for the
+  /// `read_waveform_history` tool.
+  ///
+  /// The waveform measurement panel reads the same lists, so clearing the
+  /// history there also clears it for the AI. Entries are ordered newest
+  /// first; `entryNumber` 1 is the most recent previous acquisition.
+  /// Channels without stored measurements are omitted.
+  Map<String, List<Map<String, dynamic>>> measurementHistoryForAi() {
+    final history = <String, List<Map<String, dynamic>>>{};
+    for (final entry in measurementHistory.entries) {
+      if (entry.value.isEmpty) continue;
+      final entries = <Map<String, dynamic>>[];
+      for (var index = 0; index < entry.value.length; index++) {
+        final measurement = entry.value[index];
+        entries.add(<String, dynamic>{
+          'entryNumber': index + 1,
+          // The stored entry carries the settings it was captured with; never
+          // fall back to the current device settings for a history entry.
+          ...measurementSummaryForAi(
+            measurement,
+            null,
+            verticalScaleVoltsPerDiv: measurement.verticalScaleVoltsPerDiv,
+            offsetVolts: measurement.offsetVolts,
+          ),
+        });
+      }
+      history[entry.key] = entries;
+    }
+    return history;
+  }
+
   /// Clears the per-channel measurement history.
   void clearHistory() {
     historyCh1.clear();

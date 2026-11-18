@@ -2,10 +2,13 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../core/logger.dart';
 
-/// Supplies the recent waveform acquisitions for the AI tool.
+/// Supplies the waveform measurement panel history for the AI tool.
 ///
-/// The list is ordered newest first and contains at most four entries.
-typedef WaveformHistoryProvider = List<Map<String, dynamic>> Function();
+/// The map is keyed by channel (`ch1` … `ch4`). Each value lists the stored
+/// previous acquisitions of that channel newest first, as serialized
+/// measurement summaries. Channels without stored entries are omitted.
+typedef WaveformHistoryProvider =
+    Map<String, List<Map<String, dynamic>>> Function();
 
 /// Creates the `read_waveform_history` tool for the Waveform Agent.
 Tool<Map<String, dynamic>> createWaveformHistoryTool({
@@ -16,14 +19,17 @@ Tool<Map<String, dynamic>> createWaveformHistoryTool({
   return Tool<Map<String, dynamic>>(
     name: 'read_waveform_history',
     description:
-        'Returns the most recent waveform acquisitions (newest first, up to '
-        'four). Each '
-        'entry contains a sequence number, the capture timestamp, the device '
-        'settings and the automatic time-domain measurements per channel. '
-        'Use it to compare recent measurements or when the user refers '
-        'to an earlier acquisition. Spectrum metrics are not stored per '
-        'acquisition; use read_spectrum_summary for the current acquisition. '
-        'Returns an error if no acquisition has been recorded yet.',
+        'Returns the waveform measurement panel history: up to four previous '
+        'acquisitions per channel, newest first. Entry number 1 is the most '
+        'recent previous acquisition; the current acquisition is not part of '
+        'the history, use read_waveform_summary for it. Each entry contains '
+        'the automatic time-domain measurements and the V/div and offset it '
+        'was captured with. Use it to compare recent measurements or when '
+        'the user refers to an earlier acquisition. Spectrum metrics are '
+        'not stored per acquisition; use read_spectrum_summary for the '
+        'current acquisition. Returns an error if no acquisition has been '
+        'stored yet or the user cleared the history in the waveform '
+        'measurement panel.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},
@@ -33,14 +39,27 @@ Tool<Map<String, dynamic>> createWaveformHistoryTool({
         agentName: agentName,
         toolName: 'read_waveform_history',
       );
-      final history = provider?.call() ?? const <Map<String, dynamic>>[];
-      final result = history.isEmpty
-          ? <String, dynamic>{
-              'error':
-                  'No waveform acquisition has been recorded yet. Acquire a '
-                  'waveform first.',
-            }
-          : <String, dynamic>{'count': history.length, 'measurements': history};
+      final history =
+          provider?.call() ?? const <String, List<Map<String, dynamic>>>{};
+      final channels = <String, List<Map<String, dynamic>>>{
+        for (final entry in history.entries)
+          if (entry.value.isNotEmpty) entry.key: entry.value,
+      };
+      final Map<String, dynamic> result;
+      if (channels.isEmpty) {
+        result = <String, dynamic>{
+          'error':
+              'No waveform measurement history is stored. The waveform '
+              'measurement panel keeps the previous acquisitions; acquire a '
+              'waveform first and never quote values from a cleared history.',
+        };
+      } else {
+        var count = 0;
+        for (final entries in channels.values) {
+          if (entries.length > count) count = entries.length;
+        }
+        result = <String, dynamic>{'count': count, 'channels': channels};
+      }
       logger.logToolCall(input: args, output: result);
       return result;
     },

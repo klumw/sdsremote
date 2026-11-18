@@ -46,7 +46,6 @@ import '../waveform/reference_waveform_controller.dart';
 import '../waveform/reference_timing.dart';
 import '../waveform/waveform_mask.dart';
 import '../waveform/waveform_measurements.dart';
-import '../waveform/waveform_history.dart';
 import '../waveform/waveform_painter.dart';
 import '../waveform/report_export_controller.dart';
 import '../waveform/waveform_view_transform.dart';
@@ -279,9 +278,6 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Performs waveform report/export file operations.
   final ReportExportController _reportExportController =
       ReportExportController();
-
-  /// Last four acquisitions for the Waveform AI's history and comparison.
-  final WaveformHistoryStore _waveformHistory = WaveformHistoryStore();
 
   /// Owns the loaded reference waveform and the difference/mask analysis.
   late final ReferenceWaveformController _referenceController;
@@ -706,7 +702,6 @@ class _OsciHomePageState extends State<OsciHomePage>
       hasEnoughSpectrumData: () => _spectrumController.hasEnoughData,
       resetViewMode: () => _waveformViewMode = _WaveformViewMode.time,
       resetZoom: () => _zoomState = const ZoomState(),
-      recordWaveformHistory: _recordWaveformHistory,
       recomputeReferenceAnalysis: _recomputeReferenceAnalysis,
       showError: _showErrorSnackBar,
       notify: () => _setState(() {}),

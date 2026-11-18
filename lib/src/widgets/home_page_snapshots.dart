@@ -3,19 +3,12 @@ part of 'home_page.dart';
 // Stage A extraction from home_page.dart. Do not add imports here.
 
 extension _HomeSnapshots on _OsciHomePageState {
-  /// Stores the current acquisition in the four-entry Waveform AI history.
+  /// Per-channel history for the `read_waveform_history` tool.
   ///
-  /// Manual and AI-triggered acquisitions both pass through
-  /// [_acquireWaveform], so the history always reflects the last four captures.
-  void _recordWaveformHistory() {
-    final summary = _waveformSummaryForAi();
-    if (summary == null) return;
-    _waveformHistory.add(summary);
-  }
-
-  /// Last four acquisitions for the `read_waveform_history` tool.
-  List<Map<String, dynamic>> _waveformHistoryForAi() =>
-      _waveformHistory.entries;
+  /// This is the same store the waveform measurement panel shows, so a manual
+  /// Clear History in the panel also empties the history for the agent.
+  Map<String, List<Map<String, dynamic>>> _waveformHistoryForAi() =>
+      _acquisitionController.measurementHistoryForAi();
 
   /// Runs a complete acquisition for the `acquire_waveform` tool.
   ///

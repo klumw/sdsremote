@@ -77,11 +77,7 @@ extension _HomeAcquisition on _OsciHomePageState {
 
   bool _hasCurrentWaveform() => _acquisitionController.hasCurrentWaveform;
 
-  /// Clears the Waveform AI acquisition history and the per-channel
-  /// measurement history used by the statistics line.
-  void _clearMeasurementHistory() {
-    _waveformHistory.clear();
-    if (!mounted) return;
-    _setState(() => _acquisitionController.clearHistory());
-  }
+  /// Clears the waveform measurement panel history, which is also the source
+  /// of the `read_waveform_history` tool.
+  void _clearMeasurementHistory() => _clearChannelMeasurementHistory();
 }

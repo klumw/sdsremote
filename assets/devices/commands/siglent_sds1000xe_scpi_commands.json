@@ -1629,6 +1629,9 @@
       "alias_or_description": "TRIG_SELECT",
       "description": "Selects the trigger type, source and holdoff.",
       "scpi_pattern": "TRSE <trig_type>,SR,<source>,HT,<hold_type>,HV,<hold_value1>[,HV2,<hold_value2>]",
+      "scpi_pattern_aliases": [
+        "TRSE <trig_type>,SR,<source>"
+      ],
       "operation_kind": "setter_query",
       "query_pattern": "TRSE?",
       "query_support": "documented",

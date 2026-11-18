@@ -28,6 +28,7 @@ import '../tools/scope_analyst_tool.dart';
 import '../tools/scpi_agent_tool.dart';
 import '../tools/signal_generator_tool.dart';
 import '../tools/spectrum_summary_tool.dart';
+import '../tools/switch_channel_tool.dart';
 import '../tools/vxi11_tool.dart';
 import '../tools/waveform_analysis_tools.dart';
 import '../tools/waveform_fault_profile_tool.dart';
@@ -244,6 +245,14 @@ class WaveformAgent {
       ),
       if (instrumentAgent != null)
         createScpiAgentTool(instrumentAgent, agentName: 'WaveformAgent'),
+      if (instrumentAgent != null)
+        createSwitchChannelTool(
+          host: vxi11Host,
+          deviceContext: instrumentDeviceContext,
+          onCommandSent: onCommandSent,
+          acquireWaveform: acquireWaveform,
+          agentName: 'WaveformAgent',
+        ),
       createAudioAnalysisAgentTool(
         analyze:
             ({

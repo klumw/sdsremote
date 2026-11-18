@@ -126,6 +126,19 @@ void main(List<String> args) async {
     await windowManager.focus();
   });
 
+  try {
+    final bounds = await windowManager.getBounds();
+    AppLogger(
+      agentName: 'WindowState',
+      toolName: 'bounds',
+    ).log('Window bounds after restore: $bounds');
+  } catch (error) {
+    AppLogger(
+      agentName: 'WindowState',
+      toolName: 'bounds',
+    ).log('Could not read window bounds: $error');
+  }
+
   runApp(OscilloscopeApp(debugMode: debugMode));
 }
 

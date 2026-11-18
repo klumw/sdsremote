@@ -188,6 +188,7 @@ class ScopeAnalystAgent {
       case 'measurement':
         return const {
           'read_waveform_summary',
+          'read_waveform_history',
           'acquire_waveform',
           'scpi_instrument_agent',
           'submit_scope_analysis',

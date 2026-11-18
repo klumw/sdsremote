@@ -45,7 +45,6 @@ class AcquisitionOrchestrator {
     required this.hasEnoughSpectrumData,
     required this.resetViewMode,
     required this.resetZoom,
-    required this.recordWaveformHistory,
     required this.recomputeReferenceAnalysis,
     required this.showError,
     required this.notify,
@@ -80,7 +79,6 @@ class AcquisitionOrchestrator {
   final void Function() resetViewMode;
   final void Function() resetZoom;
 
-  final void Function() recordWaveformHistory;
   final void Function() recomputeReferenceAnalysis;
   final void Function(String message) showError;
   final void Function() notify;
@@ -259,7 +257,6 @@ class AcquisitionOrchestrator {
 
       acquisition.logWaveformMeasurements();
       recomputeReferenceAnalysis();
-      recordWaveformHistory();
       if (isSpectrumView()) {
         unawaited(spectrum.recompute());
       }
