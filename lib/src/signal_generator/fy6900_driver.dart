@@ -11,6 +11,8 @@
 /// (`WFP`/`RFP`).
 library;
 
+import 'dart:convert';
+
 import '../core/logger.dart';
 import 'fy6900_protocol.dart';
 import 'fy6900_transport.dart';
@@ -26,6 +28,10 @@ class Fy6900Driver implements SiggenDriver {
 
   @override
   bool get isOpen => _transport.isOpen;
+
+  @override
+  SiggenArbCapabilities get arbitraryCapabilities =>
+      SiggenArbCapabilities.fy6900;
 
   @override
   Future<void> open() => _transport.open();
@@ -70,8 +76,10 @@ class Fy6900Driver implements SiggenDriver {
   }
 
   Future<Jds6600ChannelState> _readChannelState(int channel) async {
+    final waveform = await readWaveformSelection(channel);
     return Jds6600ChannelState(
-      waveform: await readWaveform(channel),
+      waveform: waveform.waveform,
+      arbitrarySlot: waveform.arbitrarySlot,
       frequencyHz: await readFrequency(channel),
       amplitudeVpp: await readAmplitude(channel),
       offsetV: await readOffset(channel),
@@ -85,20 +93,87 @@ class Fy6900Driver implements SiggenDriver {
   // ---------------------------------------------------------------------------
 
   @override
-  Future<void> setWaveform(int channel, Jds6600Waveform waveform) async {
+  Future<void> setWaveform(
+    int channel,
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  }) async {
     await _write(
       channel,
       Fy6900Parameter.waveform,
-      Fy6900Protocol.encodeWaveform(channel, waveform),
+      Fy6900Protocol.encodeWaveform(
+        channel,
+        waveform,
+        arbitrarySlot: arbitrarySlot,
+      ),
     );
   }
 
   @override
   Future<Jds6600Waveform> readWaveform(int channel) async {
+    return (await readWaveformSelection(channel)).waveform;
+  }
+
+  @override
+  Future<SiggenWaveformSelection> readWaveformSelection(int channel) async {
     final value = Fy6900Protocol.parseInteger(
       await _read(channel, Fy6900Parameter.waveform),
     );
-    return Fy6900Protocol.decodeWaveform(channel, value);
+    return SiggenWaveformSelection(
+      waveform: Fy6900Protocol.decodeWaveform(channel, value),
+      arbitrarySlot: Fy6900Protocol.arbitrarySlotForIndex(channel, value),
+    );
+  }
+
+  @override
+  Future<void> uploadArbitraryWaveform({
+    required int channel,
+    required int slot,
+    required List<double> normalizedSamples,
+    void Function(double progress)? onProgress,
+  }) async {
+    final capabilities = arbitraryCapabilities;
+    if (normalizedSamples.length != capabilities.pointsPerSlot) {
+      throw Jds6600RangeException(
+        'Expected ${capabilities.pointsPerSlot} arbitrary samples, '
+        'got ${normalizedSamples.length}',
+      );
+    }
+    // Validate channel and slot before touching the port.
+    Fy6900Protocol.arbitraryIndexForSlot(channel, slot);
+
+    const chunkSize = 4096;
+    const chunkPause = Duration(milliseconds: 300);
+    final payload = Fy6900Protocol.encodeArbitraryPayload(normalizedSamples);
+
+    await _transport.purgeRawInput();
+    await _transport.writeRaw(
+      utf8.encode(Fy6900Protocol.encodeArbitraryHeader(slot)),
+      timeout: const Duration(seconds: 2),
+    );
+    await _transport.readRawUntil(
+      const [0x57], // 'W'
+      timeout: const Duration(seconds: 1),
+    );
+
+    final chunks = (payload.length / chunkSize).ceil();
+    for (var index = 0; index < chunks; index++) {
+      final start = index * chunkSize;
+      final end = (start + chunkSize).clamp(0, payload.length);
+      await _transport.writeRaw(
+        payload.sublist(start, end),
+        timeout: const Duration(seconds: 2),
+      );
+      onProgress?.call((index + 1) / chunks);
+      if (index + 1 < chunks) {
+        await Future<void>.delayed(chunkPause);
+      }
+    }
+
+    await _transport.readRawUntil(
+      const [0x48, 0x4E], // 'HN'
+      timeout: const Duration(seconds: 2),
+    );
   }
 
   @override

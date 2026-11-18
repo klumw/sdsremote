@@ -56,7 +56,7 @@
       "NOISE",
       "RAMP"
     ],
-    "unsupported_note": null,
+    "unsupported_note": "ARB is available only through the Signal Generator window's formula/AI upload; SCPI ARB returns -113.",
     "cross_model_mapping": "JDS6600-only names map to the closest FY6900 preset; PULS on CH2 becomes RECT."
   },
   "syntax": {

@@ -245,7 +245,8 @@ class SiggenScpiInterpreter {
         }
         if (segments.length >= 3 && segments[2] == 'ARB') {
           throw const _ScpiHeaderException(
-            'Arbitrary waveform selection is not supported in stage 1',
+            'Arbitrary waveform selection is not available over SCPI; use the '
+            'Signal Generator window\'s arbitrary waveform editor',
           );
         }
         break;
@@ -403,7 +404,8 @@ class SiggenScpiInterpreter {
     }
     if (waveform == Jds6600Waveform.arbitrary) {
       throw const _ScpiHeaderException(
-        'Arbitrary waveform selection is not supported in stage 1',
+        'Arbitrary waveform selection is not available over SCPI; use the '
+        'Signal Generator window\'s arbitrary waveform editor',
       );
     }
     return waveform;

@@ -1,4 +1,5 @@
 import 'package:sdsremote/src/signal_generator/jds6600_transport.dart';
+import 'package:sdsremote/src/signal_generator/models.dart';
 
 /// In-memory JDS6600 transport for unit tests.
 class FakeJds6600Transport implements Jds6600Transport {
@@ -24,6 +25,7 @@ class FakeJds6600Transport implements Jds6600Transport {
   final int serialNumber;
   final Map<int, List<int>> registers = <int, List<int>>{};
   final List<String> sentCommands = <String>[];
+  final Map<int, List<int>> arbitraryUploads = <int, List<int>>{};
 
   bool opened = false;
   Object? errorOnOpen;
@@ -52,6 +54,7 @@ class FakeJds6600Transport implements Jds6600Transport {
     String command, {
     required int count,
     Duration timeout = const Duration(milliseconds: 1000),
+    Duration writeTimeout = const Duration(milliseconds: 250),
     bool Function(String line)? accept,
   }) async {
     sentCommands.add(command.trim());
@@ -59,6 +62,14 @@ class FakeJds6600Transport implements Jds6600Transport {
     if (errorOnTransact != null) throw errorOnTransact!;
 
     final trimmed = command.trim();
+    final upload = RegExp(r'^:a0*(\d+)=(.*)\.$').firstMatch(trimmed);
+    if (upload != null) {
+      arbitraryUploads[int.parse(upload.group(1)!)] = _parseValues(
+        upload.group(2)!,
+      );
+      return <String>[':ok'];
+    }
+
     final write = RegExp(r'^:w0*(\d+)=(.*)\.$').firstMatch(trimmed);
     if (write != null) {
       final register = int.parse(write.group(1)!);
@@ -92,16 +103,41 @@ class FakeJds6600Transport implements Jds6600Transport {
   Future<String> transact(
     String command, {
     Duration timeout = const Duration(milliseconds: 1000),
+    Duration writeTimeout = const Duration(milliseconds: 250),
     bool Function(String line)? accept,
   }) async {
     final lines = await transactMany(
       command,
       count: 1,
       timeout: timeout,
+      writeTimeout: writeTimeout,
       accept: accept,
     );
     return lines.single;
   }
+
+  @override
+  Future<void> writeRaw(
+    List<int> bytes, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    throw const Jds6600ProtocolException(
+      'Raw transfer is not supported by this fake',
+    );
+  }
+
+  @override
+  Future<List<int>> readRawUntil(
+    List<int> marker, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    throw const Jds6600ProtocolException(
+      'Raw transfer is not supported by this fake',
+    );
+  }
+
+  @override
+  Future<void> purgeRawInput() async {}
 
   List<int> _parseValues(String payload) => payload
       .split(',')

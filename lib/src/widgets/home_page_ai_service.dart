@@ -76,8 +76,12 @@ extension _HomeAiService on _OsciHomePageState {
 
   void _closeWaveformAi() => _waveformAiController.close();
 
-  /// Configures the Waveform AI assistant from the current AI settings.
-  void _configureWaveformAi() => _waveformAiController.configure();
+  /// Configures the Waveform AI assistant from the current AI settings and
+  /// pushes the same settings to the signal-generator child window.
+  void _configureWaveformAi() {
+    _waveformAiController.configure();
+    _sigGenWindowCoordinator.updateAiSettings(_aiSettings);
+  }
 
   /// Returns authorized command definitions and knowledge for the Macro
   /// Editor's dynamic command-reference tool.

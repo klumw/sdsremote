@@ -11,6 +11,7 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'arbitrary_waveform.dart';
 import 'models.dart';
 import 'siggen_window_protocol.dart';
 
@@ -18,6 +19,12 @@ import 'siggen_window_protocol.dart';
 abstract class SigGenWindowClient {
   /// Pushes from the main window.
   Stream<SigGenWindowState> get states;
+
+  /// AI configuration pushes from the main window.
+  Stream<SigGenAiSettings?> get aiSettings;
+
+  /// Most recently pushed AI configuration, or null before the first push.
+  SigGenAiSettings? get latestAiSettings;
 
   Future<SigGenCommandResult> getSnapshot();
   Future<SigGenCommandResult> refreshGenerator();
@@ -32,6 +39,7 @@ abstract class SigGenWindowClient {
   Future<SigGenCommandResult> setDuty(int channel, double percent);
   Future<SigGenCommandResult> setPhase(int channel, double degrees);
   Future<SigGenCommandResult> setOutput(int channel, bool enabled);
+  Future<SigGenCommandResult> uploadArbitraryWaveform(ArbDesignRequest request);
 
   Future<void> dispose();
 }
@@ -59,9 +67,18 @@ class DesktopSigGenWindowClient implements SigGenWindowClient {
   final WindowMethodChannel _channel;
   final StreamController<SigGenWindowState> _states =
       StreamController<SigGenWindowState>.broadcast();
+  final StreamController<SigGenAiSettings?> _aiSettings =
+      StreamController<SigGenAiSettings?>.broadcast();
+  SigGenAiSettings? _latestAiSettings;
 
   @override
   Stream<SigGenWindowState> get states => _states.stream;
+
+  @override
+  Stream<SigGenAiSettings?> get aiSettings => _aiSettings.stream;
+
+  @override
+  SigGenAiSettings? get latestAiSettings => _latestAiSettings;
 
   Future<dynamic> _handleWindowMethod(MethodCall call) async {
     switch (call.method) {
@@ -73,6 +90,14 @@ class DesktopSigGenWindowClient implements SigGenWindowClient {
           );
           if (!_states.isClosed) _states.add(state);
         }
+        return null;
+      case sigGenAiSettingsMethod:
+        final arguments = call.arguments;
+        final settings = arguments is Map
+            ? SigGenAiSettings.fromJson(arguments.cast<String, dynamic>())
+            : SigGenAiSettings.empty;
+        _latestAiSettings = settings;
+        if (!_aiSettings.isClosed) _aiSettings.add(settings);
         return null;
       case 'focus':
         await windowManager.show();
@@ -89,9 +114,13 @@ class DesktopSigGenWindowClient implements SigGenWindowClient {
   Future<SigGenCommandResult> _invoke(
     String method, [
     Map<String, dynamic>? arguments,
+    Duration? timeout,
   ]) async {
     try {
-      final response = await _channel.invokeMethod<dynamic>(method, arguments);
+      final request = _channel.invokeMethod<dynamic>(method, arguments);
+      final response = timeout == null
+          ? await request
+          : await request.timeout(timeout);
       if (response is Map) {
         return SigGenCommandResult.fromJson(response.cast<String, dynamic>());
       }
@@ -99,6 +128,12 @@ class DesktopSigGenWindowClient implements SigGenWindowClient {
         const SigGenWindowState(),
         'Invalid response from the main window',
         errorType: 'protocol',
+      );
+    } on TimeoutException {
+      return SigGenCommandResult.failure(
+        const SigGenWindowState(),
+        'The main window did not answer the waveform upload in time',
+        errorType: 'timeout',
       );
     } on WindowChannelException catch (error) {
       return SigGenCommandResult.failure(
@@ -169,6 +204,15 @@ class DesktopSigGenWindowClient implements SigGenWindowClient {
   );
 
   @override
+  Future<SigGenCommandResult> uploadArbitraryWaveform(
+    ArbDesignRequest request,
+  ) => _invoke(
+    SigGenWindowMethods.uploadArbitraryWaveform,
+    request.toJson(),
+    const Duration(seconds: 30),
+  );
+
+  @override
   Future<void> dispose() async {
     try {
       await _controller.setWindowMethodHandler(null);
@@ -176,5 +220,6 @@ class DesktopSigGenWindowClient implements SigGenWindowClient {
       // Engine may already be shutting down.
     }
     await _states.close();
+    await _aiSettings.close();
   }
 }

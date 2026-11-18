@@ -182,6 +182,17 @@ class SigGenWindowLauncher {
     await window.invoke('state', state.toJson());
   }
 
+  /// Pushes the AI configuration to the open child window.
+  Future<void> pushAiSettings(SigGenAiSettings? settings) async {
+    final windows = await backend.listWindows();
+    final window = _findWindow(windows);
+    if (window == null) return;
+    await window.invoke(
+      sigGenAiSettingsMethod,
+      (settings ?? SigGenAiSettings.empty).toJson(),
+    );
+  }
+
   /// Re-reads the window list, e.g. after the user closed the child window.
   Future<void> syncOpenState() async {
     if (_disposed) return;

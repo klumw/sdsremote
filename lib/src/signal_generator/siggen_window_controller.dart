@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/logger.dart';
+import 'arbitrary_waveform.dart';
 import 'fy6900_protocol.dart';
 import 'jds6600_protocol.dart';
 import 'models.dart';
@@ -68,6 +69,7 @@ class SigGenChannelDraft {
     required this.offsetText,
     required this.dutyText,
     required this.phaseText,
+    this.arbitrarySlot,
   });
 
   factory SigGenChannelDraft.defaults() =>
@@ -83,6 +85,7 @@ class SigGenChannelDraft {
       offsetText: _formatNumber(snapshot.offsetV),
       dutyText: _formatNumber(snapshot.dutyPercent),
       phaseText: _formatNumber(snapshot.phaseDeg),
+      arbitrarySlot: snapshot.arbitrarySlot,
     );
   }
 
@@ -93,6 +96,7 @@ class SigGenChannelDraft {
   final String offsetText;
   final String dutyText;
   final String phaseText;
+  final int? arbitrarySlot;
 
   double? get frequencyHz {
     final value = _parseNumber(frequencyText);
@@ -117,15 +121,23 @@ class SigGenChannelDraft {
     String? offsetText,
     String? dutyText,
     String? phaseText,
+    int? arbitrarySlot,
+    bool clearArbitrarySlot = false,
   }) {
+    final nextWaveform = waveform ?? this.waveform;
+    final nextSlot =
+        clearArbitrarySlot || nextWaveform != Jds6600Waveform.arbitrary
+        ? null
+        : (arbitrarySlot ?? this.arbitrarySlot);
     return SigGenChannelDraft(
-      waveform: waveform ?? this.waveform,
+      waveform: nextWaveform,
       frequencyText: frequencyText ?? this.frequencyText,
       frequencyUnit: frequencyUnit ?? this.frequencyUnit,
       amplitudeText: amplitudeText ?? this.amplitudeText,
       offsetText: offsetText ?? this.offsetText,
       dutyText: dutyText ?? this.dutyText,
       phaseText: phaseText ?? this.phaseText,
+      arbitrarySlot: nextSlot,
     );
   }
 }
@@ -211,6 +223,22 @@ class SignalGeneratorPanelController extends ChangeNotifier {
   /// Waveforms the connected family and selected channel support.
   List<Jds6600Waveform> get selectableWaveforms =>
       Jds6600Waveform.selectableFor(generator.family, channel: selectedChannel);
+
+  /// Arbitrary-waveform limits of the connected device.
+  SiggenArbCapabilities get arbitraryCapabilities =>
+      deviceInfo.arbitraryCapabilities;
+
+  /// Slot-aware label for a waveform.
+  String waveformLabelFor(Jds6600Waveform waveform, {int? arbitrarySlot}) {
+    if (waveform == Jds6600Waveform.arbitrary) {
+      return arbitrarySlot == null
+          ? 'Arbitrary'
+          : 'Arbitrary (slot $arbitrarySlot)';
+    }
+    return selectableWaveforms.contains(waveform)
+        ? waveform.displayNameFor(generator.family)
+        : 'Unknown';
+  }
 
   /// Starts listening and fetches the initial snapshot.
   Future<void> init() async {
@@ -342,6 +370,38 @@ class SignalGeneratorPanelController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Uploads and applies a formula-defined arbitrary waveform.
+  Future<void> uploadArbitraryWaveform(ArbDesignRequest request) async {
+    if (_busy) return;
+    if (!generator.connected) {
+      _setMessage('Signal generator is not connected', error: true);
+      return;
+    }
+    if (!generator.mutable) {
+      _setMessage('Generator is busy (Bode sweep running)', error: true);
+      return;
+    }
+
+    _busy = true;
+    _message = null;
+    notifyListeners();
+    try {
+      final result = await client.uploadArbitraryWaveform(request);
+      _state = result.state;
+      if (!result.ok) {
+        _message = result.error ?? 'Waveform upload failed';
+        _messageIsError = true;
+      } else {
+        _syncDraftsFromConfirmed(force: true);
+        _message = 'Arbitrary waveform applied to slot ${request.slot}';
+        _messageIsError = false;
+      }
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
   /// Switches one output on or off. Only the explicit switch triggers this.
   Future<void> setOutput(bool enabled) async {
     if (_busy) return;
@@ -403,7 +463,15 @@ class SignalGeneratorPanelController extends ChangeNotifier {
     if (_differs(draft.frequencyHz, confirmed.frequencyHz)) return true;
     if (_differs(draft.amplitudeVpp, confirmed.amplitudeVpp)) return true;
     if (_differs(draft.offsetV, confirmed.offsetV)) return true;
-    if (_differs(draft.dutyPercent, confirmed.dutyPercent)) return true;
+    if (draft.waveform != Jds6600Waveform.arbitrary &&
+        _differs(draft.dutyPercent, confirmed.dutyPercent)) {
+      return true;
+    }
+    if ((draft.waveform == Jds6600Waveform.arbitrary ||
+            confirmed.waveform == Jds6600Waveform.arbitrary) &&
+        draft.arbitrarySlot != confirmed.arbitrarySlot) {
+      return true;
+    }
     if (_differs(draft.phaseDeg, confirmed.phaseDeg)) return true;
     return false;
   }
@@ -430,7 +498,9 @@ class SignalGeneratorPanelController extends ChangeNotifier {
       commands.add(() => client.setOffset(channel, offset));
     }
     final duty = draft.dutyPercent;
-    if (duty != null && _differs(duty, confirmed.dutyPercent)) {
+    if (draft.waveform != Jds6600Waveform.arbitrary &&
+        duty != null &&
+        _differs(duty, confirmed.dutyPercent)) {
       commands.add(() => client.setDuty(channel, duty));
     }
     final phase = draft.phaseDeg;
@@ -445,11 +515,16 @@ class SignalGeneratorPanelController extends ChangeNotifier {
     if (draft.frequencyHz == null) return 'Frequency: enter a valid number';
     if (draft.amplitudeVpp == null) return 'Amplitude: enter a valid number';
     if (draft.offsetV == null) return 'Offset: enter a valid number';
-    if (draft.dutyPercent == null) {
+    final dutyApplies = draft.waveform != Jds6600Waveform.arbitrary;
+    if (dutyApplies && draft.dutyPercent == null) {
       return 'Duty cycle: enter a valid number';
     }
     if (draft.phaseDeg == null) {
       return 'Phase: enter a valid number';
+    }
+    if (draft.waveform == Jds6600Waveform.arbitrary &&
+        confirmedChannel.waveform != Jds6600Waveform.arbitrary) {
+      return 'Use the Arbitrary Waveform editor to select and upload a slot.';
     }
     if (generator.family != SiggenFamily.fy6900 &&
         !draft.waveform.isJds6600Shape) {
@@ -474,7 +549,9 @@ class SignalGeneratorPanelController extends ChangeNotifier {
           draft.frequencyHz!,
           draft.offsetV!,
         );
-        Fy6900Protocol.validateDuty(draft.dutyPercent!);
+        if (dutyApplies) {
+          Fy6900Protocol.validateDuty(draft.dutyPercent!);
+        }
         Fy6900Protocol.validatePhase(draft.phaseDeg!);
       } else {
         Jds6600Protocol.validateFrequency(
@@ -488,7 +565,9 @@ class SignalGeneratorPanelController extends ChangeNotifier {
           draft.amplitudeVpp!,
         );
         Jds6600Protocol.validateOffset(draft.offsetV!);
-        Jds6600Protocol.validateDuty(draft.dutyPercent!);
+        if (dutyApplies) {
+          Jds6600Protocol.validateDuty(draft.dutyPercent!);
+        }
         Jds6600Protocol.validatePhase(draft.phaseDeg!);
       }
     } on Jds6600RangeException catch (error) {

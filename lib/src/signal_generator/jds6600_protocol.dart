@@ -9,13 +9,14 @@
 /// Register numbers below 10 are zero-padded (`:r00=`, `:r01=`).
 library;
 
+import 'arbitrary_waveform.dart';
 import 'models.dart';
 
 /// Pure register codec and value conversions.
 class Jds6600Protocol {
   Jds6600Protocol._();
 
-  // Register map (stage 1).
+  // Register map.
   static const int registerDeviceType = 0;
   static const int registerSerialNumber = 1;
   static const int registerOutputs = 20;
@@ -276,13 +277,68 @@ class Jds6600Protocol {
     return values.first / 10.0;
   }
 
-  static String encodeWaveform(Jds6600Waveform waveform) {
+  static String encodeWaveform(Jds6600Waveform waveform, {int? arbitrarySlot}) {
+    if (waveform == Jds6600Waveform.arbitrary) {
+      if (arbitrarySlot == null) {
+        throw const Jds6600RangeException('Select an arbitrary-waveform slot');
+      }
+      return '${arbitraryRegisterValue(arbitrarySlot)}';
+    }
     if (!waveform.isJds6600Shape) {
       throw Jds6600RangeException(
         'Waveform ${waveform.name} is only available on the FY6900',
       );
     }
     return '${waveform.registerValue}';
+  }
+
+  /// Number of arbitrary-waveform slots on the JDS6600.
+  static const int arbitrarySlotCount = 60;
+
+  /// Register offset for arbitrary slots: slot 1 is register 101.
+  static const int arbitraryRegisterBase = 100;
+
+  /// Maps a 1-based arbitrary slot to the waveform register value.
+  static int arbitraryRegisterValue(int slot) {
+    if (slot < 1 || slot > arbitrarySlotCount) {
+      throw Jds6600RangeException(
+        'Arbitrary slot $slot is outside 1..$arbitrarySlotCount',
+      );
+    }
+    return arbitraryRegisterBase + slot;
+  }
+
+  /// Returns the 1-based arbitrary slot for a waveform register value, or
+  /// null when [value] is a preset.
+  static int? arbitrarySlotForRegister(int value) {
+    if (value <= arbitraryRegisterBase ||
+        value > arbitraryRegisterBase + arbitrarySlotCount) {
+      return null;
+    }
+    return value - arbitraryRegisterBase;
+  }
+
+  /// Encodes one arbitrary-waveform upload command with 2048 samples.
+  ///
+  /// Values are ASCII decimal codes in `0..4095`; 2048 represents 0 V.
+  static String encodeArbitraryUpload(
+    int slot,
+    List<double> normalizedSamples,
+  ) {
+    const pointCount = 2048;
+    if (normalizedSamples.length != pointCount) {
+      throw Jds6600RangeException(
+        'Expected $pointCount arbitrary samples, '
+        'got ${normalizedSamples.length}',
+      );
+    }
+    final slotText = slot.toString().padLeft(2, '0');
+    final values = List<String>.generate(
+      pointCount,
+      (index) => '${quantizeArbSample(normalizedSamples[index], 4095)}',
+      growable: false,
+    );
+    return ':a$slotText=${values.join(',')}.\n';
   }
 
   static Jds6600Waveform decodeWaveform(List<int> values) {

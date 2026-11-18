@@ -48,6 +48,7 @@ Map<String, dynamic> readMacroSiggenStatus({
     'model': info?.modelName,
     'identity': info?.scpiIdentity,
     'family': info?.family.name,
+    'arbitrary_capabilities': info?.arbitraryCapabilities.toJson(),
     'last_error': service?.lastError,
     'action_active': service?.actionActive ?? false,
   };
@@ -71,6 +72,7 @@ Map<String, dynamic> _channelStatus(
 ) => <String, dynamic>{
   'waveform': state.waveform.scpiMnemonic,
   'waveform_name': state.waveform.displayNameFor(family),
+  'arbitrary_slot': state.arbitrarySlot,
   'frequency_hz': state.frequencyHz,
   'amplitude_vpp': state.amplitudeVpp,
   'offset_v': state.offsetV,

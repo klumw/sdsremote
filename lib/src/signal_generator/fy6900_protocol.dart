@@ -22,6 +22,9 @@
 ///   output      `0` or `1`; readback is `0` or `255`
 library;
 
+import 'dart:typed_data';
+
+import 'arbitrary_waveform.dart';
 import 'models.dart';
 
 /// FY6900 parameter codes shared by the `WM`/`RM` command pairs.
@@ -246,13 +249,19 @@ class Fy6900Protocol {
   ///
   /// Exact device shapes use their documented index. JDS6600-only shapes,
   /// which older saved states and SCPI requests can still contain, fall back
-  /// to the closest FY6900 shape.
-  static int waveformIndex(int channel, Jds6600Waveform waveform) {
+  /// to the closest FY6900 shape. Arbitrary waveforms require an explicit
+  /// [arbitrarySlot].
+  static int waveformIndex(
+    int channel,
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  }) {
     _checkChannel(channel);
     if (waveform == Jds6600Waveform.arbitrary) {
-      throw const Jds6600RangeException(
-        'Arbitrary waveform selection is not supported in stage 1',
-      );
+      if (arbitrarySlot == null) {
+        throw const Jds6600RangeException('Select an arbitrary-waveform slot');
+      }
+      return arbitraryIndexForSlot(channel, arbitrarySlot);
     }
     final table = channel == firstChannel ? _mainWaveforms : _auxWaveforms;
     final index = table.indexOf(waveform);
@@ -274,8 +283,71 @@ class Fy6900Protocol {
     };
   }
 
-  static String encodeWaveform(int channel, Jds6600Waveform waveform) =>
-      '${waveformIndex(channel, waveform)}';
+  static String encodeWaveform(
+    int channel,
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  }) => '${waveformIndex(channel, waveform, arbitrarySlot: arbitrarySlot)}';
+
+  /// Number of arbitrary-waveform slots on the FY6900.
+  static const int arbitrarySlotCount = 64;
+
+  /// First arbitrary slot index on CH1 (slot 1) and CH2 (slot 1).
+  static const int arbitraryFirstChannelIndex = 36;
+  static const int arbitraryFirstAuxIndex = 35;
+
+  /// Maps a 1-based arbitrary slot to the device waveform index.
+  static int arbitraryIndexForSlot(int channel, int slot) {
+    _checkChannel(channel);
+    if (slot < 1 || slot > arbitrarySlotCount) {
+      throw Jds6600RangeException(
+        'Arbitrary slot $slot is outside 1..$arbitrarySlotCount',
+      );
+    }
+    final first = channel == firstChannel
+        ? arbitraryFirstChannelIndex
+        : arbitraryFirstAuxIndex;
+    return first + slot - 1;
+  }
+
+  /// Returns the 1-based arbitrary slot for a device waveform index, or null
+  /// when [index] is a preset or outside the documented arbitrary range.
+  static int? arbitrarySlotForIndex(int channel, int index) {
+    _checkChannel(channel);
+    final first = channel == firstChannel
+        ? arbitraryFirstChannelIndex
+        : arbitraryFirstAuxIndex;
+    if (index < first || index >= first + arbitrarySlotCount) return null;
+    return index - first + 1;
+  }
+
+  /// Header for the reverse-engineered arbitrary-waveform upload.
+  static String encodeArbitraryHeader(int slot) {
+    if (slot < 1 || slot > arbitrarySlotCount) {
+      throw Jds6600RangeException(
+        'Arbitrary slot $slot is outside 1..$arbitrarySlotCount',
+      );
+    }
+    return 'DDS_WAVE${slot.toString().padLeft(2, '0')}\n';
+  }
+
+  /// Encodes 8192 normalized samples as 16384 little-endian 14-bit words.
+  static Uint8List encodeArbitraryPayload(List<double> normalizedSamples) {
+    const pointCount = 8192;
+    if (normalizedSamples.length != pointCount) {
+      throw Jds6600RangeException(
+        'Expected $pointCount arbitrary samples, '
+        'got ${normalizedSamples.length}',
+      );
+    }
+    final data = Uint8List(pointCount * 2);
+    for (var index = 0; index < pointCount; index++) {
+      final code = quantizeArbSample(normalizedSamples[index], 16383);
+      data[index * 2] = code & 0xff;
+      data[index * 2 + 1] = (code >> 8) & 0x3f;
+    }
+    return data;
+  }
 
   /// Main-channel preset indices 0..35 from the vendor protocol appendix.
   ///

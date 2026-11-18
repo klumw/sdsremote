@@ -13,6 +13,7 @@ import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../signal_generator/models.dart';
 import '../signal_generator/siggen_window_controller.dart';
 import 'animated_sync_icon.dart';
+import 'arbitrary_waveform_dialog.dart';
 
 class SignalGeneratorPanel extends StatefulWidget {
   const SignalGeneratorPanel({super.key, required this.controller});
@@ -69,6 +70,15 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
     if (!mounted) return;
     setState(() {});
     _fillTextFields();
+  }
+
+  Future<void> _openArbitraryDialog(ArbDialogTab tab) {
+    return showArbitraryWaveformDialog(
+      context,
+      panelController: _controller,
+      client: _controller.client,
+      initialTab: tab,
+    );
   }
 
   /// Copies draft values into the text fields unless the user is typing there.
@@ -167,6 +177,16 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            key: const Key('arb-ai-button'),
+            tooltip: 'AI waveform assistant',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.auto_awesome, size: 20),
+            color: Colors.cyanAccent,
+            onPressed: generator.configured
+                ? () => _openArbitraryDialog(ArbDialogTab.assistant)
+                : null,
           ),
           if (connected)
             const Icon(Icons.link, color: Colors.greenAccent, size: 18)
@@ -433,6 +453,18 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
                   side: const BorderSide(color: Colors.cyanAccent),
                 ),
               ),
+              OutlinedButton.icon(
+                key: const Key('arb-open-button'),
+                onPressed: enabled && !_controller.busy
+                    ? () => _openArbitraryDialog(ArbDialogTab.formula)
+                    : null,
+                icon: const Icon(Icons.show_chart, size: 18),
+                label: const Text('ARBITRARY WAVEFORM'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.cyanAccent,
+                  side: const BorderSide(color: Colors.cyanAccent),
+                ),
+              ),
             ],
           ),
         ],
@@ -454,12 +486,17 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
       decoration: _decoration('Waveform'),
       items: [
         // A device waveform the panel cannot select (for example an
-        // arbitrary waveform) is shown as Unknown instead of a blank field.
+        // arbitrary waveform) is shown with its slot instead of a blank field.
         if (!supported)
           DropdownMenuItem(
             value: draft.waveform,
             enabled: false,
-            child: const Text('Unknown'),
+            child: Text(
+              _controller.waveformLabelFor(
+                draft.waveform,
+                arbitrarySlot: draft.arbitrarySlot,
+              ),
+            ),
           ),
         for (final waveform in selectable)
           DropdownMenuItem(
@@ -597,6 +634,8 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
   }
 
   Widget _buildDutyField(bool enabled, SigGenChannelDraft draft) {
+    final applicable = draft.waveform != Jds6600Waveform.arbitrary;
+    final fieldEnabled = enabled && applicable;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -606,7 +645,7 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
               child: TextField(
                 controller: _duty,
                 focusNode: _dutyFocus,
-                enabled: enabled,
+                enabled: fieldEnabled,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -616,14 +655,14 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
             ),
             const SizedBox(width: 4),
             _spinner(
-              enabled: enabled,
+              enabled: fieldEnabled,
               label: 'Duty Cycle',
               onUp: () => _stepDuty(1),
               onDown: () => _stepDuty(-1),
             ),
           ],
         ),
-        _hint(_dutyHint),
+        _hint(applicable ? _dutyHint : 'Not applicable to arbitrary waveforms'),
       ],
     );
   }
@@ -796,18 +835,16 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
     );
   }
 
-  /// Panel label for a waveform; unsupported device waveforms read as Unknown.
-  String _waveformLabel(Jds6600Waveform waveform) =>
-      _controller.selectableWaveforms.contains(waveform)
-      ? waveform.displayNameFor(_controller.generator.family)
-      : 'Unknown';
+  /// Panel label for a waveform; arbitrary slots include their slot number.
+  String _waveformLabel(Jds6600Waveform waveform, {int? arbitrarySlot}) =>
+      _controller.waveformLabelFor(waveform, arbitrarySlot: arbitrarySlot);
 
   String _frequencyHint(SigGenChannelDraft draft) {
     final info = _controller.deviceInfo;
     final max = info.maxFrequencyHz(draft.waveform);
     return 'Range: ${_fmtNumber(info.limits.minFrequencyHz)} Hz … '
         '${formatMeasurementValue(max, 'Hz')} '
-        '(${_waveformLabel(draft.waveform)})';
+        '(${_waveformLabel(draft.waveform, arbitrarySlot: draft.arbitrarySlot)})';
   }
 
   String _amplitudeHint(SigGenChannelDraft draft) {
@@ -858,7 +895,10 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
   String _confirmedSummary(int channel) {
     final confirmed = _controller.generator.channel(channel);
     final parts = [
-      _waveformLabel(confirmed.waveform),
+      _waveformLabel(
+        confirmed.waveform,
+        arbitrarySlot: confirmed.arbitrarySlot,
+      ),
       formatMeasurementValue(confirmed.frequencyHz, 'Hz'),
       '${_fmtNumber(confirmed.amplitudeVpp)} Vpp',
       '${_fmtNumber(confirmed.offsetV)} V offset',

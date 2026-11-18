@@ -18,6 +18,7 @@ class _FakeHandle implements MultiWindowHandle {
   bool closed = false;
   final List<String> invocations = <String>[];
   Map<String, dynamic>? lastState;
+  Map<String, dynamic>? lastAiSettings;
 
   @override
   Future<void> show() async {
@@ -38,6 +39,7 @@ class _FakeHandle implements MultiWindowHandle {
   Future<void> invoke(String method, [Map<String, dynamic>? arguments]) async {
     invocations.add(method);
     if (method == 'state') lastState = arguments;
+    if (method == sigGenAiSettingsMethod) lastAiSettings = arguments;
   }
 }
 
@@ -112,6 +114,33 @@ void main() {
     expect(handle.focused, isFalse);
     expect(launcher.isOpen, isTrue);
     expect(openStates, equals([true]));
+  });
+
+  test('pushes AI settings to the open window', () async {
+    await launcher.openOrFocus();
+    final handle = backend.windows.single;
+
+    await launcher.pushAiSettings(
+      const SigGenAiSettings(
+        apiKeyName: 'DEEPSEEK_API_KEY',
+        apiToken: '12345678',
+        model: 'deepseek:deepseek-flash',
+      ),
+    );
+
+    expect(handle.invocations, contains(sigGenAiSettingsMethod));
+    expect(handle.lastAiSettings?['configured'], isTrue);
+    expect(handle.lastAiSettings?['model'], 'deepseek:deepseek-flash');
+    expect(handle.lastAiSettings?['apiToken'], '12345678');
+  });
+
+  test('pushes an explicit unconfigured AI payload', () async {
+    await launcher.openOrFocus();
+    final handle = backend.windows.single;
+
+    await launcher.pushAiSettings(null);
+
+    expect(handle.lastAiSettings?['configured'], isFalse);
   });
 
   test('focuses an existing window instead of creating a duplicate', () async {

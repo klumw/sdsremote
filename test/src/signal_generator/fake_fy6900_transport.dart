@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:sdsremote/src/signal_generator/fy6900_transport.dart';
+import 'package:sdsremote/src/signal_generator/models.dart';
 
 /// In-memory FY6900 transport for unit tests.
 ///
@@ -19,6 +22,9 @@ class FakeFy6900Transport implements Fy6900Transport {
   final String instrumentId;
   final Map<int, FakeFy6900Channel> _channels = <int, FakeFy6900Channel>{};
   final List<String> sentCommands = <String>[];
+  final List<int> rawRx = <int>[];
+  final List<int> uploadedPayload = <int>[];
+  int? uploadedSlot;
 
   bool opened = false;
   Object? errorOnOpen;
@@ -64,6 +70,7 @@ class FakeFy6900Transport implements Fy6900Transport {
     String command, {
     required int count,
     Duration timeout = const Duration(milliseconds: 1000),
+    Duration writeTimeout = const Duration(milliseconds: 250),
     bool Function(String line)? accept,
   }) async {
     sentCommands.add(command.trim());
@@ -95,15 +102,64 @@ class FakeFy6900Transport implements Fy6900Transport {
   Future<String> transact(
     String command, {
     Duration timeout = const Duration(milliseconds: 1000),
+    Duration writeTimeout = const Duration(milliseconds: 250),
     bool Function(String line)? accept,
   }) async {
     final lines = await transactMany(
       command,
       count: 1,
       timeout: timeout,
+      writeTimeout: writeTimeout,
       accept: accept,
     );
     return lines.single;
+  }
+
+  @override
+  Future<void> writeRaw(
+    List<int> bytes, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final text = utf8.decode(bytes, allowMalformed: true);
+    final header = RegExp(r'^DDS_WAVE(\d+)\n$').firstMatch(text);
+    if (header != null) {
+      uploadedSlot = int.parse(header.group(1)!);
+      uploadedPayload.clear();
+      rawRx.addAll(utf8.encode('W'));
+      return;
+    }
+    uploadedPayload.addAll(bytes);
+    if (uploadedPayload.length >= 16384) {
+      rawRx.addAll(utf8.encode('HN'));
+    }
+  }
+
+  @override
+  Future<List<int>> readRawUntil(
+    List<int> marker, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    for (var index = 0; index <= rawRx.length - marker.length; index++) {
+      var matches = true;
+      for (var offset = 0; offset < marker.length; offset++) {
+        if (rawRx[index + offset] != marker[offset]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        final end = index + marker.length;
+        final result = rawRx.sublist(0, end);
+        rawRx.removeRange(0, end);
+        return result;
+      }
+    }
+    throw const Jds6600TimeoutException('No raw marker');
+  }
+
+  @override
+  Future<void> purgeRawInput() async {
+    rawRx.clear();
   }
 
   String _readValue(int channel, String parameter) {

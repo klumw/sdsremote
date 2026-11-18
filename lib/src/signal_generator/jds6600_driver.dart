@@ -22,6 +22,10 @@ class Jds6600Driver implements SiggenDriver {
   bool get isOpen => _transport.isOpen;
 
   @override
+  SiggenArbCapabilities get arbitraryCapabilities =>
+      SiggenArbCapabilities.jds6600;
+
+  @override
   Future<void> open() => _transport.open();
 
   @override
@@ -117,6 +121,9 @@ class Jds6600Driver implements SiggenDriver {
       outputs: Jds6600Protocol.decodeOutputs(values[0]),
       ch1: Jds6600ChannelState(
         waveform: Jds6600Protocol.decodeWaveform(values[1]),
+        arbitrarySlot: Jds6600Protocol.arbitrarySlotForRegister(
+          values[1].first,
+        ),
         frequencyHz: Jds6600Protocol.decodeFrequency(values[3]),
         amplitudeVpp: Jds6600Protocol.decodeAmplitude(values[5]),
         offsetV: Jds6600Protocol.decodeOffset(values[7]),
@@ -125,6 +132,9 @@ class Jds6600Driver implements SiggenDriver {
       ),
       ch2: Jds6600ChannelState(
         waveform: Jds6600Protocol.decodeWaveform(values[2]),
+        arbitrarySlot: Jds6600Protocol.arbitrarySlotForRegister(
+          values[2].first,
+        ),
         frequencyHz: Jds6600Protocol.decodeFrequency(values[4]),
         amplitudeVpp: Jds6600Protocol.decodeAmplitude(values[6]),
         offsetV: Jds6600Protocol.decodeOffset(values[8]),
@@ -141,24 +151,60 @@ class Jds6600Driver implements SiggenDriver {
   // ---------------------------------------------------------------------------
 
   @override
-  Future<void> setWaveform(int channel, Jds6600Waveform waveform) async {
-    if (waveform == Jds6600Waveform.arbitrary) {
-      throw const Jds6600RangeException(
-        'Arbitrary waveform selection is not supported in stage 1',
-      );
-    }
+  Future<void> setWaveform(
+    int channel,
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  }) async {
     await _writeRegister(
       Jds6600Protocol.waveformRegister(channel),
-      Jds6600Protocol.encodeWaveform(waveform),
+      Jds6600Protocol.encodeWaveform(waveform, arbitrarySlot: arbitrarySlot),
     );
   }
 
   @override
   Future<Jds6600Waveform> readWaveform(int channel) async {
+    return (await readWaveformSelection(channel)).waveform;
+  }
+
+  @override
+  Future<SiggenWaveformSelection> readWaveformSelection(int channel) async {
     final values = await _readRegisterValues(
       Jds6600Protocol.waveformRegister(channel),
     );
-    return Jds6600Protocol.decodeWaveform(values);
+    return SiggenWaveformSelection(
+      waveform: Jds6600Protocol.decodeWaveform(values),
+      arbitrarySlot: Jds6600Protocol.arbitrarySlotForRegister(values.first),
+    );
+  }
+
+  @override
+  Future<void> uploadArbitraryWaveform({
+    required int channel,
+    required int slot,
+    required List<double> normalizedSamples,
+    void Function(double progress)? onProgress,
+  }) async {
+    final capabilities = arbitraryCapabilities;
+    if (normalizedSamples.length != capabilities.pointsPerSlot) {
+      throw Jds6600RangeException(
+        'Expected ${capabilities.pointsPerSlot} arbitrary samples, '
+        'got ${normalizedSamples.length}',
+      );
+    }
+    Jds6600Protocol.arbitraryRegisterValue(slot);
+
+    final command = Jds6600Protocol.encodeArbitraryUpload(
+      slot,
+      normalizedSamples,
+    );
+    await _transport.transact(
+      command,
+      timeout: const Duration(seconds: 15),
+      writeTimeout: const Duration(seconds: 5),
+      accept: Jds6600Protocol.isAck,
+    );
+    onProgress?.call(1.0);
   }
 
   @override

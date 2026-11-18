@@ -13,7 +13,11 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../core/logger.dart';
+import 'arbitrary_formula.dart';
+import 'arbitrary_waveform.dart';
+import 'fy6900_protocol.dart';
 import 'jds6600_driver.dart';
+import 'jds6600_protocol.dart';
 import 'jds6600_transport.dart';
 import 'models.dart';
 import 'siggen_driver.dart';
@@ -194,6 +198,85 @@ class SignalGeneratorService extends ChangeNotifier
           );
         });
       });
+
+  /// Uploads a formula-defined waveform, selects its slot and applies the
+  /// frequency, amplitude, offset and phase as one queued operation.
+  Future<void> applyArbitraryWaveform(ArbDesignRequest request) => _guard(
+    () async {
+      await _enqueue(() async {
+        final driver = _requireDriver();
+        final info = _requireDeviceInfo();
+        final capabilities = info.arbitraryCapabilities;
+        _validateArbitraryRequest(request, info, capabilities);
+
+        final compiled = ArbFormula.compile(request.formula);
+        final result = const ArbWaveformSynthesizer().synthesize(
+          request,
+          capabilities: capabilities,
+          compiled: compiled,
+        );
+
+        try {
+          await driver.uploadArbitraryWaveform(
+            channel: request.channel,
+            slot: request.slot,
+            normalizedSamples: result.normalizedSamples,
+          );
+          await driver.setWaveform(
+            request.channel,
+            Jds6600Waveform.arbitrary,
+            arbitrarySlot: request.slot,
+          );
+          await driver.setFrequency(request.channel, request.frequencyHz);
+          await driver.setAmplitude(request.channel, request.amplitudeVpp);
+          await driver.setOffset(request.channel, request.offsetV);
+          await driver.setPhase(request.channel, request.phaseDeg);
+
+          final selection = await driver.readWaveformSelection(request.channel);
+          if (selection.waveform != Jds6600Waveform.arbitrary ||
+              selection.arbitrarySlot != request.slot) {
+            throw Jds6600ProtocolException(
+              'Slot selection readback mismatch on CH${request.channel}',
+            );
+          }
+
+          final state = request.channel == 1 ? _ch1 : _ch2;
+          _updateChannel(
+            request.channel,
+            state.copyWith(
+              waveform: Jds6600Waveform.arbitrary,
+              arbitrarySlot: request.slot,
+              frequencyHz: request.frequencyHz,
+              amplitudeVpp: request.amplitudeVpp,
+              offsetV: request.offsetV,
+              phaseDeg: request.phaseDeg,
+            ),
+          );
+
+          // The JDS6600 has one global CH2-vs-CH1 phase register; the
+          // FY6900 has independent per-channel phase.
+          if (info.family == SiggenFamily.jds6600) {
+            _ch1 = _ch1.copyWith(phaseDeg: request.phaseDeg);
+            _ch2 = _ch2.copyWith(phaseDeg: request.phaseDeg);
+            _phaseDeg = request.phaseDeg;
+            _lastRefresh = DateTime.now();
+            _notify();
+          } else if (request.channel == 2) {
+            _phaseDeg = _ch2.phaseDeg;
+            _lastRefresh = DateTime.now();
+            _notify();
+          }
+        } catch (_) {
+          // A partial sequence may have changed the device; refresh the
+          // cache so the UI reports what the generator actually holds.
+          try {
+            await _readStateInternal();
+          } catch (_) {}
+          rethrow;
+        }
+      });
+    },
+  );
 
   @override
   Future<void> setFrequency(int channel, double hz) => _guard(() async {
@@ -452,6 +535,92 @@ class SignalGeneratorService extends ChangeNotifier
       );
     }
     return driver;
+  }
+
+  Jds6600DeviceInfo _requireDeviceInfo() {
+    final info = _deviceInfo;
+    if (info == null) {
+      throw const Jds6600ProtocolException(
+        'Signal generator has not been identified',
+      );
+    }
+    return info;
+  }
+
+  void _validateArbitraryRequest(
+    ArbDesignRequest request,
+    Jds6600DeviceInfo info,
+    SiggenArbCapabilities capabilities,
+  ) {
+    if (request.channel != 1 && request.channel != 2) {
+      throw Jds6600RangeException(
+        'Invalid channel ${request.channel} (expected 1 or 2)',
+      );
+    }
+    if (request.slot < capabilities.firstSlot ||
+        request.slot > capabilities.lastSlot) {
+      throw Jds6600RangeException(
+        'Arbitrary slot ${request.slot} is outside '
+        '${capabilities.firstSlot}..${capabilities.lastSlot}',
+      );
+    }
+    if (request.formula.trim().isEmpty) {
+      throw const ArbFormulaException('Enter a waveform formula');
+    }
+    if (request.formula.length > ArbFormula.maxSourceLength) {
+      throw const ArbFormulaException(
+        'The formula is too long '
+        '(maximum ${ArbFormula.maxSourceLength} characters)',
+      );
+    }
+    if (!request.frequencyHz.isFinite || request.frequencyHz <= 0) {
+      throw const Jds6600RangeException(
+        'Frequency must be a positive finite number',
+      );
+    }
+    if (!request.amplitudeVpp.isFinite || request.amplitudeVpp < 0) {
+      throw const Jds6600RangeException(
+        'Amplitude must be a non-negative finite number',
+      );
+    }
+    if (!request.offsetV.isFinite) {
+      throw const Jds6600RangeException('Offset must be a finite number');
+    }
+    if (!request.phaseDeg.isFinite) {
+      throw const Jds6600RangeException('Phase must be a finite number');
+    }
+
+    if (info.family == SiggenFamily.fy6900) {
+      Fy6900Protocol.validateFrequency(
+        info,
+        Jds6600Waveform.arbitrary,
+        request.frequencyHz,
+      );
+      Fy6900Protocol.validateAmplitude(
+        info,
+        request.frequencyHz,
+        request.amplitudeVpp,
+      );
+      Fy6900Protocol.validateOffsetAtFrequency(
+        info,
+        request.frequencyHz,
+        request.offsetV,
+      );
+      Fy6900Protocol.validatePhase(request.phaseDeg);
+    } else {
+      Jds6600Protocol.validateFrequency(
+        info,
+        Jds6600Waveform.arbitrary,
+        request.frequencyHz,
+      );
+      Jds6600Protocol.validateAmplitude(
+        info,
+        request.frequencyHz,
+        request.amplitudeVpp,
+      );
+      Jds6600Protocol.validateOffset(request.offsetV);
+      Jds6600Protocol.validatePhase(request.phaseDeg);
+    }
   }
 
   void _updateChannel(int channel, Jds6600ChannelState state) {

@@ -1,0 +1,99 @@
+/// Streaming service for the signal-generator waveform designer.
+library;
+
+import 'dart:async';
+
+import 'package:dartantic_ai/dartantic_ai.dart';
+
+import '../core/logger.dart';
+import 'agents/waveform_designer_agent.dart';
+import 'tools/arbitrary_waveform_tools.dart';
+
+class ArbitraryWaveformAiService {
+  WaveformDesignerAgent? _agent;
+  bool _isDisposed = false;
+
+  static const Duration responseTimeout = Duration(seconds: 120);
+
+  bool get isInitialized => _agent != null;
+  WaveformDesignerAgent? get agent => _agent;
+
+  void configure({
+    required String apiKey,
+    required String apiToken,
+    required String model,
+    required ArbContextProvider readContext,
+    required ArbPreviewProvider preview,
+    required ArbApplyProvider apply,
+    ArbToolResultCallback? onToolResult,
+    int maxToolCalls = WaveformDesignerAgent.defaultMaxToolCalls,
+  }) {
+    if (_isDisposed) return;
+    _agent = null;
+    Agent.environment[apiKey] = apiToken;
+    try {
+      _agent = WaveformDesignerAgent(
+        model: model,
+        readContext: readContext,
+        preview: preview,
+        apply: apply,
+        onToolResult: onToolResult,
+        maxToolCalls: maxToolCalls,
+      );
+      AppLogger(
+        agentName: 'ArbitraryWaveformAiService',
+        toolName: 'configure',
+      ).debug('WaveformDesignerAgent created: model=$model');
+    } on Object catch (error) {
+      AppLogger(
+        agentName: 'ArbitraryWaveformAiService',
+        toolName: 'configure',
+      ).error('WaveformDesignerAgent creation failed: $error');
+    }
+  }
+
+  Stream<String> sendMessageStream({
+    required String text,
+    required bool applyAllowed,
+  }) async* {
+    if (_isDisposed) {
+      throw StateError('Waveform designer AI service is disposed');
+    }
+    final agent = _agent;
+    if (agent == null) {
+      yield 'Error: AI assistant is not configured. Configure the AI provider, '
+          'token and model in SDS-Remote Settings.';
+      return;
+    }
+    try {
+      yield* agent
+          .sendStream(text, applyAllowed: applyAllowed)
+          .timeout(
+            responseTimeout,
+            onTimeout: (sink) {
+              sink.addError(
+                TimeoutException(
+                  'AI request timed out after ${responseTimeout.inSeconds} s',
+                ),
+              );
+              sink.close();
+            },
+          );
+    } on Object catch (error) {
+      AppLogger(
+        agentName: 'ArbitraryWaveformAiService',
+        toolName: 'sendMessageStream',
+      ).error('Waveform designer request failed: $error');
+      yield 'Error: AI request failed ($error)';
+    }
+  }
+
+  void clearSession() {
+    _agent?.clearHistory();
+  }
+
+  void dispose() {
+    _isDisposed = true;
+    _agent = null;
+  }
+}

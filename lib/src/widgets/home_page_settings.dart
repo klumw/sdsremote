@@ -73,8 +73,8 @@ extension _HomeSettings on _OsciHomePageState {
             _selectedChannel = 1;
             _showSettings = false;
           });
-          _configureWaveformAi();
           await _saveConfig();
+          _configureWaveformAi();
           _startPingTimer();
 
           if (_isAiEnabled) {

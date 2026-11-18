@@ -45,6 +45,7 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
   StreamSubscription<Uint8List>? _subscription;
 
   String _rxBuffer = '';
+  final List<int> _rawRx = <int>[];
   final Queue<String> _lines = Queue<String>();
   Completer<void>? _lineWaiter;
   bool _isOpen = false;
@@ -96,6 +97,7 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
   }
 
   void _onData(Uint8List data) {
+    _rawRx.addAll(data);
     _rxBuffer += utf8.decode(data, allowMalformed: true);
     var newline = _rxBuffer.indexOf('\n');
     while (newline >= 0) {
@@ -132,12 +134,14 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
   Future<String> transact(
     String command, {
     Duration timeout = const Duration(milliseconds: 1000),
+    Duration writeTimeout = const Duration(milliseconds: 250),
     bool Function(String line)? accept,
   }) async {
     final lines = await transactMany(
       command,
       count: 1,
       timeout: timeout,
+      writeTimeout: writeTimeout,
       accept: accept,
     );
     return lines.single;
@@ -148,6 +152,7 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
     String command, {
     required int count,
     Duration timeout = const Duration(milliseconds: 1000),
+    Duration writeTimeout = const Duration(milliseconds: 250),
     bool Function(String line)? accept,
   }) {
     if (count < 1) {
@@ -160,6 +165,7 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
           command,
           count,
           timeout,
+          writeTimeout,
           accept,
         );
         if (!result.isCompleted) result.complete(lines);
@@ -174,23 +180,32 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
     String command,
     int count,
     Duration timeout,
+    Duration writeTimeout,
     bool Function(String line)? accept,
   ) async {
     Object? lastError;
     for (var attempt = 0; attempt <= retries; attempt++) {
       try {
-        return await _transactOnce(command, count, timeout, accept);
+        return await _transactOnce(
+          command,
+          count,
+          timeout,
+          writeTimeout,
+          accept,
+        );
       } on Jds6600TimeoutException catch (e) {
         lastError = e;
         // Discard partial input from the timed-out attempt.
         _rxBuffer = '';
+        _rawRx.clear();
         _lines.clear();
       }
     }
     throw lastError is Jds6600TimeoutException
         ? lastError
         : Jds6600TimeoutException(
-            'No response from $portName for command "$command"',
+            'No response from $portName for command '
+            '"${_describeCommand(command)}"',
           );
   }
 
@@ -198,6 +213,7 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
     String command,
     int count,
     Duration timeout,
+    Duration writeTimeout,
     bool Function(String line)? accept,
   ) async {
     final port = _port;
@@ -208,10 +224,11 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
     // Drain complete stale replies before sending a new command.
     _lines.clear();
     _rxBuffer = '';
+    _rawRx.clear();
 
     final bytes = Uint8List.fromList(utf8.encode(command));
     try {
-      final written = port.write(bytes, timeout: 250);
+      final written = port.write(bytes, timeout: writeTimeout.inMilliseconds);
       if (written != bytes.length) {
         throw Jds6600DisconnectedException(
           'Only $written of ${bytes.length} bytes were written to $portName',
@@ -228,7 +245,7 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
       if (remaining <= Duration.zero) {
         throw Jds6600TimeoutException(
           'Timeout waiting for reply ${accepted.length + 1}/$count '
-          'from $portName (command "$command")',
+          'from $portName (command "${_describeCommand(command)}")',
         );
       }
       final line = await _nextLine(remaining);
@@ -251,15 +268,109 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
           'Timeout waiting for a line from $portName',
         );
       }
-
-      final waiter = Completer<void>();
-      _lineWaiter = waiter;
-      try {
-        await waiter.future.timeout(remaining, onTimeout: () {});
-      } finally {
-        if (identical(_lineWaiter, waiter)) _lineWaiter = null;
-      }
+      await _waitForData(remaining);
     }
+  }
+
+  Future<void> _waitForData(Duration timeout) async {
+    final waiter = Completer<void>();
+    _lineWaiter = waiter;
+    try {
+      await waiter.future.timeout(timeout, onTimeout: () {});
+    } finally {
+      if (identical(_lineWaiter, waiter)) _lineWaiter = null;
+    }
+  }
+
+  @override
+  Future<void> writeRaw(
+    List<int> bytes, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final port = _port;
+    if (!_isOpen || port == null || !port.isOpen) {
+      throw Jds6600DisconnectedException('Serial port $portName is not open');
+    }
+    if (bytes.isEmpty) return;
+
+    final deadline = DateTime.now().add(timeout);
+    var offset = 0;
+    while (offset < bytes.length) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        throw Jds6600TimeoutException(
+          'Timeout writing ${bytes.length - offset} raw bytes to $portName',
+        );
+      }
+      final chunk = Uint8List.fromList(bytes.sublist(offset));
+      final timeoutMs = remaining.inMilliseconds < 1
+          ? 1
+          : remaining.inMilliseconds;
+      final written = port.write(chunk, timeout: timeoutMs);
+      if (written <= 0) {
+        throw Jds6600DisconnectedException(
+          'Could not write raw data to $portName',
+        );
+      }
+      offset += written;
+    }
+  }
+
+  @override
+  Future<List<int>> readRawUntil(
+    List<int> marker, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    if (marker.isEmpty) {
+      throw ArgumentError.value(marker, 'marker', 'Must not be empty');
+    }
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      final index = _indexOfMarker(_rawRx, marker);
+      if (index >= 0) {
+        final end = index + marker.length;
+        final result = _rawRx.sublist(0, end);
+        _rawRx.removeRange(0, end);
+        return result;
+      }
+
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        throw Jds6600TimeoutException(
+          'Timeout waiting for raw marker from $portName',
+        );
+      }
+      await _waitForData(remaining);
+    }
+  }
+
+  @override
+  Future<void> purgeRawInput() async {
+    _rawRx.clear();
+    _rxBuffer = '';
+    _lines.clear();
+  }
+
+  static int _indexOfMarker(List<int> data, List<int> marker) {
+    if (marker.length > data.length) return -1;
+    for (var index = 0; index <= data.length - marker.length; index++) {
+      var matches = true;
+      for (var offset = 0; offset < marker.length; offset++) {
+        if (data[index + offset] != marker[offset]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) return index;
+    }
+    return -1;
+  }
+
+  static String _describeCommand(String command) {
+    final singleLine = command.replaceAll('\n', '\\n');
+    if (singleLine.length <= 48) return singleLine;
+    return '${singleLine.substring(0, 48)}… '
+        '(${utf8.encode(command).length} bytes)';
   }
 
   @override
@@ -276,6 +387,7 @@ class LibSerialPortJds6600Transport implements Jds6600Transport {
     _lineWaiter = null;
     _lines.clear();
     _rxBuffer = '';
+    _rawRx.clear();
 
     await _subscription?.cancel();
     _subscription = null;

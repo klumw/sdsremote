@@ -174,6 +174,74 @@ class CalcEngine {
   /// Convenience for callers that only need the value.
   CalcValue evaluateValue(String source) => evaluate(source).value;
 
+  /// Evaluates a pre-parsed expression node against the engine's current
+  /// variables without parsing it again.
+  ///
+  /// This is the compile-once/evaluate-many seam used by generated waveforms.
+  /// It does not set [lastAnswer] and does not change [variables].
+  CalcValue evaluateAst(CalcNode node) {
+    _usedVariables.clear();
+    _assignedVariables.clear();
+    _loopBudget = maxLoopIterations;
+    _callDepth = 0;
+
+    final CalcValue result;
+    try {
+      result = _eval(node, null);
+    } on CalcException catch (error) {
+      if (error.position == null) {
+        throw CalcException(error.type, error.message, position: node.position);
+      }
+      rethrow;
+    } on ComplexDivisionByZero {
+      throw CalcException(
+        CalcErrorType.divisionByZero,
+        'Division by zero',
+        position: node.position,
+      );
+    } on ComplexDomainError catch (error) {
+      throw CalcException(
+        CalcErrorType.domain,
+        error.message,
+        position: node.position,
+      );
+    } on UnitConversionError catch (error) {
+      throw CalcException(
+        CalcErrorType.unit,
+        error.message,
+        position: node.position,
+      );
+    } on DimensionRootError catch (error) {
+      throw CalcException(
+        CalcErrorType.dimension,
+        error.toString(),
+        position: node.position,
+      );
+    } on DimensionPowerError catch (error) {
+      throw CalcException(
+        CalcErrorType.dimension,
+        error.toString(),
+        position: node.position,
+      );
+    } on ArgumentError catch (error) {
+      throw CalcException(
+        CalcErrorType.argument,
+        error.message?.toString() ?? 'invalid argument',
+        position: node.position,
+      );
+    }
+
+    try {
+      _checkFinite(result);
+    } on CalcException catch (error) {
+      if (error.position == null) {
+        throw CalcException(error.type, error.message, position: node.position);
+      }
+      rethrow;
+    }
+    return result;
+  }
+
   /// Converts [value] to [unit] with the same rules as the `to` operator.
   CalcValue convertValue(CalcValue value, CalcUnit unit) =>
       _convertTo(value, CalcQuantity.unitMarker(unit));

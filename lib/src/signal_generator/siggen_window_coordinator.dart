@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../ai/ai_settings.dart';
 import '../core/logger.dart';
 import 'signal_generator_service.dart';
 import 'siggen_window_host.dart';
@@ -39,6 +40,7 @@ class SigGenWindowCoordinator {
   SigGenWindowHost? _host;
   SigGenWindowServer? _server;
   SigGenWindowLauncher? _launcher;
+  SigGenAiSettings? _aiSettings;
   bool _open = false;
 
   /// Whether the child window is currently open.
@@ -110,6 +112,19 @@ class SigGenWindowCoordinator {
     await _launcher?.openOrFocus();
   }
 
+  /// Stores the current AI configuration and pushes it to the open child
+  /// window. The value is also retained so the next window open receives it.
+  void updateAiSettings(AiSettings? settings) {
+    _aiSettings = settings == null
+        ? null
+        : SigGenAiSettings(
+            apiKeyName: settings.apiKeyName,
+            apiToken: settings.apiToken,
+            model: settings.model,
+          );
+    unawaited(_pushAiSettings());
+  }
+
   /// Closes the child window during application shutdown.
   Future<void> closeWindow() async {
     try {
@@ -125,10 +140,22 @@ class SigGenWindowCoordinator {
     final host = _host;
     if (open) {
       host?.activate();
+      unawaited(_pushAiSettings());
     } else {
       host?.deactivate();
     }
     onOpenChanged(open);
+  }
+
+  Future<void> _pushAiSettings() async {
+    final launcher = _launcher;
+    if (launcher == null || !_open) return;
+    try {
+      await launcher.pushAiSettings(_aiSettings);
+    } catch (_) {
+      // The child engine may not have registered its handler yet. It reads
+      // the preferences on dialog open as a fallback.
+    }
   }
 
   Future<void> _pushState(SigGenWindowState state) async {

@@ -7,13 +7,66 @@ library;
 
 import 'dart:convert';
 
+import 'arbitrary_formula.dart';
+import 'arbitrary_waveform.dart';
 import 'models.dart';
 
 /// Unidirectional method channel handled by the main window.
 const String sigGenControlChannel = 'sdsremote/siggen/control';
 
+/// Main-window push of the AI configuration to the child engine.
+const String sigGenAiSettingsMethod = 'aiSettings';
+
 /// Value of the `type` field that identifies the signal-generator window.
 const String sigGenWindowType = 'siggen-panel';
+
+/// Serialized AI settings pushed from the main window to the child engine.
+///
+/// The token is sent only over the in-process multi-window channel; it is
+/// never written to logs and never leaves the application.
+class SigGenAiSettings {
+  const SigGenAiSettings({
+    required this.apiKeyName,
+    required this.apiToken,
+    required this.model,
+  });
+
+  /// Explicit "not configured" push.
+  static const SigGenAiSettings empty = SigGenAiSettings(
+    apiKeyName: '',
+    apiToken: '',
+    model: '',
+  );
+
+  factory SigGenAiSettings.fromJson(Map<String, dynamic> json) {
+    if (json['configured'] == false) return empty;
+    return SigGenAiSettings(
+      apiKeyName: '${json['apiKeyName'] ?? ''}',
+      apiToken: '${json['apiToken'] ?? ''}',
+      model: '${json['model'] ?? ''}',
+    );
+  }
+
+  final String apiKeyName;
+  final String apiToken;
+  final String model;
+
+  bool get isConfigured =>
+      apiKeyName.trim().isNotEmpty &&
+      apiToken.trim().length >= 8 &&
+      model.trim().isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+    'configured': isConfigured,
+    'apiKeyName': apiKeyName,
+    'apiToken': apiToken,
+    'model': model,
+  };
+
+  @override
+  String toString() =>
+      'SigGenAiSettings(model: $model, configured: $isConfigured)';
+}
 
 /// Method names understood by [SigGenWindowHost].
 class SigGenWindowMethods {
@@ -28,6 +81,7 @@ class SigGenWindowMethods {
   static const String setDuty = 'setDuty';
   static const String setPhase = 'setPhase';
   static const String setOutput = 'setOutput';
+  static const String uploadArbitraryWaveform = 'uploadArbitraryWaveform';
 }
 
 /// Arguments passed to `WindowController.create` for the child window.
@@ -58,6 +112,7 @@ class SigGenChannelSnapshot {
     required this.offsetV,
     required this.dutyPercent,
     this.phaseDeg = 0.0,
+    this.arbitrarySlot,
   });
 
   /// Conservative defaults matching `Jds6600ChannelState`.
@@ -67,7 +122,8 @@ class SigGenChannelSnapshot {
       amplitudeVpp = 1.0,
       offsetV = 0.0,
       dutyPercent = 50.0,
-      phaseDeg = 0.0;
+      phaseDeg = 0.0,
+      arbitrarySlot = null;
 
   factory SigGenChannelSnapshot.fromChannelState(Jds6600ChannelState state) {
     return SigGenChannelSnapshot(
@@ -77,6 +133,7 @@ class SigGenChannelSnapshot {
       offsetV: state.offsetV,
       dutyPercent: state.dutyPercent,
       phaseDeg: state.phaseDeg,
+      arbitrarySlot: state.arbitrarySlot,
     );
   }
 
@@ -95,6 +152,7 @@ class SigGenChannelSnapshot {
       offsetV: _asDouble(json['offsetV'], 0.0),
       dutyPercent: _asDouble(json['dutyPercent'], 50.0),
       phaseDeg: _asDouble(json['phaseDeg'], 0.0),
+      arbitrarySlot: (json['arbitrarySlot'] as num?)?.toInt(),
     );
   }
 
@@ -108,6 +166,9 @@ class SigGenChannelSnapshot {
   /// the FY6900 reports independent per-channel values.
   final double phaseDeg;
 
+  /// Selected arbitrary-waveform slot, or null for preset waveforms.
+  final int? arbitrarySlot;
+
   SigGenChannelSnapshot copyWith({
     Jds6600Waveform? waveform,
     double? frequencyHz,
@@ -115,6 +176,8 @@ class SigGenChannelSnapshot {
     double? offsetV,
     double? dutyPercent,
     double? phaseDeg,
+    int? arbitrarySlot,
+    bool clearArbitrarySlot = false,
   }) {
     return SigGenChannelSnapshot(
       waveform: waveform ?? this.waveform,
@@ -123,6 +186,9 @@ class SigGenChannelSnapshot {
       offsetV: offsetV ?? this.offsetV,
       dutyPercent: dutyPercent ?? this.dutyPercent,
       phaseDeg: phaseDeg ?? this.phaseDeg,
+      arbitrarySlot: clearArbitrarySlot
+          ? null
+          : (arbitrarySlot ?? this.arbitrarySlot),
     );
   }
 
@@ -133,6 +199,7 @@ class SigGenChannelSnapshot {
     'offsetV': offsetV,
     'dutyPercent': dutyPercent,
     'phaseDeg': phaseDeg,
+    'arbitrarySlot': arbitrarySlot,
   };
 
   @override
@@ -144,7 +211,8 @@ class SigGenChannelSnapshot {
           other.amplitudeVpp == amplitudeVpp &&
           other.offsetV == offsetV &&
           other.dutyPercent == dutyPercent &&
-          other.phaseDeg == phaseDeg;
+          other.phaseDeg == phaseDeg &&
+          other.arbitrarySlot == arbitrarySlot;
 
   @override
   int get hashCode => Object.hash(
@@ -154,6 +222,7 @@ class SigGenChannelSnapshot {
     offsetV,
     dutyPercent,
     phaseDeg,
+    arbitrarySlot,
   );
 }
 
@@ -316,7 +385,37 @@ String sigGenErrorType(Object error) {
   if (error is Jds6600ProtocolException) return 'protocol';
   if (error is Jds6600DisconnectedException) return 'disconnected';
   if (error is Jds6600OpenException) return 'disconnected';
+  if (error is ArbFormulaException) return 'formula';
+  if (error is ArbWaveformException) return 'waveform';
   return 'error';
+}
+
+/// Parses an arbitrary-waveform slot argument.
+int sigGenSlotFromArgs(Object? value) {
+  final slot = value is num ? value.toInt() : (int.tryParse('$value') ?? -1);
+  if (slot < 1) {
+    throw ArgumentError.value(value, 'slot', 'Slot must be at least 1');
+  }
+  return slot;
+}
+
+/// Builds an arbitrary-waveform request from method-channel arguments.
+ArbDesignRequest sigGenArbDesignFromArgs(Map<String, dynamic> args) {
+  return ArbDesignRequest(
+    channel: sigGenChannelFromArgs(args['channel']),
+    slot: sigGenSlotFromArgs(args['slot']),
+    formula: '${args['formula'] ?? ''}',
+    frequencyHz: _requireDouble(args['frequencyHz'], 'frequencyHz'),
+    amplitudeVpp: _requireDouble(args['amplitudeVpp'], 'amplitudeVpp'),
+    offsetV: _requireDouble(args['offsetV'], 'offsetV'),
+    phaseDeg: _asDouble(args['phaseDeg'], 0.0),
+    dcMode: _enumByName(ArbDcMode.values, args['dcMode'], ArbDcMode.remove),
+    normalization: _enumByName(
+      ArbNormalization.values,
+      args['normalization'],
+      ArbNormalization.peak,
+    ),
+  );
 }
 
 /// Parses a channel argument, accepting only 1 or 2.
@@ -355,6 +454,22 @@ Map<String, dynamic> _asMap(Object? value) {
 double _asDouble(Object? value, double fallback) {
   if (value is num) return value.toDouble();
   if (value is String) return double.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+double _requireDouble(Object? value, String name) {
+  final result = _asDouble(value, double.nan);
+  if (!result.isFinite) {
+    throw ArgumentError.value(value, name, 'Expected a finite number');
+  }
+  return result;
+}
+
+T _enumByName<T extends Enum>(List<T> values, Object? name, T fallback) {
+  final text = '$name';
+  for (final value in values) {
+    if (value.name == text) return value;
+  }
   return fallback;
 }
 

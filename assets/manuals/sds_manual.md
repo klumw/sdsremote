@@ -1807,6 +1807,54 @@ There is no toolbar button. Pressing the shortcut while the window is open bring
 The output switch takes effect immediately and is independent of Apply.
 The confirmed device state and pending edits are displayed separately.
 
+#### Arbitrary Waveforms
+
+**ARBITRARY WAVEFORM** opens the formula editor for the selected channel.
+The editor can also be opened on the **AI ASSISTANT** tab with the sparkle
+button in the window header.
+
+The formula describes one period as a normalized shape:
+* `x` — normalized phase, 0 to 1.
+* `t` — time in seconds inside one period, `t = x / f`.
+* `f` — fundamental frequency in Hz.
+* Constants: `pi`, `tau`.
+* Angles are radians. Supported functions include `sin`, `cos`, `tan`, `abs`,
+  `sqrt`, `exp`, `ln`, `log`, `min`, `max`, `clamp` and `sign`.
+
+Example: `sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)` is a sine with a 20 % third
+harmonic.
+
+Controls:
+* **Slot** selects the arbitrary-waveform memory slot to overwrite.
+* **Remove DC** subtracts the mean before normalization (default on).
+* **Normalize to peak** scales the shape so its peak fills the device range
+  (default on). The generator amplitude is then the **total waveform Vpp**,
+  not the fundamental alone. The preview reports the resulting fundamental Vpp
+  and THD.
+* The preview and statistics update while typing.
+
+The **AI ASSISTANT** tab accepts requests such as *"Generate a sine with
+1 kHz, 3 Vpp and 20 % third harmonic, offset 0 V."* It designs the formula,
+previews it and submits a design card. **Upload & Apply** always requires a
+user action; the assistant uploads directly only when the request explicitly
+says generate, output, apply or upload. Configure the AI provider, token and
+model in **Settings → AI**. Changes to these settings are pushed automatically
+to an open Signal Generator window; the assistant reconfigures itself without
+a manual reload.
+
+Device limits:
+* FY6900 — 64 slots per channel, 8192 points, 14-bit, ARB bandwidth up to
+  10 MHz.
+* JDS6600 — 60 shared slots, 2048 points, 12-bit, ARB bandwidth up to 6 MHz.
+* Above about 30.5 kHz (FY6900) or 130 kHz (JDS6600) the generator skips table
+  points, so the effective shape resolution drops.
+* There is no sample or slot-occupancy readback. Uploading overwrites the
+  selected slot; the editor warns before doing so. Uploading while the output
+  is on can produce a short glitch and asks for confirmation.
+
+The arbitrary-waveform editor is not available over SCPI (see
+[15.5 Waveform Names](#155-waveform-names)).
+
 ---
 
 ## 10. Bode Plot
@@ -2494,7 +2542,7 @@ This is a SCPI emulation subset, not a complete implementation:
 
 | SCPI cmd/query | Documentation | Example |
 |:---------------|:--------------|:--------|
-| `SOUR<n>:FUNC <shape>` | Sets the waveform; accepted shapes in [15.5 Waveform Names](#155-waveform-names). `ARB` is rejected with -113. | `SOUR1:FUNC SIN` |
+| `SOUR<n>:FUNC <shape>` | Sets the waveform; accepted shapes in [15.5 Waveform Names](#155-waveform-names). SCPI `ARB` is rejected with -113; use the Signal Generator window's arbitrary-waveform editor instead. | `SOUR1:FUNC SIN` |
 | `SOUR<n>:FUNC?` | Returns the waveform mnemonic. | `SIN` |
 | `SOUR<n>:FREQ <value>[unit]` | Sets the frequency, no unit means Hz. The value must be positive and within the model and waveform limit&#10;(see [10.2 Signal Generators and Model Limits](#102-signal-generators-and-model-limits)). | `SOUR1:FREQ 1KHZ` |
 | `SOUR<n>:FREQ?` | Returns the frequency in Hz with two decimals. | `1000.00` |
@@ -2549,7 +2597,8 @@ A whole header segment may be replaced by one of these aliases: `SOURCE` = `SOUR
 * Both families also accept the long spellings `SINE`, `SQUARE`, `PULSE`, `TRIANGLE` and `NOISE`; the FY6900 additionally accepts `RECTANGLE`, `TRAPEZOID` and `RAMP`.
 * FY6900-only names (`RECT`, `TRAP`, `RAMP`, …) are rejected with -222 on the JDS6600.  
   On the FY6900, JDS6600-only names are mapped to the closest preset (for example `PSIN` to sine); `PULS` on channel 2 becomes `RECT`.
-* `ARB` is not available on either family: `SOUR<n>:FUNC ARB` and `SOUR<n>:FUNC:ARB` return -113.
+* `ARB` is not available over SCPI on either family: `SOUR<n>:FUNC ARB` and `SOUR<n>:FUNC:ARB` return -113.  
+  The Signal Generator window provides an application-only formula editor and AI assistant for uploading arbitrary waveforms. After such an upload, `SOUR<n>:FUNC?` reports `ARB`, but selecting or uploading ARB over SCPI remains rejected.
 
 ### 15.6 Family-Specific Behavior
 
@@ -2576,7 +2625,7 @@ The following are not supported and return -113:
 
 * Command chaining with `;`
 * `MEAS`, `READ` and `CALC` subsystems
-* Sweep (`SOUR:SWE`), burst (`SOUR:BURS`) and arbitrary waveforms (`SOUR:FUNC:ARB`)
+* Sweep (`SOUR:SWE`), burst (`SOUR:BURS`) and SCPI arbitrary-waveform selection (`SOUR:FUNC:ARB`); the Signal Generator window's ARB editor is application-only
 * Pulse parameters other than `SOUR<n>:PULS:DCYC`
 * Channel suffixes other than `1` or `2` (returns -114)
 

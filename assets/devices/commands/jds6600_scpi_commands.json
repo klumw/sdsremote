@@ -35,7 +35,7 @@
       "TRIANGLE",
       "NOISE"
     ],
-    "unsupported_note": "FY6900-only names (RECT, TRAP, RAMP, ...) return -222.",
+    "unsupported_note": "FY6900-only names (RECT, TRAP, RAMP, ...) return -222. ARB is available only through the Signal Generator window's formula/AI upload; SCPI ARB returns -113.",
     "cross_model_mapping": null
   },
   "syntax": {

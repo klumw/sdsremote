@@ -99,6 +99,41 @@ _replacements = <({RegExp pattern, String replacement})>[
     replacement: 'the assistant',
   ),
   (
+    pattern: RegExp(
+      r'\b(?:the\s+)?WaveformDesignerAgent\b',
+      caseSensitive: false,
+    ),
+    replacement: 'the assistant',
+  ),
+  (
+    pattern: RegExp(
+      r'\b(?:the\s+)?read_signal_generator_context\b',
+      caseSensitive: false,
+    ),
+    replacement: 'the generator state',
+  ),
+  (
+    pattern: RegExp(
+      r'\b(?:the\s+)?preview_arbitrary_waveform\b',
+      caseSensitive: false,
+    ),
+    replacement: 'the waveform preview',
+  ),
+  (
+    pattern: RegExp(
+      r'\b(?:the\s+)?apply_arbitrary_waveform\b',
+      caseSensitive: false,
+    ),
+    replacement: 'the waveform upload',
+  ),
+  (
+    pattern: RegExp(
+      r'\b(?:the\s+)?submit_waveform_design\b',
+      caseSensitive: false,
+    ),
+    replacement: 'the waveform design',
+  ),
+  (
     pattern: RegExp(r'\b(?:the\s+)?FrontendAgent\b', caseSensitive: false),
     replacement: 'the assistant',
   ),

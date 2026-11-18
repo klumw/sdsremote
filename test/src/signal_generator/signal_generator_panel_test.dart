@@ -96,22 +96,23 @@ void main() {
     expect(find.text('USE DEVICE VALUES'), findsNothing);
   });
 
-  testWidgets('unsupported device waveform is shown as Unknown', (
-    tester,
-  ) async {
+  testWidgets('arbitrary device waveform shows its slot', (tester) async {
     final client = FakeSigGenWindowClient(
       fakeWindowState(
         ch1: const SigGenChannelSnapshot.defaults().copyWith(
           waveform: Jds6600Waveform.arbitrary,
+          arbitrarySlot: 3,
         ),
       ),
     );
     final controller = await _pumpPanel(tester, client: client);
 
     expect(controller.draft.waveform, Jds6600Waveform.arbitrary);
-    expect(find.text('Unknown'), findsOneWidget);
-    expect(find.textContaining('(Unknown)'), findsOneWidget);
-    expect(find.textContaining('Arbitrary'), findsNothing);
+    expect(controller.draft.arbitrarySlot, 3);
+    expect(find.text('Arbitrary (slot 3)'), findsWidgets);
+    expect(find.textContaining('Arbitrary'), findsWidgets);
+    expect(find.text('Unknown'), findsNothing);
+    expect(find.textContaining('(Unknown)'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -302,5 +303,49 @@ void main() {
     controller.selectDevice(SigGenDeviceSelection.ch2);
     await tester.pumpAndSettle();
     expect(find.text('Phase (CH2)'), findsOneWidget);
+  });
+
+  testWidgets('opens the arbitrary waveform dialog with both tabs', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    await _pumpPanel(tester, client: client);
+
+    await tester.tap(find.byKey(const Key('arb-open-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ARBITRARY WAVEFORM'), findsWidgets);
+    expect(find.byKey(const Key('arb-formula-field')), findsOneWidget);
+    expect(find.text('FORMULA'), findsOneWidget);
+    expect(find.text('AI ASSISTANT'), findsOneWidget);
+    expect(find.byKey(const Key('arb-upload-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AI settings pushes reconfigure the assistant automatically', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    client.pushAiSettings(SigGenAiSettings.empty);
+    await _pumpPanel(tester, client: client);
+
+    await tester.tap(find.byKey(const Key('arb-open-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI ASSISTANT'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('AI is not configured'), findsOneWidget);
+
+    client.pushAiSettings(
+      const SigGenAiSettings(
+        apiKeyName: 'DEEPSEEK_API_KEY',
+        apiToken: '12345678',
+        model: 'deepseek:deepseek-flash',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('AI is not configured'), findsNothing);
+    expect(find.text('Ready'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

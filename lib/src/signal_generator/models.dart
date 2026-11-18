@@ -248,6 +248,65 @@ enum Jds6600Waveform {
 /// Device family used to pick model limits and identity formatting.
 enum SiggenFamily { jds6600, fy6900 }
 
+/// Arbitrary-waveform limits of a generator family.
+///
+/// The point counts and slot ranges come from the vendor protocols and
+/// hardware-tested open-source implementations. [tableRepetitionHz] is the
+/// rate at which the DDS can emit the whole table without skipping points.
+class SiggenArbCapabilities {
+  const SiggenArbCapabilities({
+    required this.slotCount,
+    required this.pointsPerSlot,
+    required this.bits,
+    required this.maxFrequencyHz,
+    required this.tableRepetitionHz,
+    required this.slotsSharedBetweenChannels,
+  });
+
+  final int slotCount;
+  final int pointsPerSlot;
+  final int bits;
+  final double maxFrequencyHz;
+  final double tableRepetitionHz;
+
+  /// JDS6600 slots are global; FY6900 slots are independent per channel.
+  final bool slotsSharedBetweenChannels;
+
+  int get firstSlot => 1;
+  int get lastSlot => slotCount;
+  int get maxCode => (1 << bits) - 1;
+
+  static const SiggenArbCapabilities fy6900 = SiggenArbCapabilities(
+    slotCount: 64,
+    pointsPerSlot: 8192,
+    bits: 14,
+    maxFrequencyHz: 10e6,
+    tableRepetitionHz: 250e6 / 8192,
+    slotsSharedBetweenChannels: false,
+  );
+
+  static const SiggenArbCapabilities jds6600 = SiggenArbCapabilities(
+    slotCount: 60,
+    pointsPerSlot: 2048,
+    bits: 12,
+    maxFrequencyHz: 6e6,
+    tableRepetitionHz: 266e6 / 2048,
+    slotsSharedBetweenChannels: true,
+  );
+
+  static SiggenArbCapabilities forFamily(SiggenFamily family) =>
+      family == SiggenFamily.fy6900 ? fy6900 : jds6600;
+
+  Map<String, dynamic> toJson() => {
+    'slotCount': slotCount,
+    'pointsPerSlot': pointsPerSlot,
+    'bits': bits,
+    'maxFrequencyHz': maxFrequencyHz,
+    'tableRepetitionHz': tableRepetitionHz,
+    'slotsSharedBetweenChannels': slotsSharedBetweenChannels,
+  };
+}
+
 /// Device identity and model limits.
 ///
 /// The class predates multi-device support and keeps its name so the existing
@@ -340,6 +399,10 @@ class Jds6600DeviceInfo {
   /// Input limits for this device family.
   SiggenLimits get limits => SiggenLimits.forFamily(family);
 
+  /// Arbitrary-waveform slot/point limits of this device family.
+  SiggenArbCapabilities get arbitraryCapabilities =>
+      SiggenArbCapabilities.forFamily(family);
+
   /// Maximum DC offset at the given output frequency.
   ///
   /// The FY6900 allows ±12 V up to 20 MHz and ±2.5 V above. The JDS6600 uses
@@ -421,6 +484,7 @@ class Jds6600ChannelState {
     this.offsetV = 0.0,
     this.dutyPercent = 50.0,
     this.phaseDeg = 0.0,
+    this.arbitrarySlot,
   });
 
   final Jds6600Waveform waveform;
@@ -433,6 +497,10 @@ class Jds6600ChannelState {
   /// CH2-vs-CH1 value for both channels; the FY6900 has per-channel phase.
   final double phaseDeg;
 
+  /// Selected arbitrary-waveform slot (1-based), or null when [waveform] is a
+  /// preset.
+  final int? arbitrarySlot;
+
   Jds6600ChannelState copyWith({
     Jds6600Waveform? waveform,
     double? frequencyHz,
@@ -440,14 +508,22 @@ class Jds6600ChannelState {
     double? offsetV,
     double? dutyPercent,
     double? phaseDeg,
+    int? arbitrarySlot,
+    bool clearArbitrarySlot = false,
   }) {
+    final nextWaveform = waveform ?? this.waveform;
+    final nextSlot =
+        clearArbitrarySlot || nextWaveform != Jds6600Waveform.arbitrary
+        ? null
+        : (arbitrarySlot ?? this.arbitrarySlot);
     return Jds6600ChannelState(
-      waveform: waveform ?? this.waveform,
+      waveform: nextWaveform,
       frequencyHz: frequencyHz ?? this.frequencyHz,
       amplitudeVpp: amplitudeVpp ?? this.amplitudeVpp,
       offsetV: offsetV ?? this.offsetV,
       dutyPercent: dutyPercent ?? this.dutyPercent,
       phaseDeg: phaseDeg ?? this.phaseDeg,
+      arbitrarySlot: nextSlot,
     );
   }
 
@@ -455,7 +531,8 @@ class Jds6600ChannelState {
   String toString() =>
       'Jds6600ChannelState(waveform: $waveform, frequencyHz: $frequencyHz, '
       'amplitudeVpp: $amplitudeVpp, offsetV: $offsetV, '
-      'dutyPercent: $dutyPercent, phaseDeg: $phaseDeg)';
+      'dutyPercent: $dutyPercent, phaseDeg: $phaseDeg, '
+      'arbitrarySlot: $arbitrarySlot)';
 }
 
 /// Output-enable state of both channels.

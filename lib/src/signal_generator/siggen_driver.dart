@@ -29,6 +29,14 @@ class SiggenStateSnapshot {
   final bool actionActive;
 }
 
+/// Waveform selection including the arbitrary slot, when applicable.
+class SiggenWaveformSelection {
+  const SiggenWaveformSelection({required this.waveform, this.arbitrarySlot});
+
+  final Jds6600Waveform waveform;
+  final int? arbitrarySlot;
+}
+
 /// Hardware operations the service needs from a generator driver.
 ///
 /// Implementations validate their own device limits and throw
@@ -36,6 +44,9 @@ class SiggenStateSnapshot {
 /// can map them to the usual `-222` errors.
 abstract class SiggenDriver {
   bool get isOpen;
+
+  /// Arbitrary-waveform limits of this device family.
+  SiggenArbCapabilities get arbitraryCapabilities;
 
   Future<void> open();
 
@@ -45,8 +56,30 @@ abstract class SiggenDriver {
 
   Future<SiggenStateSnapshot> readState();
 
-  Future<void> setWaveform(int channel, Jds6600Waveform waveform);
+  Future<void> setWaveform(
+    int channel,
+    Jds6600Waveform waveform, {
+    int? arbitrarySlot,
+  });
   Future<Jds6600Waveform> readWaveform(int channel);
+
+  /// Reads the waveform and preserves the arbitrary slot.
+  ///
+  /// Simple fakes only need to implement [readWaveform]; the real drivers
+  /// override this to return the slot.
+  Future<SiggenWaveformSelection> readWaveformSelection(int channel) async =>
+      SiggenWaveformSelection(waveform: await readWaveform(channel));
+
+  /// Uploads a normalized shape to an arbitrary slot.
+  ///
+  /// [normalizedSamples] must contain exactly
+  /// [SiggenArbCapabilities.pointsPerSlot] values in `-1..1`.
+  Future<void> uploadArbitraryWaveform({
+    required int channel,
+    required int slot,
+    required List<double> normalizedSamples,
+    void Function(double progress)? onProgress,
+  });
 
   Future<void> setFrequency(int channel, double hz);
   Future<double> readFrequency(int channel);

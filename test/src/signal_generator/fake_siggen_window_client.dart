@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:sdsremote/src/signal_generator/arbitrary_waveform.dart';
 import 'package:sdsremote/src/signal_generator/models.dart';
 import 'package:sdsremote/src/signal_generator/siggen_window_client.dart';
 import 'package:sdsremote/src/signal_generator/siggen_window_protocol.dart';
@@ -69,9 +70,23 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
 
   final StreamController<SigGenWindowState> _states =
       StreamController<SigGenWindowState>.broadcast();
+  final StreamController<SigGenAiSettings?> _aiSettings =
+      StreamController<SigGenAiSettings?>.broadcast();
+  SigGenAiSettings? _latestAiSettings;
 
   @override
   Stream<SigGenWindowState> get states => _states.stream;
+
+  @override
+  Stream<SigGenAiSettings?> get aiSettings => _aiSettings.stream;
+
+  @override
+  SigGenAiSettings? get latestAiSettings => _latestAiSettings;
+
+  void pushAiSettings(SigGenAiSettings? settings) {
+    _latestAiSettings = settings;
+    _aiSettings.add(settings);
+  }
 
   void push(SigGenWindowState next) {
     state = next;
@@ -111,13 +126,9 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
     final current = state.generator.channel(channel);
     _replaceChannel(
       channel,
-      SigGenChannelSnapshot(
+      current.copyWith(
         waveform: waveform,
-        frequencyHz: current.frequencyHz,
-        amplitudeVpp: current.amplitudeVpp,
-        offsetV: current.offsetV,
-        dutyPercent: current.dutyPercent,
-        phaseDeg: current.phaseDeg,
+        clearArbitrarySlot: waveform != Jds6600Waveform.arbitrary,
       ),
     );
     return SigGenCommandResult.success(state);
@@ -129,17 +140,7 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
     final failure = _failure(call);
     if (failure != null) return failure;
     final current = state.generator.channel(channel);
-    _replaceChannel(
-      channel,
-      SigGenChannelSnapshot(
-        waveform: current.waveform,
-        frequencyHz: hz,
-        amplitudeVpp: current.amplitudeVpp,
-        offsetV: current.offsetV,
-        dutyPercent: current.dutyPercent,
-        phaseDeg: current.phaseDeg,
-      ),
-    );
+    _replaceChannel(channel, current.copyWith(frequencyHz: hz));
     return SigGenCommandResult.success(state);
   }
 
@@ -149,17 +150,7 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
     final failure = _failure(call);
     if (failure != null) return failure;
     final current = state.generator.channel(channel);
-    _replaceChannel(
-      channel,
-      SigGenChannelSnapshot(
-        waveform: current.waveform,
-        frequencyHz: current.frequencyHz,
-        amplitudeVpp: vpp,
-        offsetV: current.offsetV,
-        dutyPercent: current.dutyPercent,
-        phaseDeg: current.phaseDeg,
-      ),
-    );
+    _replaceChannel(channel, current.copyWith(amplitudeVpp: vpp));
     return SigGenCommandResult.success(state);
   }
 
@@ -169,17 +160,7 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
     final failure = _failure(call);
     if (failure != null) return failure;
     final current = state.generator.channel(channel);
-    _replaceChannel(
-      channel,
-      SigGenChannelSnapshot(
-        waveform: current.waveform,
-        frequencyHz: current.frequencyHz,
-        amplitudeVpp: current.amplitudeVpp,
-        offsetV: volts,
-        dutyPercent: current.dutyPercent,
-        phaseDeg: current.phaseDeg,
-      ),
-    );
+    _replaceChannel(channel, current.copyWith(offsetV: volts));
     return SigGenCommandResult.success(state);
   }
 
@@ -189,17 +170,7 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
     final failure = _failure(call);
     if (failure != null) return failure;
     final current = state.generator.channel(channel);
-    _replaceChannel(
-      channel,
-      SigGenChannelSnapshot(
-        waveform: current.waveform,
-        frequencyHz: current.frequencyHz,
-        amplitudeVpp: current.amplitudeVpp,
-        offsetV: current.offsetV,
-        dutyPercent: percent,
-        phaseDeg: current.phaseDeg,
-      ),
-    );
+    _replaceChannel(channel, current.copyWith(dutyPercent: percent));
     return SigGenCommandResult.success(state);
   }
 
@@ -240,9 +211,33 @@ class FakeSigGenWindowClient implements SigGenWindowClient {
   }
 
   @override
+  Future<SigGenCommandResult> uploadArbitraryWaveform(
+    ArbDesignRequest request,
+  ) async {
+    final call = 'uploadArbitraryWaveform:${request.channel}:${request.slot}';
+    final failure = _failure(call);
+    if (failure != null) return failure;
+    final current = state.generator.channel(request.channel);
+    _replaceChannel(
+      request.channel,
+      SigGenChannelSnapshot(
+        waveform: Jds6600Waveform.arbitrary,
+        arbitrarySlot: request.slot,
+        frequencyHz: request.frequencyHz,
+        amplitudeVpp: request.amplitudeVpp,
+        offsetV: request.offsetV,
+        dutyPercent: current.dutyPercent,
+        phaseDeg: request.phaseDeg,
+      ),
+    );
+    return SigGenCommandResult.success(state);
+  }
+
+  @override
   Future<void> dispose() async {
     disposed = true;
     await _states.close();
+    await _aiSettings.close();
   }
 
   void _replaceChannel(int channel, SigGenChannelSnapshot next) {

@@ -42,8 +42,9 @@ DeviceWaveformResolution _resolveJds6600(
   if (waveform == Jds6600Waveform.arbitrary) {
     throw DeviceCommandException(
       DeviceErrorCode.unsupportedWaveform,
-      'Arbitrary waveform selection is not supported by profile '
-      '"$profileId".',
+      'Arbitrary waveform selection is not available over SCPI for profile '
+      '"$profileId"; use the Signal Generator window\'s arbitrary waveform '
+      'editor.',
       profile: profileId,
       parameter: 'shape',
       requestedValue: requested,
@@ -93,8 +94,9 @@ DeviceWaveformResolution _resolveFy6900(
   if (waveform == Jds6600Waveform.arbitrary) {
     throw DeviceCommandException(
       DeviceErrorCode.unsupportedWaveform,
-      'Arbitrary waveform selection is not supported by profile '
-      '"$profileId".',
+      'Arbitrary waveform selection is not available over SCPI for profile '
+      '"$profileId"; use the Signal Generator window\'s arbitrary waveform '
+      'editor.',
       profile: profileId,
       parameter: 'shape',
       requestedValue: requested,

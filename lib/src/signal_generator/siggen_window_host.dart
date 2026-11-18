@@ -141,6 +141,8 @@ class SigGenWindowHost {
             sigGenChannelFromArgs(args['channel']),
             args['enabled'] == true,
           );
+        case SigGenWindowMethods.uploadArbitraryWaveform:
+          await service.applyArbitraryWaveform(sigGenArbDesignFromArgs(args));
         default:
           return SigGenCommandResult.failure(
             buildSnapshot(),
@@ -168,6 +170,7 @@ class SigGenWindowHost {
       case SigGenWindowMethods.setDuty:
       case SigGenWindowMethods.setPhase:
       case SigGenWindowMethods.setOutput:
+      case SigGenWindowMethods.uploadArbitraryWaveform:
         return true;
       default:
         return false;

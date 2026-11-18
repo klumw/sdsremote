@@ -274,7 +274,14 @@ For the signal generators the resolver reuses the existing driver tables:
   `PULS` on CH2 maps to `RECT`.
 - Every mapping returns `requested`, `resolved`, `channel`, `mapped` and a note.
   The tool result and the application log report both names.
-- `ARB` is rejected on both families.
+- `ARB` is rejected in the SCPI layer on both families with `-113`. The Signal
+  Generator window provides an application-only formula/AI upload path.
+- Arbitrary-waveform capabilities used by that path:
+
+  | Family | Slots | Points/slot | Bits | ARB bandwidth | Table rate |
+  |:-------|------:|------------:|-----:|--------------:|-----------:|
+  | FY6900 | 64 per channel | 8192 | 14 | 0–10 MHz | ~30.5 kHz |
+  | JDS6600 | 60 shared | 2048 | 12 | 0–6 MHz | ~130 kHz |
 
 ## 8. Knowledge documents
 
