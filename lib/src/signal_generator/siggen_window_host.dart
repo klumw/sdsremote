@@ -23,13 +23,16 @@ class SigGenWindowHost {
     required this.service,
     required this.sink,
     bool Function()? canMutate,
-  }) : _canMutate = canMutate ?? (() => true) {
+    SiggenFamily? configuredFamily,
+  }) : _canMutate = canMutate ?? (() => true),
+       _configuredFamily = configuredFamily {
     service.addListener(_onStateChanged);
   }
 
   final SignalGeneratorService service;
   final SigGenWindowEventSink sink;
   final bool Function() _canMutate;
+  final SiggenFamily? _configuredFamily;
 
   bool _active = false;
   bool _disposed = false;
@@ -62,7 +65,7 @@ class SigGenWindowHost {
         mutable: _canMutate() && service.isConnected,
         port: service.port,
         modelName: info?.modelName,
-        family: info?.family ?? SiggenFamily.jds6600,
+        family: info?.family ?? _configuredFamily ?? SiggenFamily.jds6600,
         isLite: info?.isLite,
         modelMHz: info?.modelMHz,
         ch1: SigGenChannelSnapshot.fromChannelState(service.ch1),

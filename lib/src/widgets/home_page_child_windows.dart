@@ -32,9 +32,10 @@ extension _HomeChildWindows on _OsciHomePageState {
       return;
     }
 
-    // Rebuild the service when the selected generator family changes.
+    // Rebuild the service when the selected generator family changes. Keep
+    // the child window open: the coordinator rebinds its host to the new
+    // service and pushes an offline snapshot, then the detector connects.
     if (_sigGenService != null && _sigGenDeviceType != device) {
-      _sigGenWindowCoordinator.disposeSupport(closeWindow: true);
       _sigGenDetector?.dispose();
       _sigGenDetector = null;
       _sigGenDetected = false;
@@ -60,6 +61,10 @@ extension _HomeChildWindows on _OsciHomePageState {
       _sigGenDeviceType = device;
     }
     _sigGenWindowCoordinator.ensureSupport();
+    AppLogger(
+      agentName: 'SigGen',
+      toolName: 'detect',
+    ).log('Configured generator: $device, serviceType=$_sigGenDeviceType');
     if (_sigGenDetector == null) {
       _sigGenDetector = SignalGeneratorDetector(
         service: _sigGenService!,

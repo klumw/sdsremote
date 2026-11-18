@@ -180,7 +180,7 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
           ),
           IconButton(
             key: const Key('arb-ai-button'),
-            tooltip: 'AI waveform assistant',
+            tooltip: 'Generator Settings Assistant',
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.auto_awesome, size: 20),
             color: Colors.cyanAccent,

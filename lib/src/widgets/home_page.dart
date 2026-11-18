@@ -535,6 +535,9 @@ class _OsciHomePageState extends State<OsciHomePage>
     _macroDebugController.addListener(_onMacroDebugChanged);
     _sigGenWindowCoordinator = SigGenWindowCoordinator(
       readService: () => _sigGenService,
+      readFamily: () => _signalGenerator == 'fy6900'
+          ? SiggenFamily.fy6900
+          : SiggenFamily.jds6600,
       canMutate: () => !_bodeIsRunning && !_isMacroPlaying,
       canOpen: () =>
           (_signalGenerator == 'jds6600' || _signalGenerator == 'fy6900') &&

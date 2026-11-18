@@ -16,6 +16,12 @@ import 'package:sdsremote/src/widgets/waveform_drawing_pad.dart';
 
 import 'fake_siggen_window_client.dart';
 
+const _configuredAiSettings = SigGenAiSettings(
+  apiKeyName: 'DEEPSEEK_API_KEY',
+  apiToken: '12345678',
+  model: 'deepseek:deepseek-flash',
+);
+
 Future<SignalGeneratorPanelController> _pumpPanel(
   WidgetTester tester, {
   FakeSigGenWindowClient? client,
@@ -313,10 +319,45 @@ void main() {
     expect(find.text('Phase (CH2)'), findsOneWidget);
   });
 
+  testWidgets('pushed generator family change updates the panel', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    final controller = await _pumpPanel(tester, client: client);
+
+    controller.updateFrequencyText('2');
+    await tester.pumpAndSettle();
+    expect(controller.isDirty, isTrue);
+
+    client.push(fakeWindowState(family: SiggenFamily.fy6900, modelMHz: 60));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('60 MHz'), findsWidgets);
+    expect(find.textContaining('+12'), findsWidgets);
+    expect(find.textContaining('square/rectangle'), findsOneWidget);
+    expect(controller.isDirty, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('assistant button tooltip names Generator Settings Assistant', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    await _pumpPanel(tester, client: client);
+
+    final button = tester.widget<IconButton>(
+      find.byKey(const Key('arb-ai-button')),
+    );
+
+    expect(button.tooltip, 'Generator Settings Assistant');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('opens the arbitrary waveform dialog with both tabs', (
     tester,
   ) async {
     final client = FakeSigGenWindowClient(fakeWindowState());
+    client.pushAiSettings(_configuredAiSettings);
     await _pumpPanel(tester, client: client);
 
     await tester.tap(find.byKey(const Key('arb-open-button')));
@@ -325,12 +366,12 @@ void main() {
     expect(find.text('ARBITRARY WAVEFORM'), findsWidgets);
     expect(find.byKey(const Key('arb-formula-field')), findsOneWidget);
     expect(find.text('FORMULA'), findsOneWidget);
-    expect(find.text('AI ASSISTANT'), findsOneWidget);
+    expect(find.text('WAVEFORM ASSISTANT'), findsOneWidget);
     expect(find.byKey(const Key('arb-upload-button')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('AI settings pushes reconfigure the assistant automatically', (
+  testWidgets('assistant tab appears only after AI is configured', (
     tester,
   ) async {
     final client = FakeSigGenWindowClient(fakeWindowState());
@@ -339,21 +380,22 @@ void main() {
 
     await tester.tap(find.byKey(const Key('arb-open-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('AI ASSISTANT'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('AI is not configured'), findsOneWidget);
 
-    client.pushAiSettings(
-      const SigGenAiSettings(
-        apiKeyName: 'DEEPSEEK_API_KEY',
-        apiToken: '12345678',
-        model: 'deepseek:deepseek-flash',
-      ),
-    );
+    expect(find.text('WAVEFORM ASSISTANT'), findsNothing);
+    expect(find.byKey(const Key('arb-assistant-title')), findsNothing);
+
+    client.pushAiSettings(_configuredAiSettings);
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('AI is not configured'), findsNothing);
+    expect(find.text('WAVEFORM ASSISTANT'), findsOneWidget);
+    await tester.tap(find.text('WAVEFORM ASSISTANT'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('arb-assistant-title')), findsOneWidget);
     expect(find.text('Ready'), findsOneWidget);
+
+    client.pushAiSettings(SigGenAiSettings.empty);
+    await tester.pumpAndSettle();
+    expect(find.text('WAVEFORM ASSISTANT'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -361,12 +403,12 @@ void main() {
     tester,
   ) async {
     final client = FakeSigGenWindowClient(fakeWindowState());
-    client.pushAiSettings(SigGenAiSettings.empty);
+    client.pushAiSettings(_configuredAiSettings);
     await _pumpPanel(tester, client: client);
 
     await tester.tap(find.byKey(const Key('arb-open-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('AI ASSISTANT'));
+    await tester.tap(find.text('WAVEFORM ASSISTANT'));
     await tester.pumpAndSettle();
 
     final button = find.byKey(const Key('arb-smooth-button'));
@@ -385,12 +427,12 @@ void main() {
     tester,
   ) async {
     final client = FakeSigGenWindowClient(fakeWindowState());
-    client.pushAiSettings(SigGenAiSettings.empty);
+    client.pushAiSettings(_configuredAiSettings);
     await _pumpPanel(tester, client: client);
 
     await tester.tap(find.byKey(const Key('arb-open-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('AI ASSISTANT'));
+    await tester.tap(find.text('WAVEFORM ASSISTANT'));
     await tester.pumpAndSettle();
     expect(find.byType(WaveformDrawingPad), findsNothing);
 
@@ -436,12 +478,12 @@ void main() {
 
   testWidgets('sending a message hides the drawing pad', (tester) async {
     final client = FakeSigGenWindowClient(fakeWindowState());
-    client.pushAiSettings(SigGenAiSettings.empty);
+    client.pushAiSettings(_configuredAiSettings);
     await _pumpPanel(tester, client: client);
 
     await tester.tap(find.byKey(const Key('arb-open-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('AI ASSISTANT'));
+    await tester.tap(find.text('WAVEFORM ASSISTANT'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('arb-draw-button')));
     await tester.pumpAndSettle();

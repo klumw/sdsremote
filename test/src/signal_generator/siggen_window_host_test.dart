@@ -73,6 +73,26 @@ void main() {
     expect(decoded.generator.lastRefresh, isNotNull);
   });
 
+  test('uses the configured family while the service is offline', () async {
+    final offline = SignalGeneratorService(
+      transportFactory: (_) => FakeJds6600Transport(),
+      pollInterval: Duration.zero,
+    );
+    final offlineHost = SigGenWindowHost(
+      service: offline,
+      sink: _RecordingSink(),
+      configuredFamily: SiggenFamily.fy6900,
+    );
+
+    final state = offlineHost.buildSnapshot();
+
+    expect(state.generator.connected, isFalse);
+    expect(state.generator.family, SiggenFamily.fy6900);
+
+    offlineHost.dispose();
+    await offline.shutdown();
+  });
+
   test('dispatches setFrequency to CH1 only', () async {
     final result = await host.handleCommand(SigGenWindowMethods.setFrequency, {
       'channel': 1,

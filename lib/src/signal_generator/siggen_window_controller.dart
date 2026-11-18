@@ -266,9 +266,7 @@ class SignalGeneratorPanelController extends ChangeNotifier {
     try {
       final result = await client.getSnapshot();
       if (_disposed || !result.ok) return;
-      _state = result.state;
-      _syncDraftsFromConfirmed(force: false);
-      notifyListeners();
+      _applySnapshot(result.state);
     } catch (_) {
       // Keep the last known state; the next tick retries.
     } finally {
@@ -587,8 +585,27 @@ class SignalGeneratorPanelController extends ChangeNotifier {
 
   void _onPushedState(SigGenWindowState state) {
     if (_disposed) return;
+    _applySnapshot(state);
+  }
+
+  /// Applies a push or poll result and resets pending edits when the selected
+  /// generator family or model changes.
+  void _applySnapshot(SigGenWindowState state) {
+    final previous = _state.generator;
+    final next = state.generator;
+    final deviceChanged =
+        previous.family != next.family || previous.modelName != next.modelName;
     _state = state;
-    _syncDraftsFromConfirmed(force: false);
+    if (deviceChanged) {
+      _editedChannels.clear();
+      _message = null;
+      _messageIsError = false;
+      AppLogger(agentName: 'SigGen', toolName: 'panel').log(
+        'Snapshot device: family=${next.family.name}, '
+        'model=${next.modelName}, connected=${next.connected}',
+      );
+    }
+    _syncDraftsFromConfirmed(force: deviceChanged);
     notifyListeners();
   }
 

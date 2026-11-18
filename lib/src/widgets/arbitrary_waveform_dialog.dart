@@ -56,8 +56,8 @@ class ArbitraryWaveformDialog extends StatefulWidget {
 }
 
 class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+    with TickerProviderStateMixin {
+  late TabController _tabs;
   late final ArbitraryWaveformController _arb;
   late final ArbitraryWaveformChatController _chat;
   late final TextEditingController _formula;
@@ -71,6 +71,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
   late ArbNormalization _normalization;
   StreamSubscription<SigGenAiSettings?>? _aiSettingsSubscription;
   bool _hasPushedAiSettings = false;
+  bool _aiEnabled = false;
   String? _inputError;
 
   SignalGeneratorPanelController get _panel => widget.panelController;
@@ -80,10 +81,13 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
   @override
   void initState() {
     super.initState();
+    _aiEnabled = widget.client.latestAiSettings?.isConfigured == true;
     _tabs = TabController(
-      length: 2,
+      length: _aiEnabled ? 2 : 1,
       vsync: this,
-      initialIndex: widget.initialTab.index,
+      initialIndex: _aiEnabled && widget.initialTab == ArbDialogTab.assistant
+          ? 1
+          : 0,
     );
 
     final confirmed = _panel.generator.channel(_channel);
@@ -154,12 +158,32 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
   }
 
   void _configureChat(AiSettings? settings) {
+    final enabled = settings?.isConfigured == true;
+    if (enabled != _aiEnabled) {
+      _setAiEnabled(enabled);
+    }
     _chat.configure(
       settings,
       readContext: _buildContext,
       preview: _arb.previewDesign,
       apply: (request) => _arb.uploadDesign(request, updateEditorState: false),
     );
+  }
+
+  /// The assistant tab only exists while AI is configured. Removing it from
+  /// the tab controller also removes the page from the tab view, so the chat
+  /// cannot be reached while AI is disabled.
+  void _setAiEnabled(bool enabled) {
+    if (_aiEnabled == enabled) return;
+    final old = _tabs;
+    _aiEnabled = enabled;
+    _tabs = TabController(
+      length: enabled ? 2 : 1,
+      vsync: this,
+      initialIndex: 0,
+    );
+    if (mounted) setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
   @override
@@ -389,36 +413,40 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
                 labelColor: Colors.cyanAccent,
                 unselectedLabelColor: Colors.white54,
                 indicatorColor: Colors.cyanAccent,
-                tabs: const [
-                  Tab(text: 'FORMULA'),
-                  Tab(text: 'AI ASSISTANT'),
+                tabs: [
+                  const Tab(text: 'FORMULA'),
+                  if (_aiEnabled) const Tab(text: 'WAVEFORM ASSISTANT'),
                 ],
               ),
               Expanded(
                 child: TabBarView(
                   controller: _tabs,
+                  physics: _aiEnabled
+                      ? null
+                      : const NeverScrollableScrollPhysics(),
                   children: [
                     _buildFormulaTab(),
-                    ArbitraryWaveformChatPanel(
-                      controller: _chat,
-                      onLoadDesign: _loadDesign,
-                      onApplyDesign: (request) async {
-                        final adjusted = request.copyWith(channel: _channel);
-                        if (!await _confirmOutputOn(adjusted.channel)) {
-                          return false;
-                        }
-                        final result = await _arb.uploadDesign(
-                          adjusted,
-                          updateEditorState: false,
-                        );
-                        if (!mounted) return false;
-                        if (result['ok'] == true) widget.onApplied?.call();
-                        return result['ok'] == true;
-                      },
-                      onClose: () => _tabs.animateTo(0),
-                      onReloadSettings: () =>
-                          unawaited(_loadAiSettings(force: true)),
-                    ),
+                    if (_aiEnabled)
+                      ArbitraryWaveformChatPanel(
+                        controller: _chat,
+                        onLoadDesign: _loadDesign,
+                        onApplyDesign: (request) async {
+                          final adjusted = request.copyWith(channel: _channel);
+                          if (!await _confirmOutputOn(adjusted.channel)) {
+                            return false;
+                          }
+                          final result = await _arb.uploadDesign(
+                            adjusted,
+                            updateEditorState: false,
+                          );
+                          if (!mounted) return false;
+                          if (result['ok'] == true) widget.onApplied?.call();
+                          return result['ok'] == true;
+                        },
+                        onClose: () => _tabs.animateTo(0),
+                        onReloadSettings: () =>
+                            unawaited(_loadAiSettings(force: true)),
+                      ),
                   ],
                 ),
               ),

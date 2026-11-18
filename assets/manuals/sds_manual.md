@@ -254,6 +254,7 @@ Select the signal generator used by the [Bode Plot](#10-bode-plot) and the [Sign
 * **FY6900** — FeelElec FY6900 series.
 
 The selection is restored on the next launch. When a generator is selected, the application scans the serial ports, identifies the generator and enables the **Bode** button and the Signal Generator Window (default Ctrl+J, configurable in [3.10 Signal Generator Shortcut](#310-signal-generator-shortcut)).  
+Changing the selection while the Signal Generator Window is open keeps that window open and pushes the new device state to it; the window reports the generator as disconnected until the new selection has been detected.
 The detected model supplies the frequency, amplitude and offset limits (see [10.2 Signal Generators and Model Limits](#102-signal-generators-and-model-limits)).
 
 The application loads the device profile for the selected generator at startup. The profile contains the supported SCPI commands and the operating knowledge used by the AI assistants. The configured profile and the identity detected from the device are reported separately.
@@ -1810,8 +1811,10 @@ The confirmed device state and pending edits are displayed separately.
 #### Arbitrary Waveforms
 
 **ARBITRARY WAVEFORM** opens the formula editor for the selected channel.
-The editor can also be opened on the **AI ASSISTANT** tab with the sparkle
-button in the window header.
+The editor can also be opened on the **WAVEFORM ASSISTANT** tab with the sparkle
+button in the window header. The **WAVEFORM ASSISTANT** tab is only available
+while AI is configured. With AI disabled, the dialog shows only the **FORMULA**
+tab; configuring AI in SDS-Remote Settings adds the tab without restarting.
 
 The formula describes one period as a normalized shape:
 * `x` — normalized phase, 0 to 1.
@@ -1833,7 +1836,7 @@ Controls:
   and THD.
 * The preview and statistics update while typing.
 
-The **AI ASSISTANT** tab accepts requests such as *"Generate a sine with
+The **WAVEFORM ASSISTANT** tab accepts requests such as *"Generate a sine with
 1 kHz, 3 Vpp and 20 % third harmonic, offset 0 V."* It designs the formula,
 previews it and submits a design card. **Upload & Apply** always requires a
 user action; the assistant uploads directly only when the request explicitly
@@ -2614,7 +2617,7 @@ A whole header segment may be replaced by one of these aliases: `SOURCE` = `SOUR
 * FY6900-only names (`RECT`, `TRAP`, `RAMP`, …) are rejected with -222 on the JDS6600.  
   On the FY6900, JDS6600-only names are mapped to the closest preset (for example `PSIN` to sine); `PULS` on channel 2 becomes `RECT`.
 * `ARB` is not available over SCPI on either family: `SOUR<n>:FUNC ARB` and `SOUR<n>:FUNC:ARB` return -113.  
-  The Signal Generator window provides an application-only formula editor and AI assistant for uploading arbitrary waveforms. After such an upload, `SOUR<n>:FUNC?` reports `ARB`, but selecting or uploading ARB over SCPI remains rejected.
+  The Signal Generator window provides an application-only formula editor and Waveform Assistant for uploading arbitrary waveforms. After such an upload, `SOUR<n>:FUNC?` reports `ARB`, but selecting or uploading ARB over SCPI remains rejected.
 
 ### 15.6 Family-Specific Behavior
 

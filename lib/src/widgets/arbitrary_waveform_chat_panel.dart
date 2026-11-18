@@ -129,7 +129,8 @@ class _ArbitraryWaveformChatPanelState
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'AI WAVEFORM ASSISTANT',
+              'WAVEFORM ASSISTANT',
+              key: Key('arb-assistant-title'),
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 12,

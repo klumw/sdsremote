@@ -22,6 +22,11 @@ extension _HomeSettings on _OsciHomePageState {
           }
         }
         _configureSigGenDetection();
+        if (changed && _sigGenWindowCoordinator.isOpen) {
+          // Bring the already open window forward after the host has been
+          // rebound, so the user sees the new generator state immediately.
+          unawaited(_sigGenWindowCoordinator.openOrFocus());
+        }
       },
       signalGeneratorShortcut: _signalGeneratorShortcut.id,
       onSignalGeneratorShortcutChanged: (value) async {
