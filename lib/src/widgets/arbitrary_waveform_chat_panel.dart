@@ -119,6 +119,7 @@ class _ArbitraryWaveformChatPanelState
 
   Widget _buildHeader() {
     final drawingActive = _showDrawingPad || _chat.hasDrawing;
+    final smoothActive = _chat.smoothDrawing;
     return Container(
       color: const Color(0xFF10233D),
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
@@ -140,6 +141,29 @@ class _ArbitraryWaveformChatPanelState
           Text(
             _chat.statusLabel,
             style: const TextStyle(color: Colors.white54, fontSize: 11),
+          ),
+          TextButton.icon(
+            key: const Key('arb-smooth-button'),
+            onPressed: () => _chat.setSmoothDrawing(!smoothActive),
+            icon: Icon(
+              Icons.auto_fix_high,
+              size: 18,
+              color: smoothActive ? Colors.cyanAccent : Colors.white70,
+            ),
+            label: Text(
+              'SMOOTH DRAWING',
+              style: TextStyle(
+                color: smoothActive ? Colors.cyanAccent : Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              foregroundColor: smoothActive
+                  ? Colors.cyanAccent
+                  : Colors.white70,
+            ),
           ),
           TextButton.icon(
             key: const Key('arb-draw-button'),
@@ -320,6 +344,12 @@ class _ArbitraryWaveformChatPanelState
   Widget? _buildDesignCards(BuildContext context, int index) {
     final results = _chat.resultsFor(index);
     if (results.isEmpty) return null;
+    // The card must not move while the answer above it is still growing. Keep
+    // it hidden until the current answer has finished streaming.
+    final lastAiIndex = _chat.messages.lastIndexWhere(
+      (message) => message['role'] != 'user',
+    );
+    if (_chat.isChatting && index == lastAiIndex) return null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -361,6 +391,11 @@ class _DesignCardState extends State<_DesignCard> {
     final request = result.request;
     final stats = result.stats;
     final applied = result.applied || _applied;
+    final previewSamples = request.isDrawn
+        ? (request.smoothDrawing
+              ? smoothArbDrawing(request.drawnSamples!)
+              : request.drawnSamples!)
+        : null;
     return Container(
       key: const Key('arb-design-card'),
       margin: const EdgeInsets.only(top: 8),
@@ -425,16 +460,18 @@ class _DesignCardState extends State<_DesignCard> {
                 clipBehavior: Clip.antiAlias,
                 child: RepaintBoundary(
                   child: ArbWaveformPreview(
-                    samples: request.drawnSamples!,
+                    samples: previewSamples!,
                     height: 180,
                   ),
                 ),
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Hand-drawn waveform (one period)',
-              style: TextStyle(color: Colors.white54, fontSize: 11),
+            Text(
+              request.smoothDrawing
+                  ? 'Smoothed hand-drawn waveform (one period)'
+                  : 'Hand-drawn waveform (one period)',
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
           ] else
             RepaintBoundary(

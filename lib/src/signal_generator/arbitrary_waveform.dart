@@ -31,6 +31,7 @@ class ArbDesignRequest {
     this.dcMode = ArbDcMode.remove,
     this.normalization = ArbNormalization.peak,
     this.drawnSamples,
+    this.smoothDrawing = false,
   });
 
   factory ArbDesignRequest.fromJson(Map<String, dynamic> json) {
@@ -49,6 +50,7 @@ class ArbDesignRequest {
         ArbNormalization.peak,
       ),
       drawnSamples: parseArbDrawnSamples(json['drawnSamples']),
+      smoothDrawing: json['smoothDrawing'] == true,
     );
   }
 
@@ -64,6 +66,12 @@ class ArbDesignRequest {
 
   /// Hand-drawn normalized samples over one period, or null for a formula.
   final List<double>? drawnSamples;
+
+  /// Whether a hand-drawn waveform is cleaned before it is uploaded.
+  ///
+  /// Smoothing uses a periodic filter: hand jitter is removed and the end of
+  /// the period joins the beginning as one continuous curve.
+  final bool smoothDrawing;
 
   bool get isDrawn => drawnSamples != null && drawnSamples!.length >= 2;
 
@@ -81,6 +89,7 @@ class ArbDesignRequest {
     phaseDeg.toStringAsFixed(6),
     dcMode.name,
     normalization.name,
+    smoothDrawing ? 'smooth' : 'raw',
     _drawingSignature(drawnSamples),
   ].join('|');
 
@@ -94,6 +103,7 @@ class ArbDesignRequest {
     'phaseDeg': phaseDeg,
     'dcMode': dcMode.name,
     'normalization': normalization.name,
+    'smoothDrawing': smoothDrawing,
     if (drawnSamples != null) 'drawnSamples': drawnSamples,
   };
 
@@ -109,6 +119,7 @@ class ArbDesignRequest {
     ArbNormalization? normalization,
     List<double>? drawnSamples,
     bool clearDrawnSamples = false,
+    bool? smoothDrawing,
   }) {
     return ArbDesignRequest(
       channel: channel ?? this.channel,
@@ -123,6 +134,7 @@ class ArbDesignRequest {
       drawnSamples: clearDrawnSamples
           ? null
           : (drawnSamples ?? this.drawnSamples),
+      smoothDrawing: smoothDrawing ?? this.smoothDrawing,
     );
   }
 }
@@ -259,7 +271,10 @@ class ArbWaveformSynthesizer {
     ArbFormula? formula;
 
     if (request.isDrawn) {
-      raw = _resampleDrawing(request.drawnSamples!, sampleCount);
+      final drawing = request.smoothDrawing
+          ? smoothArbDrawing(request.drawnSamples!)
+          : request.drawnSamples!;
+      raw = _resampleDrawing(drawing, sampleCount);
     } else {
       final compiledFormula = compiled ?? ArbFormula.compile(request.formula);
       formula = compiledFormula;
@@ -503,6 +518,54 @@ List<double>? parseArbDrawnSamples(Object? value) {
   }
   if (samples.length < 2) return null;
   return List.unmodifiable(samples);
+}
+
+/// Cleans a hand-drawn waveform with a periodic Savitzky-Golay filter.
+///
+/// The samples describe one period, so both the spike removal and the
+/// smoothing wrap around the period boundary. The filter removes hand jitter
+/// and stray samples while keeping the overall shape and its peak positions.
+List<double> smoothArbDrawing(List<double> samples) {
+  final count = samples.length;
+  if (count < 3) return List<double>.of(samples);
+
+  // A circular three-point median suppresses single-sample mouse jumps.
+  final despiked = List<double>.filled(count, 0.0);
+  for (var index = 0; index < count; index++) {
+    final previous = samples[(index - 1) % count];
+    final current = samples[index];
+    final next = samples[(index + 1) % count];
+    despiked[index] = _median3(previous, current, next);
+  }
+
+  // Seven-point cubic Savitzky-Golay kernel. It preserves peaks better than
+  // a moving average while producing one continuous curve across the period.
+  const kernel = <double>[-2, 3, 6, 7, 6, 3, -2];
+  const divisor = 21.0;
+  if (count < kernel.length) return List<double>.unmodifiable(despiked);
+
+  final smoothed = List<double>.filled(count, 0.0);
+  const half = 3;
+  for (var index = 0; index < count; index++) {
+    var value = 0.0;
+    for (var offset = -half; offset <= half; offset++) {
+      value += despiked[(index + offset) % count] * kernel[offset + half];
+    }
+    smoothed[index] = (value / divisor).clamp(-1.0, 1.0);
+  }
+  return List<double>.unmodifiable(smoothed);
+}
+
+double _median3(double a, double b, double c) {
+  if (a > b) {
+    final swap = a;
+    a = b;
+    b = swap;
+  }
+  if (b > c) {
+    b = c;
+  }
+  return a > b ? a : b;
 }
 
 String _drawingSignature(List<double>? samples) {

@@ -357,6 +357,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('smooth drawing option toggles in the assistant header', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    client.pushAiSettings(SigGenAiSettings.empty);
+    await _pumpPanel(tester, client: client);
+
+    await tester.tap(find.byKey(const Key('arb-open-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI ASSISTANT'));
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const Key('arb-smooth-button'));
+    expect(button, findsOneWidget);
+    Text label() => tester.widget<Text>(find.text('SMOOTH DRAWING'));
+    expect(label().style?.color, Colors.white70);
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(label().style?.color, Colors.cyanAccent);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('draw button opens the drawing pad and clear resets it', (
     tester,
   ) async {
@@ -443,6 +467,7 @@ void main() {
           amplitudeVpp: 3,
           offsetV: 0,
           drawnSamples: const [0.0, 1.0, 0.0, -1.0],
+          smoothDrawing: true,
         ),
         summary: 'Hand-drawn sine',
         stats: const {'peak': 1.0},
@@ -471,13 +496,65 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('WAVEFORM DESIGN'), findsOneWidget);
-    expect(find.text('Hand-drawn waveform (one period)'), findsOneWidget);
+    expect(
+      find.text('Smoothed hand-drawn waveform (one period)'),
+      findsOneWidget,
+    );
     expect(find.text('LOAD INTO FORMULA'), findsNothing);
     final preview = find.byType(ArbWaveformPreview);
     expect(preview, findsOneWidget);
     final size = tester.getSize(preview);
     expect(size.width, size.height);
     expect(size.width, closeTo(180, 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('design card waits until the answer finished streaming', (
+    tester,
+  ) async {
+    final chat = _DrawingDesignChatController(
+      ArbDesignChatResult(
+        request: ArbDesignRequest(
+          channel: 1,
+          slot: 3,
+          formula: '',
+          frequencyHz: 1000,
+          amplitudeVpp: 3,
+          offsetV: 0,
+          drawnSamples: const [0.0, 1.0, 0.0, -1.0],
+          smoothDrawing: true,
+        ),
+        summary: 'Hand-drawn sine',
+      ),
+    )..chatting = true;
+    addTearDown(chat.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 720,
+            height: 560,
+            child: ArbitraryWaveformChatPanel(
+              controller: chat,
+              onLoadDesign: (_) {},
+              onApplyDesign: (_) async => true,
+              onClose: () {},
+              onReloadSettings: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('WAVEFORM DESIGN'), findsNothing);
+
+    chat.chatting = false;
+    await tester.pumpAndSettle();
+
+    expect(find.text('WAVEFORM DESIGN'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -496,6 +573,7 @@ void main() {
           amplitudeVpp: 3,
           offsetV: 0,
           drawnSamples: const [0.0, 1.0, 0.0, -1.0],
+          smoothDrawing: true,
         ),
         summary: 'Hand-drawn sine',
         stats: const {'peak': 1.0},
@@ -555,7 +633,7 @@ void main() {
     await mouse.moveTo(tester.getCenter(find.text('WAVEFORM DESIGN')));
     await expectStable('title hover');
     await mouse.moveTo(
-      tester.getCenter(find.text('Hand-drawn waveform (one period)')),
+      tester.getCenter(find.text('Smoothed hand-drawn waveform (one period)')),
     );
     await expectStable('drawing label hover');
 
@@ -662,6 +740,17 @@ class _DrawingDesignChatController extends ArbitraryWaveformChatController {
   _DrawingDesignChatController(this._result);
 
   final ArbDesignChatResult _result;
+  bool _chatting = false;
+
+  bool get chatting => _chatting;
+  set chatting(bool value) {
+    if (_chatting == value) return;
+    _chatting = value;
+    notifyListeners();
+  }
+
+  @override
+  bool get isChatting => _chatting;
 
   @override
   List<Map<String, String>> get messages => const [

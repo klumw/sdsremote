@@ -35,6 +35,7 @@ Schema _designSchema() => Schema.fromMap({
     'slot': {'type': 'integer', 'minimum': 1},
     'formula': {'type': 'string'},
     'useDrawing': {'type': 'boolean'},
+    'smoothDrawing': {'type': 'boolean'},
     'frequencyHz': {'type': 'number'},
     'amplitudeVpp': {'type': 'number'},
     'offsetV': {'type': 'number'},
@@ -66,6 +67,7 @@ Map<String, dynamic> _toolError(
   Map<String, dynamic> args,
   ArbDrawingProvider readDrawing,
   bool Function() isDrawingAttached,
+  bool Function() smoothDrawingRequested,
 ) {
   final request = ArbDesignRequest.fromJson(args);
   final explicitUseDrawing = args['useDrawing'];
@@ -83,8 +85,9 @@ Map<String, dynamic> _toolError(
             'first.',
       );
     }
+    final smooth = smoothDrawingRequested() || args['smoothDrawing'] == true;
     return (
-      design: request.copyWith(drawnSamples: drawing),
+      design: request.copyWith(drawnSamples: drawing, smoothDrawing: smooth),
       errorCode: null,
       error: null,
     );
@@ -96,7 +99,11 @@ Map<String, dynamic> _toolError(
       error: 'Provide a formula or set useDrawing=true.',
     );
   }
-  return (design: request, errorCode: null, error: null);
+  return (
+    design: request.copyWith(smoothDrawing: false),
+    errorCode: null,
+    error: null,
+  );
 }
 
 Tool<Map<String, dynamic>> createArbWaveformContextTool({
@@ -130,6 +137,7 @@ Tool<Map<String, dynamic>> createArbWaveformPreviewTool({
   required ArbPreviewProvider preview,
   required ArbDrawingProvider readDrawing,
   required bool Function() isDrawingAttached,
+  required bool Function() smoothDrawingRequested,
   String agentName = 'unknown',
   ArbToolResultCallback? onToolResult,
 }) {
@@ -138,7 +146,8 @@ Tool<Map<String, dynamic>> createArbWaveformPreviewTool({
     description:
         'Validate a waveform formula or a hand-drawn waveform and return its '
         'normalized statistics, warnings and a short preview. Set '
-        'useDrawing=true to use the waveform the user drew in the chat. This '
+        'useDrawing=true to use the waveform the user drew in the chat and '
+        'smoothDrawing=true to clean it into one continuous curve. This '
         'never changes the generator. Always preview a design before applying '
         'it.',
     inputSchema: _designSchema(),
@@ -151,6 +160,7 @@ Tool<Map<String, dynamic>> createArbWaveformPreviewTool({
         args,
         readDrawing,
         isDrawingAttached,
+        smoothDrawingRequested,
       );
       final design = resolved.design;
       final result = design == null
@@ -167,6 +177,7 @@ Tool<Map<String, dynamic>> createArbWaveformApplyTool({
   required ArbApplyProvider apply,
   required ArbDrawingProvider readDrawing,
   required bool Function() isDrawingAttached,
+  required bool Function() smoothDrawingRequested,
   required bool Function() isApplyAllowed,
   required bool Function(String signature) hasPreview,
   String agentName = 'unknown',
@@ -176,8 +187,9 @@ Tool<Map<String, dynamic>> createArbWaveformApplyTool({
     name: 'apply_arbitrary_waveform',
     description:
         'Upload and apply a previously previewed arbitrary waveform. Set '
-        'useDrawing=true to use the waveform the user drew in the chat. Only '
-        'call this when the latest user request explicitly asks to generate, '
+        'useDrawing=true to use the waveform the user drew in the chat and '
+        'smoothDrawing=true to clean it into one continuous curve. Only call '
+        'this when the latest user request explicitly asks to generate, '
         'output, apply or upload the waveform. Payloads without that intent '
         'must be submitted as a design for the user to apply.',
     inputSchema: _designSchema(),
@@ -190,6 +202,7 @@ Tool<Map<String, dynamic>> createArbWaveformApplyTool({
         args,
         readDrawing,
         isDrawingAttached,
+        smoothDrawingRequested,
       );
       final design = resolved.design;
       Map<String, dynamic> result;
@@ -222,6 +235,7 @@ Tool<Map<String, dynamic>> createSubmitArbWaveformDesignTool({
   required void Function(Map<String, dynamic> submission) onSubmission,
   required ArbDrawingProvider readDrawing,
   required bool Function() isDrawingAttached,
+  required bool Function() smoothDrawingRequested,
   String agentName = 'unknown',
   ArbToolResultCallback? onToolResult,
 }) {
@@ -229,16 +243,18 @@ Tool<Map<String, dynamic>> createSubmitArbWaveformDesignTool({
     name: 'submit_waveform_design',
     description:
         'Submit the final waveform design exactly once. Include a formula or '
-        'set useDrawing=true for a hand-drawn waveform, all generator '
-        'settings, a short summary, warnings and whether the design was '
-        'applied. The desktop UI renders this as a design card with Load and '
-        'Upload & Apply actions.',
+        'set useDrawing=true for a hand-drawn waveform; set '
+        'smoothDrawing=true to return the drawing as a cleaned, continuous '
+        'curve. Include all generator settings, a short summary, warnings and '
+        'whether the design was applied. The desktop UI renders this as a '
+        'design card with Load and Upload & Apply actions.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{
         'summary': {'type': 'string'},
         'formula': {'type': 'string'},
         'useDrawing': {'type': 'boolean'},
+        'smoothDrawing': {'type': 'boolean'},
         'channel': {'type': 'integer', 'minimum': 1, 'maximum': 2},
         'slot': {'type': 'integer', 'minimum': 1},
         'frequencyHz': {'type': 'number'},
@@ -277,6 +293,7 @@ Tool<Map<String, dynamic>> createSubmitArbWaveformDesignTool({
         args,
         readDrawing,
         isDrawingAttached,
+        smoothDrawingRequested,
       );
       final design = resolved.design;
       final result = design == null

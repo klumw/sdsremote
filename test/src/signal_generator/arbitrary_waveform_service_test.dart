@@ -75,6 +75,32 @@ void main() {
       expect(service.ch1.arbitrarySlot, 2);
     });
 
+    test('smooths a hand-drawn waveform when requested', () async {
+      await service.connect('/dev/fake');
+      transport.sentCommands.clear();
+      final drawing = List<double>.generate(
+        16,
+        (index) => index.isEven ? 0.5 : -0.5,
+      );
+
+      await service.applyArbitraryWaveform(
+        request().copyWith(formula: '', drawnSamples: drawing),
+      );
+      final rawUpload = List<int>.of(transport.arbitraryUploads[2]!);
+
+      await service.applyArbitraryWaveform(
+        request().copyWith(
+          formula: '',
+          drawnSamples: drawing,
+          smoothDrawing: true,
+        ),
+      );
+      final smoothUpload = List<int>.of(transport.arbitraryUploads[2]!);
+
+      expect(smoothUpload.length, 2048);
+      expect(smoothUpload, isNot(equals(rawUpload)));
+    });
+
     test('rejects an invalid formula before uploading', () async {
       await service.connect('/dev/fake');
       transport.sentCommands.clear();

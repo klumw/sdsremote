@@ -83,6 +83,30 @@ void main() {
     expect(result.state.generator.ch1.arbitrarySlot, 2);
   });
 
+  test('dispatches a smoothed hand-drawn waveform upload', () async {
+    final drawing = List<double>.generate(
+      16,
+      (index) => index.isEven ? 0.5 : -0.5,
+    );
+    await host.handleCommand(
+      SigGenWindowMethods.uploadArbitraryWaveform,
+      request(formula: '').copyWith(drawnSamples: drawing).toJson(),
+    );
+    final rawUpload = List<int>.of(transport.arbitraryUploads[2]!);
+
+    final result = await host.handleCommand(
+      SigGenWindowMethods.uploadArbitraryWaveform,
+      request(
+        formula: '',
+      ).copyWith(drawnSamples: drawing, smoothDrawing: true).toJson(),
+    );
+    final smoothUpload = List<int>.of(transport.arbitraryUploads[2]!);
+
+    expect(result.ok, isTrue);
+    expect(smoothUpload.length, 2048);
+    expect(smoothUpload, isNot(equals(rawUpload)));
+  });
+
   test('snapshot JSON keeps the arbitrary slot', () async {
     final result = await host.handleCommand(
       SigGenWindowMethods.uploadArbitraryWaveform,

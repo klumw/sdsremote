@@ -58,6 +58,7 @@ class ArbitraryWaveformAiService {
     required String text,
     required bool applyAllowed,
     required bool drawingAttached,
+    required bool smoothDrawing,
   }) async* {
     if (_isDisposed) {
       throw StateError('Waveform designer AI service is disposed');
@@ -74,6 +75,7 @@ class ArbitraryWaveformAiService {
             text,
             applyAllowed: applyAllowed,
             drawingAttached: drawingAttached,
+            smoothDrawing: smoothDrawing,
           )
           .timeout(
             responseTimeout,

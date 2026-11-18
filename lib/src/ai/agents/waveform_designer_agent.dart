@@ -34,6 +34,7 @@ class WaveformDesignerAgent {
         preview: _preview,
         readDrawing: readDrawing,
         isDrawingAttached: () => _drawingAttached,
+        smoothDrawingRequested: () => _smoothDrawingRequested,
         agentName: 'WaveformDesignerAgent',
         onToolResult: onToolResult,
       ),
@@ -41,6 +42,7 @@ class WaveformDesignerAgent {
         apply: _apply,
         readDrawing: readDrawing,
         isDrawingAttached: () => _drawingAttached,
+        smoothDrawingRequested: () => _smoothDrawingRequested,
         isApplyAllowed: () => _applyAllowed,
         hasPreview: (signature) => _previewedSignatures.contains(signature),
         agentName: 'WaveformDesignerAgent',
@@ -50,6 +52,7 @@ class WaveformDesignerAgent {
         onSubmission: (submission) => _lastSubmission = submission,
         readDrawing: readDrawing,
         isDrawingAttached: () => _drawingAttached,
+        smoothDrawingRequested: () => _smoothDrawingRequested,
         agentName: 'WaveformDesignerAgent',
         onToolResult: onToolResult,
       ),
@@ -74,6 +77,7 @@ class WaveformDesignerAgent {
   final Set<String> _previewedSignatures = <String>{};
   bool _applyAllowed = false;
   bool _drawingAttached = false;
+  bool _smoothDrawingRequested = false;
   Map<String, dynamic>? _lastSubmission;
 
   String get displayName => _agent.displayName;
@@ -99,9 +103,11 @@ class WaveformDesignerAgent {
     String prompt, {
     required bool applyAllowed,
     required bool drawingAttached,
+    required bool smoothDrawing,
   }) async* {
     _applyAllowed = applyAllowed;
     _drawingAttached = drawingAttached;
+    _smoothDrawingRequested = smoothDrawing;
     _previewedSignatures.clear();
     _lastSubmission = null;
 
@@ -172,5 +178,6 @@ class WaveformDesignerAgent {
     _lastSubmission = null;
     _applyAllowed = false;
     _drawingAttached = false;
+    _smoothDrawingRequested = false;
   }
 }

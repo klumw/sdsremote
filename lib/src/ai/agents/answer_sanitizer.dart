@@ -6,7 +6,12 @@
 library;
 
 /// Replaces internal identifiers with neutral, user-facing wording.
-String sanitizeInternalAgentNames(String text) {
+///
+/// Set [trim] to false when the text is one streamed chunk. The caller appends
+/// the chunks to the transcript, so leading and trailing spaces at chunk
+/// boundaries carry the word separators and must be preserved. Complete
+/// answers keep the default and are trimmed.
+String sanitizeInternalAgentNames(String text, {bool trim = true}) {
   var result = text;
   for (final entry in _replacements) {
     result = result.replaceAllMapped(entry.pattern, (match) {
@@ -22,7 +27,8 @@ String sanitizeInternalAgentNames(String text) {
       return replacement[0].toUpperCase() + replacement.substring(1);
     });
   }
-  return result.replaceAll(RegExp(r'[ \t]{2,}'), ' ').trim();
+  final collapsed = result.replaceAll(RegExp(r'[ \t]{2,}'), ' ');
+  return trim ? collapsed.trim() : collapsed;
 }
 
 final List<({RegExp pattern, String replacement})>

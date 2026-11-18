@@ -1840,7 +1840,8 @@ user action; the assistant uploads directly only when the request explicitly
 says generate, output, apply or upload. Configure the AI provider, token and
 model in **Settings → AI**. Changes to these settings are pushed automatically
 to an open Signal Generator window; the assistant reconfigures itself without
-a manual reload.
+a manual reload. The design card appears after the answer text has finished
+streaming, so it does not shift while the response is still growing.
 
 Use the **DRAW** button to sketch one period of a waveform with the mouse.
 **CLEAR** removes the sketch; the close button or **DRAW** again hides the
@@ -1850,6 +1851,12 @@ so the shape is not stretched. Enter the technical values such as Vpp,
 frequency, offset and phase in the normal message line below the drawing; the
 assistant applies the drawing and those values together. A design card for a
 drawing shows the sketch in a square preview instead of a formula.
+
+Use the **SMOOTH DRAWING** toggle in the assistant header to clean a sketch
+before it is used. The assistant removes hand jitter and stray samples and
+joins the period boundary, so the uploaded waveform is one continuous curve.
+The design card then labels the result as a smoothed hand-drawn waveform and
+previews the cleaned shape.
 
 Device limits:
 * FY6900 — 64 slots per channel, 8192 points, 14-bit, ARB bandwidth up to

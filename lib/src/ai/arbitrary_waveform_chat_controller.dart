@@ -123,6 +123,7 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
   AiSettings? _settings;
   List<double>? _drawingSamples;
   int _drawingRevision = 0;
+  bool _smoothDrawing = false;
 
   bool _isChatting = false;
   bool _disposed = false;
@@ -147,6 +148,15 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
 
   /// Increments when the drawing is cleared so the pad can reset.
   int get drawingRevision => _drawingRevision;
+
+  /// Whether the assistant should clean an attached drawing before applying it.
+  bool get smoothDrawing => _smoothDrawing;
+
+  void setSmoothDrawing(bool value) {
+    if (_smoothDrawing == value) return;
+    _smoothDrawing = value;
+    notifyListeners();
+  }
 
   void setDrawing(List<double>? samples) {
     if (samples != null && samples.length < 2) samples = null;
@@ -224,11 +234,15 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
     _inputHistory.record(trimmed);
     final applyAllowed = hasExplicitArbitraryApplyIntent(trimmed);
     final drawingAttached = hasDrawing;
+    final smoothDrawing = drawingAttached && _smoothDrawing;
     final prompt = drawingAttached
         ? '$trimmed\n\n[A hand-drawn waveform is attached. Set '
-              'useDrawing=true in preview_arbitrary_waveform, '
-              'apply_arbitrary_waveform and submit_waveform_design. Use the '
-              'technical values from this message.]'
+              'useDrawing=true${smoothDrawing ? ' and smoothDrawing=true' : ''} '
+              'in preview_arbitrary_waveform, apply_arbitrary_waveform and '
+              'submit_waveform_design.'
+              '${smoothDrawing ? ' Return the drawing as a clean, continuous '
+                        'waveform with connected lines.' : ''} Use the technical '
+              'values from this message.]'
         : trimmed;
     final generation = _generation;
     final aiMessage = <String, String>{'role': 'ai', 'content': ''};
@@ -249,6 +263,7 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
           text: prompt,
           applyAllowed: applyAllowed,
           drawingAttached: drawingAttached,
+          smoothDrawing: smoothDrawing,
         )
         .listen(
           (chunk) {
@@ -258,7 +273,7 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
             receivedChunk = true;
             aiMessage['content'] =
                 (aiMessage['content'] ?? '') +
-                sanitizeInternalAgentNames(chunk);
+                sanitizeInternalAgentNames(chunk, trim: false);
             notifyListeners();
           },
           onError: (Object error) {
@@ -270,6 +285,14 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
             if (!completer.isCompleted) completer.complete();
           },
           onDone: () {
+            if (!_disposed && generation == _generation && !_cancelRequested) {
+              // Normalize the complete answer once: chunks keep their boundary
+              // spaces while streaming, and this pass cleans up identifiers
+              // that were split across two chunks.
+              aiMessage['content'] = sanitizeInternalAgentNames(
+                aiMessage['content'] ?? '',
+              );
+            }
             if (!completer.isCompleted) completer.complete();
           },
           cancelOnError: true,

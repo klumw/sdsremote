@@ -238,6 +238,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
       'drawing': <String, dynamic>{
         'available': _chat.hasDrawing,
         'points': _chat.drawingSamples?.length ?? 0,
+        'smooth_requested': _chat.smoothDrawing,
       },
       'limits': <String, dynamic>{
         'min_frequency_hz': _panel.limits.minFrequencyHz,

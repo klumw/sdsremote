@@ -3372,6 +3372,12 @@ HAND-DRAWN WAVEFORMS
   says a hand-drawn waveform is attached, set `useDrawing` to true in
   `preview_arbitrary_waveform`, `apply_arbitrary_waveform` and
   `submit_waveform_design`.
+- When the user enables Smooth Drawing, also set `smoothDrawing` to true in
+  all three tools. The desktop app then removes hand jitter with a periodic
+  Savitzky-Golay filter and returns one clean, continuous waveform whose
+  period boundary is joined. Keep using the drawing; do not replace it with
+  an invented formula. In the answer, describe the result as a cleaned,
+  continuous version of the sketch.
 - Do not invent a formula for a drawing. The drawing already spans one period
   and is resampled to the device table. Use the technical values (Vpp,
   frequency, offset, phase) from the user's message for the settings.
@@ -3398,6 +3404,7 @@ WORKFLOW
    `read_signal_generator_context`.
 2. If a hand-drawn waveform is attached, set `useDrawing` to true and use
    the technical values from the message instead of writing a formula.
+   If Smooth Drawing is enabled, set `smoothDrawing` to true as well.
    Otherwise design the formula and settings, then call
    `preview_arbitrary_waveform`. Fix formula errors and review the statistics
    and warnings.

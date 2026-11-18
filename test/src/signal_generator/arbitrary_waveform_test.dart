@@ -163,6 +163,71 @@ void main() {
         first.signature,
       );
     });
+
+    test('smooths a hand-drawn waveform when requested', () {
+      final drawing = List<double>.generate(
+        256,
+        (index) =>
+            math.sin(2 * math.pi * index / 256) + (index.isEven ? 0.05 : -0.05),
+      );
+      final rawRequest = request(formula: '').copyWith(drawnSamples: drawing);
+      final smoothRequest = rawRequest.copyWith(smoothDrawing: true);
+      final raw = const ArbWaveformSynthesizer().synthesize(
+        rawRequest,
+        capabilities: capabilities,
+      );
+      final smooth = const ArbWaveformSynthesizer().synthesize(
+        smoothRequest,
+        capabilities: capabilities,
+      );
+
+      expect(smoothRequest.signature, isNot(rawRequest.signature));
+      expect(smooth.stats.peak, closeTo(1, 1e-9));
+      expect(
+        _roughness(smooth.normalizedSamples),
+        lessThan(_roughness(raw.normalizedSamples)),
+      );
+      expect(
+        ArbDesignRequest.fromJson(smoothRequest.toJson()).smoothDrawing,
+        isTrue,
+      );
+    });
+  });
+
+  group('smoothArbDrawing', () {
+    test('removes a single-sample spike and keeps the length', () {
+      final raw = List<double>.filled(256, 0.0);
+      raw[10] = 1.0;
+
+      final smoothed = smoothArbDrawing(raw);
+
+      expect(smoothed.length, raw.length);
+      expect(smoothed[10].abs(), lessThan(0.5));
+    });
+
+    test('reduces sample-to-sample roughness', () {
+      final raw = List<double>.generate(
+        256,
+        (index) =>
+            math.sin(2 * math.pi * index / 256) + (index.isEven ? 0.04 : -0.04),
+      );
+
+      final smoothed = smoothArbDrawing(raw);
+
+      expect(_roughness(smoothed), lessThan(_roughness(raw)));
+    });
+
+    test('treats the drawing as one periodic table', () {
+      final raw = List<double>.generate(
+        256,
+        (index) => math.sin(2 * math.pi * index / 256),
+      );
+
+      final smoothed = smoothArbDrawing(raw);
+
+      expect((smoothed.last - smoothed.first).abs(), lessThan(0.05));
+      expect(smoothed.first, closeTo(raw.first, 0.05));
+    });
   });
 
   group('quantizeArbSample', () {
@@ -183,4 +248,13 @@ void main() {
       expect(quantizeArbSample(2, 4095), 4095);
     });
   });
+}
+
+double _roughness(List<double> samples) {
+  var sum = 0.0;
+  for (var index = 0; index < samples.length; index++) {
+    final delta = samples[(index + 1) % samples.length] - samples[index];
+    sum += delta * delta;
+  }
+  return sum;
 }
