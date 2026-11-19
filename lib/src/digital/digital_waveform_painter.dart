@@ -34,7 +34,11 @@ double digitalChannelCenterY(int channel, double height, double offset) =>
   return (min: centerTime - visibleSpan / 2, max: centerTime + visibleSpan / 2);
 }
 
-/// Geometry of the triangular marker handle at the top of the chart.
+/// Height of the spacer above the topmost data lane that holds the marker
+/// triangles, so period time annotations cannot cover them.
+const double digitalMarkerBandHeight = 20.0;
+
+/// Geometry of the triangular marker handle inside the marker band.
 const double digitalMarkerHalfWidth = 11.0;
 const double digitalMarkerHeight = 14.0;
 const double digitalMarkerTop = 2.0;
@@ -49,12 +53,16 @@ Rect digitalMarkerTriangleRect(double x) => Rect.fromLTWH(
 
 /// Vertical y of the marker distance row for [laneAreaHeight] and [fraction].
 ///
-/// The row is vertically centred at the default fraction of 0.5 and stays
-/// clear of the marker handles and the bottom edge.
+/// The returned y is in canvas coordinates: the row is vertically centred in
+/// the lanes at the default fraction of 0.5 and stays clear of the marker
+/// band and the bottom edge.
 double digitalMarkerDistanceY(double laneAreaHeight, double fraction) {
-  final double minY = digitalMarkerTop + digitalMarkerHeight + 10.0;
-  final double maxY = math.max(minY, laneAreaHeight - 10.0);
-  return (laneAreaHeight * fraction).clamp(minY, maxY).toDouble();
+  final double minY = 12.0;
+  final double maxY = math.max(minY, laneAreaHeight - 12.0);
+  final double relative = (laneAreaHeight * fraction)
+      .clamp(minY, maxY)
+      .toDouble();
+  return digitalMarkerBandHeight + relative;
 }
 
 /// Paints the 16 digital channels as stacked logic traces.
@@ -74,6 +82,7 @@ class DigitalWaveformPainter extends CustomPainter {
     required this.zoom,
     required this.display,
     required this.digitalEnabled,
+    required this.channelLabels,
   });
 
   final List<DigitalTrace?> traces;
@@ -85,6 +94,9 @@ class DigitalWaveformPainter extends CustomPainter {
   final ZoomState zoom;
   final DigitalDisplaySettings display;
   final bool digitalEnabled;
+
+  /// Optional custom names shown next to the D0–D15 lane labels.
+  final List<String?> channelLabels;
 
   /// Number of horizontal time divisions in the chart.
   static const int hDivisions = 14;
@@ -126,13 +138,15 @@ class DigitalWaveformPainter extends CustomPainter {
       math.max(0, size.width - labelGutter),
       size.height,
     );
+    final double laneTop = digitalMarkerBandHeight;
     final double laneAreaHeight = display.busEnabled
-        ? math.max(0.0, size.height - busStripHeightFor(traces))
-        : size.height;
-    _drawGrid(canvas, size, plotRect, laneAreaHeight);
-    _drawLabels(canvas, size, laneAreaHeight);
+        ? math.max(0.0, size.height - laneTop - busStripHeightFor(traces))
+        : math.max(0.0, size.height - laneTop);
+    final double laneBottom = laneTop + laneAreaHeight;
+    _drawGrid(canvas, size, plotRect, laneTop, laneAreaHeight);
+    _drawLabels(canvas, size, laneTop, laneAreaHeight);
     if (display.busEnabled) {
-      _drawBusSeparator(canvas, size, laneAreaHeight);
+      _drawBusSeparator(canvas, size, laneBottom);
     }
 
     if (!digitalEnabled) return;
@@ -143,7 +157,7 @@ class DigitalWaveformPainter extends CustomPainter {
         tdDiv <= 0 ||
         plotRect.width <= 0) {
       if (display.busEnabled) {
-        _drawBusEmpty(canvas, size, laneAreaHeight);
+        _drawBusEmpty(canvas, size, laneBottom);
       }
       return;
     }
@@ -159,7 +173,7 @@ class DigitalWaveformPainter extends CustomPainter {
 
     canvas.save();
     canvas.clipRect(
-      Rect.fromLTWH(plotRect.left, 0, plotRect.width, laneAreaHeight),
+      Rect.fromLTWH(plotRect.left, laneTop, plotRect.width, laneAreaHeight),
     );
     for (var channel = 0; channel < 16; channel++) {
       if (!channelVisible[channel]) continue;
@@ -170,7 +184,12 @@ class DigitalWaveformPainter extends CustomPainter {
         plotRect,
         trace,
         channel,
-        digitalChannelCenterY(channel, laneAreaHeight, channelOffsets[channel]),
+        laneTop +
+            digitalChannelCenterY(
+              channel,
+              laneAreaHeight,
+              channelOffsets[channel],
+            ),
         amplitude,
         tb,
         visibleTMin,
@@ -182,7 +201,7 @@ class DigitalWaveformPainter extends CustomPainter {
     canvas.restore();
 
     if (display.busEnabled) {
-      _drawBusStrip(canvas, size, laneAreaHeight, tb, visibleTMin, visibleTMax);
+      _drawBusStrip(canvas, size, laneBottom, tb, visibleTMin, visibleTMax);
     }
   }
 
@@ -190,6 +209,7 @@ class DigitalWaveformPainter extends CustomPainter {
     Canvas canvas,
     Size size,
     Rect plotRect,
+    double laneTop,
     double laneAreaHeight,
   ) {
     final major = Paint()
@@ -211,8 +231,8 @@ class DigitalWaveformPainter extends CustomPainter {
       final double x = plotRect.left + majorStep * division / 5;
       final bool isMajor = division % 5 == 0;
       canvas.drawLine(
-        Offset(x, plotRect.top),
-        Offset(x, laneAreaHeight),
+        Offset(x, laneTop),
+        Offset(x, laneTop + laneAreaHeight),
         isMajor ? major : minor,
       );
     }
@@ -220,7 +240,7 @@ class DigitalWaveformPainter extends CustomPainter {
     // Horizontal grid: 8 major divisions plus one guide per digital lane.
     final double majorYStep = laneAreaHeight / _vDivisions;
     for (var division = 0; division <= _vDivisions; division++) {
-      final double y = majorYStep * division;
+      final double y = laneTop + majorYStep * division;
       canvas.drawLine(
         Offset(plotRect.left, y),
         Offset(plotRect.right, y),
@@ -229,7 +249,7 @@ class DigitalWaveformPainter extends CustomPainter {
     }
     final double laneHeight = laneAreaHeight / 16;
     for (var laneIndex = 1; laneIndex < 16; laneIndex++) {
-      final double y = laneHeight * laneIndex;
+      final double y = laneTop + laneHeight * laneIndex;
       canvas.drawLine(
         Offset(plotRect.left, y),
         Offset(plotRect.right, y),
@@ -238,7 +258,12 @@ class DigitalWaveformPainter extends CustomPainter {
     }
   }
 
-  void _drawLabels(Canvas canvas, Size size, double laneAreaHeight) {
+  void _drawLabels(
+    Canvas canvas,
+    Size size,
+    double laneTop,
+    double laneAreaHeight,
+  ) {
     final double laneHeight = digitalLaneHeight(laneAreaHeight);
     final double fontSize = (laneHeight * 0.55).clamp(8.0, 11.0);
     for (var channel = 0; channel < 16; channel++) {
@@ -255,20 +280,53 @@ class DigitalWaveformPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final double centerY = digitalChannelCenterY(
-        channel,
-        laneAreaHeight,
-        channelOffsets[channel],
-      );
+      final double centerY =
+          laneTop +
+          digitalChannelCenterY(
+            channel,
+            laneAreaHeight,
+            channelOffsets[channel],
+          );
       painter.paint(canvas, Offset(6, centerY - painter.height / 2));
+
+      final String? name = channel < channelLabels.length
+          ? channelLabels[channel]
+          : null;
+      if (name == null || name.isEmpty) continue;
+      final TextPainter namePainter = TextPainter(
+        text: TextSpan(
+          text: name,
+          style: TextStyle(
+            color: color,
+            fontSize: fontSize,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final double left = labelGutter + 4.0;
+      final double top = centerY - namePainter.height / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            left - 3.0,
+            top - 1.0,
+            namePainter.width + 6.0,
+            namePainter.height + 2.0,
+          ),
+          const Radius.circular(3),
+        ),
+        Paint()..color = const Color(0xCC0A192F),
+      );
+      namePainter.paint(canvas, Offset(left, top));
     }
   }
 
   /// Draws the separator between the lane area and the bus value strip.
-  void _drawBusSeparator(Canvas canvas, Size size, double laneAreaHeight) {
+  void _drawBusSeparator(Canvas canvas, Size size, double laneBottom) {
     canvas.drawLine(
-      Offset(0, laneAreaHeight),
-      Offset(size.width, laneAreaHeight),
+      Offset(0, laneBottom),
+      Offset(size.width, laneBottom),
       Paint()
         ..color = Colors.white.withAlpha(48)
         ..strokeWidth = 1.0,
@@ -276,8 +334,8 @@ class DigitalWaveformPainter extends CustomPainter {
   }
 
   /// Draws a muted hint when the bus strip is enabled without values.
-  void _drawBusEmpty(Canvas canvas, Size size, double laneAreaHeight) {
-    final double centerY = laneAreaHeight + (size.height - laneAreaHeight) / 2;
+  void _drawBusEmpty(Canvas canvas, Size size, double laneBottom) {
+    final double centerY = laneBottom + (size.height - laneBottom) / 2;
     final painter = TextPainter(
       text: const TextSpan(
         text: '—',
@@ -285,9 +343,13 @@ class DigitalWaveformPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
+    final double plotWidth = math.max(0.0, size.width - labelGutter);
     painter.paint(
       canvas,
-      Offset((size.width - painter.width) / 2, centerY - painter.height / 2),
+      Offset(
+        labelGutter + (plotWidth - painter.width) / 2,
+        centerY - painter.height / 2,
+      ),
     );
   }
 
@@ -301,16 +363,16 @@ class DigitalWaveformPainter extends CustomPainter {
   void _drawBusStrip(
     Canvas canvas,
     Size size,
-    double laneAreaHeight,
+    double laneBottom,
     DigitalTimebase tb,
     double visibleTMin,
     double visibleTMax,
   ) {
-    final double stripHeight = size.height - laneAreaHeight;
+    final double stripHeight = size.height - laneBottom;
     if (stripHeight <= 0 || size.width <= 0) return;
     final List<DigitalBusGroup> groups = digitalBusGroupsWithData(traces);
     if (groups.isEmpty) {
-      _drawBusEmpty(canvas, size, laneAreaHeight);
+      _drawBusEmpty(canvas, size, laneBottom);
       return;
     }
 
@@ -318,21 +380,40 @@ class DigitalWaveformPainter extends CustomPainter {
       ..color = Colors.white.withAlpha(32)
       ..strokeWidth = 1.0;
     for (var row = 1; row < groups.length; row++) {
-      final double y = laneAreaHeight + row * busRowHeight;
+      final double y = laneBottom + row * busRowHeight;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), divider);
     }
 
     for (var row = 0; row < groups.length; row++) {
+      final double rowTop = laneBottom + row * busRowHeight;
+      _drawBusRowLabel(canvas, groups[row], rowTop);
       _drawBusRow(
         canvas,
         size,
         groups[row],
-        laneAreaHeight + row * busRowHeight,
+        rowTop,
         tb,
         visibleTMin,
         visibleTMax,
       );
     }
+  }
+
+  /// Draws the `L`/`H` group letter in the left gutter next to a bus row.
+  void _drawBusRowLabel(Canvas canvas, DigitalBusGroup group, double rowTop) {
+    final TextPainter painter = TextPainter(
+      text: TextSpan(
+        text: group == DigitalBusGroup.low ? 'L' : 'H',
+        style: const TextStyle(
+          color: _busTextColor,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final double centerY = rowTop + busRowHeight / 2;
+    painter.paint(canvas, Offset(8, centerY - painter.height / 2));
   }
 
   /// Draws the value badges of [group] inside the row starting at [rowTop].
@@ -345,7 +426,11 @@ class DigitalWaveformPainter extends CustomPainter {
     double visibleTMin,
     double visibleTMax,
   ) {
-    final int columns = size.width.ceil();
+    // The badges share the plot area with the traces so the values line up
+    // with the signals; the gutter stays free for the L/H row labels.
+    final double plotLeft = labelGutter;
+    final double plotWidth = math.max(0.0, size.width - plotLeft);
+    final int columns = plotWidth.ceil();
     final double span = visibleTMax - visibleTMin;
     if (columns <= 0 || span <= 0 || tb.pointCount <= 0) return;
 
@@ -397,7 +482,7 @@ class DigitalWaveformPainter extends CustomPainter {
     final double markerHalfWidth = chamfer * 0.72;
     final double markerHalfHeight = chamfer * 0.30;
     for (var index = 1; index < runStarts.length; index++) {
-      final double x = runStarts[index].toDouble();
+      final double x = plotLeft + runStarts[index].toDouble();
       final Path cell = Path()
         ..moveTo(x - chamfer, top)
         ..lineTo(x + chamfer, top)
@@ -426,8 +511,8 @@ class DigitalWaveformPainter extends CustomPainter {
         : group.bitCount;
     final double fontSize = (badgeHeight * 0.38).clamp(9.0, 13.0);
     for (var index = 0; index < runStarts.length; index++) {
-      final double left = runStarts[index].toDouble();
-      final double right = runEnds[index].toDouble();
+      final double left = plotLeft + runStarts[index].toDouble();
+      final double right = plotLeft + runEnds[index].toDouble();
       if (right - left < chamfer) continue;
       final double leftApex = left + apexInset;
       final double rightApex = right - apexInset;
@@ -675,7 +760,8 @@ class DigitalWaveformPainter extends CustomPainter {
         oldDelegate.zoom.zoomFactor != zoom.zoomFactor ||
         oldDelegate.zoom.panX != zoom.panX ||
         oldDelegate.display != display ||
-        oldDelegate.digitalEnabled != digitalEnabled;
+        oldDelegate.digitalEnabled != digitalEnabled ||
+        !listEquals(oldDelegate.channelLabels, channelLabels);
   }
 }
 
@@ -698,6 +784,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     required this.display,
     required this.digitalEnabled,
     required this.markerTimes,
+    required this.markerLabels,
     required this.markerDistanceFraction,
     required this.hoverChannel,
     required this.hoverX,
@@ -713,6 +800,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   final DigitalDisplaySettings display;
   final bool digitalEnabled;
   final List<double> markerTimes;
+  final List<String?> markerLabels;
   final double markerDistanceFraction;
   final int? hoverChannel;
   final double? hoverX;
@@ -728,12 +816,15 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
+    final double laneTop = digitalMarkerBandHeight;
     final double laneAreaHeight = display.busEnabled
         ? math.max(
             0.0,
-            size.height - DigitalWaveformPainter.busStripHeightFor(traces),
+            size.height -
+                laneTop -
+                DigitalWaveformPainter.busStripHeightFor(traces),
           )
-        : size.height;
+        : math.max(0.0, size.height - laneTop);
     final Rect plotRect = Rect.fromLTWH(
       DigitalWaveformPainter.labelGutter,
       0,
@@ -742,18 +833,27 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     );
     if (plotRect.width <= 0) return;
 
+    // Marker handles live in the band above the lanes, so hover annotations
+    // painted over the lanes can never cover them.
     canvas.save();
     canvas.clipRect(
-      Rect.fromLTWH(plotRect.left, 0, plotRect.width, laneAreaHeight),
+      Rect.fromLTWH(plotRect.left, 0, plotRect.width, size.height),
     );
-    _paintMarkers(canvas, plotRect, laneAreaHeight);
-    _paintHoverMeasurement(canvas, plotRect, laneAreaHeight);
+    _paintMarkers(canvas, plotRect, laneTop, laneAreaHeight);
+    canvas.restore();
+
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTWH(plotRect.left, laneTop, plotRect.width, laneAreaHeight),
+    );
+    _paintHoverMeasurement(canvas, plotRect, laneTop, laneAreaHeight);
     canvas.restore();
   }
 
   void _paintHoverMeasurement(
     Canvas canvas,
     Rect plotRect,
+    double laneTop,
     double laneAreaHeight,
   ) {
     final int? channel = hoverChannel;
@@ -782,15 +882,16 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     if (pulse == null) return;
 
     final double laneHeight = digitalLaneHeight(laneAreaHeight);
-    final double centerY = digitalChannelCenterY(
-      channel,
-      laneAreaHeight,
-      channelOffsets[channel],
-    );
+    final double centerY =
+        laneTop +
+        digitalChannelCenterY(channel, laneAreaHeight, channelOffsets[channel]);
     final double amplitude = laneHeight * display.traceHeightFraction;
-    final double topY = math.max(10.0, centerY - amplitude / 2 - _lineGap);
+    final double topY = math.max(
+      laneTop + 10.0,
+      centerY - amplitude / 2 - _lineGap,
+    );
     final double bottomY = math.min(
-      laneAreaHeight - 10.0,
+      laneTop + laneAreaHeight - 10.0,
       centerY + amplitude / 2 + _lineGap,
     );
     if (bottomY <= topY) return;
@@ -825,6 +926,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     final Rect highLabelBox = _drawSpan(
       canvas,
       plotRect,
+      laneTop,
       laneAreaHeight,
       highFirst ? firstX : middleX,
       highFirst ? middleX : lastX,
@@ -836,6 +938,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     final Rect lowLabelBox = _drawSpan(
       canvas,
       plotRect,
+      laneTop,
       laneAreaHeight,
       highFirst ? middleX : firstX,
       highFirst ? lastX : middleX,
@@ -857,8 +960,9 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
       // there is more room there) above them instead.
       const double gap = 6.0;
       final double infoHeight = info.height + 4.0;
-      final double spaceBelow = laneAreaHeight - lowLabelBox.bottom - gap;
-      final double spaceAbove = highLabelBox.top - gap;
+      final double spaceBelow =
+          laneTop + laneAreaHeight - lowLabelBox.bottom - gap;
+      final double spaceAbove = highLabelBox.top - laneTop - gap;
       final bool placeAbove =
           spaceBelow < infoHeight && spaceAbove > spaceBelow;
       final double infoCenterY = placeAbove
@@ -867,6 +971,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
       _drawLabelBox(
         canvas,
         plotRect,
+        laneTop,
         laneAreaHeight,
         (firstX + lastX) / 2,
         infoCenterY,
@@ -876,7 +981,12 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   }
 
   /// Draws the user's time markers and the distances between them.
-  void _paintMarkers(Canvas canvas, Rect plotRect, double laneAreaHeight) {
+  void _paintMarkers(
+    Canvas canvas,
+    Rect plotRect,
+    double laneTop,
+    double laneAreaHeight,
+  ) {
     if (markerTimes.isEmpty || tdDiv <= 0) return;
     final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
     final double span = range.max - range.min;
@@ -898,25 +1008,48 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         ..close();
       canvas.drawLine(
         Offset(x, handle.bottom),
-        Offset(x, laneAreaHeight),
+        Offset(x, laneTop + laneAreaHeight),
         linePaint,
       );
       canvas.drawPath(triangle, handlePaint);
-      final TextPainter number = TextPainter(
+    }
+
+    // Marker labels sit next to the handle inside the marker band.
+    final double labelCenterY = digitalMarkerBandHeight / 2.0;
+    for (var index = 0; index < markerTimes.length; index++) {
+      final String? text = index < markerLabels.length
+          ? markerLabels[index]
+          : null;
+      if (text == null || text.isEmpty) continue;
+      final double x = xForTime(markerTimes[index]);
+      final Rect handle = digitalMarkerTriangleRect(x);
+      final TextPainter label = TextPainter(
         text: TextSpan(
-          text: '${index + 1}',
+          text: text,
           style: const TextStyle(
-            color: Color(0xFF0A192F),
+            color: _markerColor,
             fontSize: 9,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      number.paint(
-        canvas,
-        Offset(handle.center.dx - number.width / 2, handle.top + 1),
+      final double boxWidth = label.width + 6.0;
+      final double left = math.min(
+        handle.right + 4.0,
+        plotRect.right - boxWidth - 2.0,
       );
+      final Rect box = Rect.fromLTWH(
+        left,
+        labelCenterY - label.height / 2 - 1.0,
+        boxWidth,
+        label.height + 2.0,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(box, const Radius.circular(3)),
+        Paint()..color = _labelBackground,
+      );
+      label.paint(canvas, Offset(left + 3.0, labelCenterY - label.height / 2));
     }
 
     if (markerTimes.length < 2) return;
@@ -936,6 +1069,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
       _drawSpan(
         canvas,
         plotRect,
+        laneTop,
         laneAreaHeight,
         left,
         right,
@@ -952,6 +1086,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   Rect _drawSpan(
     Canvas canvas,
     Rect plotRect,
+    double laneTop,
     double laneAreaHeight,
     double startX,
     double endX,
@@ -985,6 +1120,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     return _drawLabelBox(
       canvas,
       plotRect,
+      laneTop,
       laneAreaHeight,
       (left + right) / 2,
       centerY,
@@ -1011,6 +1147,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   Rect _drawLabelBox(
     Canvas canvas,
     Rect plotRect,
+    double laneTop,
     double laneAreaHeight,
     double centerX,
     double centerY,
@@ -1025,8 +1162,8 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         ? centerX.clamp(minCenter, maxCenter).toDouble()
         : plotRect.center.dx;
     final double halfHeight = height / 2;
-    final double minCenterY = halfHeight + 1.0;
-    final double maxCenterY = laneAreaHeight - halfHeight - 1.0;
+    final double minCenterY = laneTop + halfHeight + 1.0;
+    final double maxCenterY = laneTop + laneAreaHeight - halfHeight - 1.0;
     final double y = maxCenterY >= minCenterY
         ? centerY.clamp(minCenterY, maxCenterY).toDouble()
         : centerY;
@@ -1074,6 +1211,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         oldDelegate.display != display ||
         oldDelegate.digitalEnabled != digitalEnabled ||
         !listEquals(oldDelegate.markerTimes, markerTimes) ||
+        !listEquals(oldDelegate.markerLabels, markerLabels) ||
         oldDelegate.markerDistanceFraction != markerDistanceFraction ||
         oldDelegate.hoverChannel != hoverChannel ||
         oldDelegate.hoverX != hoverX;

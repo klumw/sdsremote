@@ -43,6 +43,41 @@ extension _HomeCursorsZoom on _OsciHomePageState {
     return null;
   }
 
+  /// Valid horizontal pan interval for the digital record at the current
+  /// zoom, so neither plot edge shows empty space beyond the acquisition.
+  ///
+  /// The record extent comes from the acquired timebase; the result is
+  /// clamped to the slider's 0–1 range. A degenerate interval is returned
+  /// when the visible window is wider than the record.
+  ({double min, double max})? _digitalPanXRange() {
+    final tb = _digitalController.timebase;
+    final double displaySpan =
+        _digitalController.tdDiv * DigitalWaveformPainter.hDivisions;
+    if (tb == null ||
+        tb.pointCount <= 1 ||
+        tb.sampleInterval <= 0 ||
+        displaySpan <= 0) {
+      return null;
+    }
+    final double visibleSpan = displaySpan / _zoomState.zoomFactor;
+    final double recordStart = tb.startTime;
+    final double recordEnd =
+        tb.startTime + (tb.pointCount - 1) * tb.sampleInterval;
+    final double minCenter = recordStart + visibleSpan / 2;
+    final double maxCenter = recordEnd - visibleSpan / 2;
+    if (maxCenter <= minCenter) return (min: 0.5, max: 0.5);
+    final double minPan =
+        (0.5 + (minCenter - _digitalController.trdl) / displaySpan)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final double maxPan =
+        (0.5 + (maxCenter - _digitalController.trdl) / displaySpan)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    if (maxPan <= minPan) return (min: 0.5, max: 0.5);
+    return (min: minPan, max: maxPan);
+  }
+
   void _onZoomFactorChanged(double factor) {
     _setState(() {
       // When zooming out completely to 1.0x, reset pan to center
@@ -52,12 +87,27 @@ extension _HomeCursorsZoom on _OsciHomePageState {
         panX: factor == 1.0 ? 0.5 : null,
         panY: factor == 1.0 ? 0.5 : null,
       );
+      if (_digitalAcquired && factor > 1.0) {
+        final range = _digitalPanXRange();
+        if (range != null) {
+          _zoomState = _zoomState.copyWith(
+            panX: _zoomState.panX.clamp(range.min, range.max).toDouble(),
+          );
+        }
+      }
     });
   }
 
   void _onPanXChanged(double panX) {
     _setState(() {
-      _zoomState = _zoomState.copyWith(panX: panX);
+      var next = panX;
+      if (_digitalAcquired) {
+        final range = _digitalPanXRange();
+        if (range != null) {
+          next = next.clamp(range.min, range.max).toDouble();
+        }
+      }
+      _zoomState = _zoomState.copyWith(panX: next);
     });
   }
 
@@ -68,6 +118,18 @@ extension _HomeCursorsZoom on _OsciHomePageState {
   }
 
   Widget _buildHorizontalPanSlider() {
+    double min = 0.0;
+    double max = 1.0;
+    if (_digitalAcquired) {
+      final range = _digitalPanXRange();
+      if (range != null) {
+        min = range.min;
+        max = range.max;
+      }
+    }
+    // No meaningful pan range (visible window covers the whole record).
+    if (max - min < 1e-6) return const SizedBox.shrink();
+    final double value = _zoomState.panX.clamp(min, max).toDouble();
     return Container(
       decoration: BoxDecoration(
         color: AppColors.scaffoldBackground.withValues(alpha: 0.8),
@@ -82,7 +144,12 @@ extension _HomeCursorsZoom on _OsciHomePageState {
           inactiveTrackColor: Colors.white24,
           thumbColor: Colors.cyanAccent,
         ),
-        child: Slider(value: _zoomState.panX, onChanged: _onPanXChanged),
+        child: Slider(
+          value: value,
+          min: min,
+          max: max,
+          onChanged: _onPanXChanged,
+        ),
       ),
     );
   }

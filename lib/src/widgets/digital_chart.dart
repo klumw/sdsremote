@@ -16,7 +16,11 @@ import '../waveform/waveform_models.dart' show ZoomState;
 /// wheel zooms the time axis through [onZoomChanged]. Hovering a data lane
 /// annotates both phase halves of the rectangular period under the pointer.
 /// Time markers ([markers]) are draggable vertical lines; right-clicking a
-/// marker handle opens the delete menu.
+/// marker handle opens the label/delete menu. Right-clicking a D0–D15 label
+/// in the gutter edits that channel's custom name. While zoomed, a horizontal
+/// drag anywhere pans the visible time window while a vertical drag on a lane
+/// still repositions that channel; when not zoomed, dragging a lane repositions
+/// the channel.
 class DigitalChart extends StatefulWidget {
   const DigitalChart({
     super.key,
@@ -30,11 +34,16 @@ class DigitalChart extends StatefulWidget {
     required this.display,
     required this.digitalEnabled,
     required this.markers,
+    required this.markerLabels,
     required this.markerDistanceFraction,
+    required this.channelLabels,
     required this.onMarkerMoved,
     required this.onMarkerDeleted,
     required this.onMarkerDistanceMoved,
+    required this.onMarkerLabelChanged,
+    required this.onChannelLabelChanged,
     required this.onZoomChanged,
+    required this.onPanXChanged,
     required this.onChannelRowChanged,
   });
 
@@ -48,11 +57,16 @@ class DigitalChart extends StatefulWidget {
   final DigitalDisplaySettings display;
   final bool digitalEnabled;
   final List<double> markers;
+  final List<String?> markerLabels;
   final double markerDistanceFraction;
+  final List<String?> channelLabels;
   final void Function(int markerIndex, double time) onMarkerMoved;
   final ValueChanged<int> onMarkerDeleted;
   final ValueChanged<double> onMarkerDistanceMoved;
+  final void Function(int markerIndex, String? label) onMarkerLabelChanged;
+  final void Function(int channel, String? label) onChannelLabelChanged;
   final ValueChanged<double> onZoomChanged;
+  final ValueChanged<double> onPanXChanged;
   final void Function(int channel, int targetRow) onChannelRowChanged;
 
   @override
@@ -70,6 +84,19 @@ class _DigitalChartState extends State<DigitalChart> {
   int? _draggingChannel;
   int? _draggingMarker;
   bool _draggingMarkerDistance = false;
+  bool _draggingView = false;
+  double _panDragStartPanX = 0.0;
+  double _panDragStartX = 0.0;
+
+  /// Pointer-down position of the current drag, used to decide between a
+  /// vertical lane drag and a horizontal view pan while zoomed.
+  Offset? _panDownPosition;
+
+  /// Pending zoomed drag: its start position and the lane under it. The
+  /// direction is decided on the first update, because the pan-start details
+  /// still report the pointer-down position.
+  Offset? _pendingDragStart;
+  int? _pendingDragChannel;
 
   /// Zoom target of the current frame, so several wheel events within one
   /// frame compound instead of overwriting each other before the parent
@@ -148,9 +175,10 @@ class _DigitalChartState extends State<DigitalChart> {
             ? math.max(
                 0.0,
                 size.height -
+                    digitalMarkerBandHeight -
                     DigitalWaveformPainter.busStripHeightFor(widget.traces),
               )
-            : size.height;
+            : math.max(0.0, size.height - digitalMarkerBandHeight);
         final laneHeight = digitalLaneHeight(laneAreaHeight);
         return Listener(
           onPointerSignal: _onPointerSignal,
@@ -158,14 +186,33 @@ class _DigitalChartState extends State<DigitalChart> {
             cursor:
                 _draggingChannel != null ||
                     _draggingMarker != null ||
-                    _draggingMarkerDistance
+                    _draggingMarkerDistance ||
+                    _draggingView ||
+                    _pendingDragStart != null
                 ? SystemMouseCursors.grabbing
                 : SystemMouseCursors.basic,
             onHover: (event) => _onHover(event, laneAreaHeight, laneHeight),
             onExit: (_) => _clearHover(),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              onPanDown: (details) {
+                _panDownPosition = details.localPosition;
+              },
               onSecondaryTapUp: (details) {
+                if (details.localPosition.dx <
+                    DigitalWaveformPainter.labelGutter) {
+                  final channel = _channelAtLane(
+                    details.localPosition.dy,
+                    laneAreaHeight,
+                    laneHeight,
+                  );
+                  if (channel != null) {
+                    unawaited(
+                      _showChannelLabelMenu(details.globalPosition, channel),
+                    );
+                  }
+                  return;
+                }
                 final markerIndex = _hitMarker(
                   details.localPosition,
                   size.width,
@@ -195,6 +242,23 @@ class _DigitalChartState extends State<DigitalChart> {
                   setState(() => _draggingMarkerDistance = true);
                   return;
                 }
+                // While zoomed, defer the drag mode to the first update: the
+                // pan-start details still carry the pointer-down position, so
+                // the movement direction is not known yet.
+                if (widget.zoom.zoomFactor > 1.0) {
+                  final Offset start =
+                      _panDownPosition ?? details.localPosition;
+                  final int? channel = _hitTestChannel(
+                    start.dy,
+                    laneAreaHeight,
+                    laneHeight,
+                  );
+                  setState(() {
+                    _pendingDragStart = start;
+                    _pendingDragChannel = channel;
+                  });
+                  return;
+                }
                 final channel = _hitTestChannel(
                   details.localPosition.dy,
                   laneAreaHeight,
@@ -204,6 +268,26 @@ class _DigitalChartState extends State<DigitalChart> {
                 setState(() => _draggingChannel = channel);
               },
               onPanUpdate: (details) {
+                final Offset? pendingStart = _pendingDragStart;
+                if (pendingStart != null) {
+                  final Offset delta = details.localPosition - pendingStart;
+                  if (delta.dx.abs() < 2.0 && delta.dy.abs() < 2.0) return;
+                  final int? pendingChannel = _pendingDragChannel;
+                  setState(() {
+                    _pendingDragStart = null;
+                    _pendingDragChannel = null;
+                    if (pendingChannel != null &&
+                        delta.dy.abs() > delta.dx.abs()) {
+                      _draggingChannel = pendingChannel;
+                    } else {
+                      _draggingView = true;
+                      _panDragStartPanX = widget.zoom.panX;
+                      _panDragStartX = pendingStart.dx;
+                      _hoverChannel = null;
+                      _hoverX = null;
+                    }
+                  });
+                }
                 final marker = _draggingMarker;
                 if (marker != null) {
                   final time = _timeForX(details.localPosition.dx, size.width);
@@ -218,15 +302,32 @@ class _DigitalChartState extends State<DigitalChart> {
                   }
                   return;
                 }
-                final channel = _draggingChannel;
-                if (channel == null ||
-                    laneHeight <= 0 ||
-                    details.localPosition.dy >= laneAreaHeight) {
+                if (_draggingView) {
+                  final double plotWidth =
+                      size.width - DigitalWaveformPainter.labelGutter;
+                  if (plotWidth > 0) {
+                    final double dx = details.localPosition.dx - _panDragStartX;
+                    // Moving the content right shows earlier times.
+                    final double nextPanX =
+                        _panDragStartPanX -
+                        dx / plotWidth / widget.zoom.zoomFactor;
+                    widget.onPanXChanged(nextPanX);
+                  }
                   return;
                 }
-                final row = (details.localPosition.dy / laneHeight)
-                    .floor()
-                    .clamp(0, digitalLaneCount - 1);
+                final channel = _draggingChannel;
+                final double laneY =
+                    details.localPosition.dy - digitalMarkerBandHeight;
+                if (channel == null ||
+                    laneHeight <= 0 ||
+                    laneY < 0 ||
+                    laneY >= laneAreaHeight) {
+                  return;
+                }
+                final row = (laneY / laneHeight).floor().clamp(
+                  0,
+                  digitalLaneCount - 1,
+                );
                 widget.onChannelRowChanged(channel, row);
               },
               onPanEnd: (_) => _stopDrag(),
@@ -247,6 +348,9 @@ class _DigitalChartState extends State<DigitalChart> {
                           zoom: widget.zoom,
                           display: widget.display,
                           digitalEnabled: widget.digitalEnabled,
+                          // Copy so in-place label edits invalidate the
+                          // painter's shouldRepaint comparison.
+                          channelLabels: List<String?>.of(widget.channelLabels),
                         ),
                         child: const SizedBox.expand(),
                       ),
@@ -268,6 +372,7 @@ class _DigitalChartState extends State<DigitalChart> {
                           // Copy so in-place marker edits invalidate the
                           // painter's shouldRepaint comparison.
                           markerTimes: List<double>.of(widget.markers),
+                          markerLabels: List<String?>.of(widget.markerLabels),
                           markerDistanceFraction: widget.markerDistanceFraction,
                           hoverChannel: _hoverChannel,
                           hoverX: _hoverX,
@@ -287,13 +392,18 @@ class _DigitalChartState extends State<DigitalChart> {
   void _stopDrag() {
     if (_draggingChannel == null &&
         _draggingMarker == null &&
-        !_draggingMarkerDistance) {
+        !_draggingMarkerDistance &&
+        !_draggingView &&
+        _pendingDragStart == null) {
       return;
     }
     setState(() {
       _draggingChannel = null;
       _draggingMarker = null;
       _draggingMarkerDistance = false;
+      _draggingView = false;
+      _pendingDragStart = null;
+      _pendingDragChannel = null;
     });
   }
 
@@ -334,7 +444,9 @@ class _DigitalChartState extends State<DigitalChart> {
   /// any. Markers take priority over channel lane dragging.
   int? _hitMarker(Offset local, double width, double laneAreaHeight) {
     final double plotWidth = width - DigitalWaveformPainter.labelGutter;
-    if (plotWidth <= 0 || local.dy > laneAreaHeight) return null;
+    if (plotWidth <= 0 || local.dy > digitalMarkerBandHeight + laneAreaHeight) {
+      return null;
+    }
     final range = digitalVisibleTimeRange(
       widget.tdDiv,
       widget.trdl,
@@ -372,36 +484,138 @@ class _DigitalChartState extends State<DigitalChart> {
     return range.min + fraction * span;
   }
 
+  String? _markerLabel(int index) =>
+      index >= 0 && index < widget.markerLabels.length
+      ? widget.markerLabels[index]
+      : null;
+
+  String? _channelLabel(int channel) =>
+      channel >= 0 && channel < widget.channelLabels.length
+      ? widget.channelLabels[channel]
+      : null;
+
+  Widget _menuRow(IconData icon, String text) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [Icon(icon, size: 16), const SizedBox(width: 8), Text(text)],
+  );
+
+  /// Channel occupying the lane under [y], independent of its visibility so
+  /// hidden channels can be labelled too.
+  int? _channelAtLane(double y, double laneAreaHeight, double laneHeight) {
+    final double laneY = y - digitalMarkerBandHeight;
+    if (laneHeight <= 0 || laneY < 0 || laneY >= laneAreaHeight) return null;
+    final int row = (laneY / laneHeight).floor().clamp(0, digitalLaneCount - 1);
+    for (var channel = 0; channel < 16; channel++) {
+      final double offset = widget.channelOffsets[channel];
+      final int channelRow = channel + (offset.isFinite ? offset.round() : 0);
+      if (channelRow == row) return channel;
+    }
+    return null;
+  }
+
   Future<void> _showMarkerMenu(Offset globalPosition, int markerIndex) async {
     final RenderObject? overlay = Overlay.of(
       context,
     ).context.findRenderObject();
     if (overlay is! RenderBox) return;
-    final int? selected = await showMenu<int>(
+    final String? current = _markerLabel(markerIndex);
+    final bool hasLabel = current != null && current.isNotEmpty;
+    final String? selected = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
         Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
         Offset.zero & overlay.size,
       ),
-      items: <PopupMenuEntry<int>>[
-        PopupMenuItem<int>(
-          value: markerIndex,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.delete_outline, size: 16),
-              const SizedBox(width: 8),
-              Text('Delete marker ${markerIndex + 1}'),
-            ],
+      items: <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'edit-label',
+          child: _menuRow(
+            Icons.label_outline,
+            hasLabel ? 'Edit label…' : 'Add label…',
           ),
+        ),
+        if (hasLabel)
+          PopupMenuItem<String>(
+            value: 'delete-label',
+            child: _menuRow(Icons.label_off_outlined, 'Delete label'),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          value: 'delete-marker',
+          child: _menuRow(Icons.delete_outline, 'Delete marker'),
         ),
       ],
     );
-    if (selected != null) widget.onMarkerDeleted(selected);
+    if (selected == null || !mounted) return;
+    if (selected == 'edit-label') {
+      final String? label = await _promptLabel(
+        'Label for marker ${markerIndex + 1}',
+        current,
+      );
+      if (!mounted) return;
+      if (label != null) {
+        widget.onMarkerLabelChanged(markerIndex, label.isEmpty ? null : label);
+      }
+    } else if (selected == 'delete-label') {
+      widget.onMarkerLabelChanged(markerIndex, null);
+    } else if (selected == 'delete-marker') {
+      widget.onMarkerDeleted(markerIndex);
+    }
+  }
+
+  Future<void> _showChannelLabelMenu(Offset globalPosition, int channel) async {
+    final RenderObject? overlay = Overlay.of(
+      context,
+    ).context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final String? current = _channelLabel(channel);
+    final bool hasLabel = current != null && current.isNotEmpty;
+    final String? selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+        Offset.zero & overlay.size,
+      ),
+      items: <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'edit-label',
+          child: _menuRow(
+            Icons.label_outline,
+            hasLabel ? 'Edit label…' : 'Add label…',
+          ),
+        ),
+        if (hasLabel)
+          PopupMenuItem<String>(
+            value: 'delete-label',
+            child: _menuRow(Icons.label_off_outlined, 'Delete label'),
+          ),
+      ],
+    );
+    if (selected == null || !mounted) return;
+    if (selected == 'edit-label') {
+      final String? label = await _promptLabel('Label for D$channel', current);
+      if (!mounted) return;
+      if (label != null) {
+        widget.onChannelLabelChanged(channel, label.isEmpty ? null : label);
+      }
+    } else if (selected == 'delete-label') {
+      widget.onChannelLabelChanged(channel, null);
+    }
+  }
+
+  /// Prompts for a label text. Returns `null` when cancelled, otherwise the
+  /// trimmed text; an empty result means the caller should delete the label.
+  Future<String?> _promptLabel(String title, String? initial) async {
+    final String? result = await showDialog<String>(
+      context: context,
+      builder: (context) => _LabelDialog(title: title, initial: initial ?? ''),
+    );
+    return result?.trim();
   }
 
   int? _hitTestChannel(double y, double height, double laneHeight) {
-    if (laneHeight <= 0 || y < 0 || y >= height) return null;
+    final double laneY = y - digitalMarkerBandHeight;
+    if (laneHeight <= 0 || laneY < 0 || laneY >= height) return null;
     int? best;
     var bestDistance = laneHeight * 0.75;
     for (var channel = 0; channel < 16; channel++) {
@@ -411,12 +625,62 @@ class _DigitalChartState extends State<DigitalChart> {
         height,
         widget.channelOffsets[channel],
       );
-      final distance = (y - center).abs();
+      final distance = (laneY - center).abs();
       if (distance < bestDistance) {
         bestDistance = distance;
         best = channel;
       }
     }
     return best;
+  }
+}
+
+/// Dialog that owns its [TextEditingController], so the controller outlives
+/// the dialog's exit animation and the [TextField] unmount.
+class _LabelDialog extends StatefulWidget {
+  const _LabelDialog({required this.title, required this.initial});
+
+  final String title;
+  final String initial;
+
+  @override
+  State<_LabelDialog> createState() => _LabelDialogState();
+}
+
+class _LabelDialogState extends State<_LabelDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 24,
+        decoration: const InputDecoration(
+          hintText: 'Label text',
+          counterText: '',
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('OK')),
+      ],
+    );
   }
 }

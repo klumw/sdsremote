@@ -6,6 +6,44 @@ part of 'home_page.dart';
 /// Maximum number of user-placed digital time markers.
 const int _maxDigitalMarkers = 4;
 
+/// 1-2-5 timebase sequence from 1 ns/div to 100 s/div.
+const List<double> _digitalTimebaseSteps = <double>[
+  1e-9,
+  2e-9,
+  5e-9,
+  10e-9,
+  20e-9,
+  50e-9,
+  100e-9,
+  200e-9,
+  500e-9,
+  1e-6,
+  2e-6,
+  5e-6,
+  10e-6,
+  20e-6,
+  50e-6,
+  100e-6,
+  200e-6,
+  500e-6,
+  1e-3,
+  2e-3,
+  5e-3,
+  10e-3,
+  20e-3,
+  50e-3,
+  100e-3,
+  200e-3,
+  500e-3,
+  1.0,
+  2.0,
+  5.0,
+  10.0,
+  20.0,
+  50.0,
+  100.0,
+];
+
 extension _HomeDigitalView on _OsciHomePageState {
   bool get _canControlDigital =>
       _isOnline && !_isMacroPlaying && !_digitalController.isAcquiringDigital;
@@ -44,11 +82,16 @@ extension _HomeDigitalView on _OsciHomePageState {
                     display: controller.display,
                     digitalEnabled: controller.digitalEnabled,
                     markers: _digitalMarkers,
+                    markerLabels: _digitalMarkerLabels,
                     markerDistanceFraction: _digitalMarkerDistanceFraction,
+                    channelLabels: _digitalChannelLabels,
                     onMarkerMoved: _moveDigitalMarker,
                     onMarkerDeleted: _deleteDigitalMarker,
                     onMarkerDistanceMoved: _setDigitalMarkerDistanceFraction,
+                    onMarkerLabelChanged: _setDigitalMarkerLabel,
+                    onChannelLabelChanged: _setDigitalChannelLabel,
                     onZoomChanged: _onZoomFactorChanged,
+                    onPanXChanged: _onPanXChanged,
                     onChannelRowChanged: _setDigitalChannelRow,
                   ),
                 ),
@@ -144,11 +187,14 @@ extension _HomeDigitalView on _OsciHomePageState {
                       _formatDigitalPoints(controller.recordPoints),
                       tooltip: 'Record',
                     ),
-                    const SizedBox(width: 8),
-                    _digitalStatusChip(
-                      _formatDigitalPoints(controller.transferredPoints),
-                      tooltip: 'Transferred',
-                    ),
+                    if (controller.transferredPoints !=
+                        controller.recordPoints) ...[
+                      const SizedBox(width: 8),
+                      _digitalStatusChip(
+                        _formatDigitalPoints(controller.transferredPoints),
+                        tooltip: 'Transferred',
+                      ),
+                    ],
                     const SizedBox(width: 8),
                     _digitalStatusChip(
                       _formatDigitalTimebase(controller.tdDiv),
@@ -169,8 +215,6 @@ extension _HomeDigitalView on _OsciHomePageState {
             _buildDigitalPositionResetButton(),
             const SizedBox(width: 10),
             _buildDigitalCompactRowsSwitch(),
-            const SizedBox(width: 10),
-            _buildDigitalBusSwitch(),
             const SizedBox(width: 12),
             _buildDigitalRefreshButton(),
           ],
@@ -214,15 +258,19 @@ extension _HomeDigitalView on _OsciHomePageState {
     );
   }
 
+  /// Whether the Reset button has anything to clear.
+  bool get _hasDigitalResetTarget =>
+      _digitalController.hasCustomOffsets ||
+      _digitalController.hasSelection ||
+      _digitalMarkers.isNotEmpty ||
+      _digitalChannelLabels.any((label) => label != null && label.isNotEmpty);
+
   Widget _buildDigitalPositionResetButton() {
-    final controller = _digitalController;
     return Tooltip(
-      message: 'Reset channel positions',
+      message: 'Reset digital view',
       child: TextButton.icon(
-        key: const ValueKey('digital-header-reset-positions'),
-        onPressed: controller.hasCustomOffsets
-            ? _resetDigitalChannelOffsets
-            : null,
+        key: const ValueKey('digital-header-reset'),
+        onPressed: _hasDigitalResetTarget ? _resetDigitalView : null,
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           minimumSize: const Size(0, 40),
@@ -235,7 +283,7 @@ extension _HomeDigitalView on _OsciHomePageState {
           ),
         ),
         icon: const Icon(Icons.restart_alt, size: 14),
-        label: const Text('Reset positions', style: TextStyle(fontSize: 10)),
+        label: const Text('Reset', style: TextStyle(fontSize: 10)),
       ),
     );
   }
@@ -257,29 +305,6 @@ extension _HomeDigitalView on _OsciHomePageState {
             activeThumbColor: Colors.cyanAccent,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onChanged: _setCompactDigitalRows,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDigitalBusSwitch() {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text(
-          'Show Bus',
-          style: TextStyle(color: Colors.white54, fontSize: 10),
-        ),
-        const SizedBox(width: 4),
-        Tooltip(
-          message: 'Show bus values',
-          child: Switch(
-            key: const ValueKey('digital-bus-switch'),
-            value: _digitalController.display.busEnabled,
-            activeThumbColor: Colors.cyanAccent,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: _setDigitalBusEnabled,
           ),
         ),
       ],
@@ -488,6 +513,42 @@ extension _HomeDigitalView on _OsciHomePageState {
     }
   }
 
+  /// Steps the scope timebase through the 1-2-5 sequence and refreshes the
+  /// digital record.
+  Future<void> _stepDigitalTimebase(int direction) async {
+    if (!_canControlDigital) return;
+    final double current = _digitalController.tdDiv;
+    if (current <= 0) return;
+    var index = _digitalTimebaseSteps.indexWhere(
+      (value) => (value - current).abs() <= current * 0.01,
+    );
+    if (index < 0) {
+      // A readback that is not exactly on the sequence: start at the next
+      // step that is not smaller than the current value.
+      index = _digitalTimebaseSteps.indexWhere((value) => value >= current);
+      if (index < 0) index = _digitalTimebaseSteps.length - 1;
+      if (direction < 0 && _digitalTimebaseSteps[index] > current) {
+        index = (index - 1).clamp(0, _digitalTimebaseSteps.length - 1);
+      }
+    } else {
+      index = (index + direction).clamp(0, _digitalTimebaseSteps.length - 1);
+    }
+    final double next = _digitalTimebaseSteps[index];
+    if ((next - current).abs() <= current * 1e-6) return;
+    final String value = next.toStringAsExponential(2).toUpperCase();
+    if (!await _sendCommand('TDIV $value')) return;
+    _setState(() {
+      _digitalController.tdDiv = next;
+    });
+    if (!mounted || !_digitalController.digitalEnabled) return;
+    // Let the instrument apply the new timebase before reading the record.
+    await Future.delayed(
+      const Duration(milliseconds: _OsciHomePageState._refreshDelayMs),
+    );
+    if (!mounted || _digitalController.isAcquiringDigital) return;
+    await _acquireDigital();
+  }
+
   Future<void> _setDigitalLogicFamily(
     int group,
     DigitalLogicFamily family,
@@ -553,6 +614,26 @@ extension _HomeDigitalView on _OsciHomePageState {
     }
     _setState(() {
       _digitalMarkers.add(time.clamp(minTime, maxTime).toDouble());
+      _digitalMarkerLabels.add(null);
+    });
+  }
+
+  void _setDigitalMarkerLabel(int index, String? label) {
+    if (index < 0 || index >= _digitalMarkers.length) return;
+    _setState(() {
+      if (index >= _digitalMarkerLabels.length) {
+        _digitalMarkerLabels.addAll(
+          List<String?>.filled(index + 1 - _digitalMarkerLabels.length, null),
+        );
+      }
+      _digitalMarkerLabels[index] = label;
+    });
+  }
+
+  void _setDigitalChannelLabel(int channel, String? label) {
+    if (channel < 0 || channel >= _digitalChannelLabels.length) return;
+    _setState(() {
+      _digitalChannelLabels[channel] = label;
     });
   }
 
@@ -567,6 +648,9 @@ extension _HomeDigitalView on _OsciHomePageState {
     if (index < 0 || index >= _digitalMarkers.length) return;
     _setState(() {
       _digitalMarkers.removeAt(index);
+      if (index < _digitalMarkerLabels.length) {
+        _digitalMarkerLabels.removeAt(index);
+      }
     });
   }
 
@@ -580,8 +664,18 @@ extension _HomeDigitalView on _OsciHomePageState {
     _setState(() => _digitalController.moveChannelToRow(channel, targetRow));
   }
 
-  void _resetDigitalChannelOffsets() {
-    _setState(() => _digitalController.resetChannelOffsets());
+  /// Full digital reset: channel positions, active data lines, marker data
+  /// and labels.
+  void _resetDigitalView() {
+    _setState(() {
+      _digitalController.resetChannelOffsets();
+      _digitalController.setChannelRangeVisible(0, 15, false);
+      _digitalMarkers.clear();
+      _digitalMarkerLabels.clear();
+      _digitalChannelLabels.fillRange(0, 16, null);
+    });
+    unawaited(_persistDigitalChannelVisibility());
+    unawaited(_persistDigitalAnnotations());
   }
 
   Future<void> _readDigitalDeviceState() async {

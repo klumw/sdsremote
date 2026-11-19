@@ -94,6 +94,10 @@ extension _HomeInitConfig on _OsciHomePageState {
     final digitalChannelVisibility = await AppPreferences.getString(
       'digital_channel_visibility',
     );
+    final digitalMarkers = await AppPreferences.getString('digital_markers');
+    final digitalChannelLabels = await AppPreferences.getString(
+      'digital_channel_labels',
+    );
     final screenSettings = await ScreenSettingsStore.load();
     _setState(() {
       _ipAddress = ip ?? '192.168.1.100';
@@ -111,6 +115,7 @@ extension _HomeInitConfig on _OsciHomePageState {
       _sigGenPort = sigGenPort;
       _screenSettings = screenSettings;
       _restoreDigitalChannelVisibility(digitalChannelVisibility);
+      _restoreDigitalAnnotations(digitalMarkers, digitalChannelLabels);
     });
     await _spectrumController.loadSettings();
   }
@@ -147,6 +152,68 @@ extension _HomeInitConfig on _OsciHomePageState {
       'digital_channel_visibility',
       _digitalChannelVisibilityPreference(),
     );
+  }
+
+  String _digitalMarkersPreference() => jsonEncode([
+    for (var index = 0; index < _digitalMarkers.length; index++)
+      {
+        'time': _digitalMarkers[index],
+        'label': index < _digitalMarkerLabels.length
+            ? _digitalMarkerLabels[index]
+            : null,
+      },
+  ]);
+
+  String _digitalChannelLabelsPreference() => jsonEncode(_digitalChannelLabels);
+
+  /// Persists marker positions/labels and the D0–D15 labels.
+  Future<void> _persistDigitalAnnotations() async {
+    await AppPreferences.setAll(<String, dynamic>{
+      'digital_markers': _digitalMarkersPreference(),
+      'digital_channel_labels': _digitalChannelLabelsPreference(),
+    });
+  }
+
+  /// Restores marker positions/labels and the D0–D15 labels. Malformed
+  /// persisted state is ignored.
+  void _restoreDigitalAnnotations(String? markersJson, String? labelsJson) {
+    if (markersJson != null) {
+      try {
+        final dynamic decoded = jsonDecode(markersJson);
+        if (decoded is List) {
+          _digitalMarkers.clear();
+          _digitalMarkerLabels.clear();
+          for (final dynamic entry in decoded) {
+            if (_digitalMarkers.length >= _maxDigitalMarkers) break;
+            if (entry is! Map) continue;
+            final dynamic time = entry['time'];
+            if (time is! num) continue;
+            _digitalMarkers.add(time.toDouble());
+            final dynamic label = entry['label'];
+            _digitalMarkerLabels.add(
+              label is String && label.isNotEmpty ? label : null,
+            );
+          }
+        }
+      } catch (_) {
+        // Ignore malformed persisted state.
+      }
+    }
+    if (labelsJson != null) {
+      try {
+        final dynamic decoded = jsonDecode(labelsJson);
+        if (decoded is List && decoded.length == 16) {
+          for (var channel = 0; channel < 16; channel++) {
+            final dynamic value = decoded[channel];
+            _digitalChannelLabels[channel] = value is String && value.isNotEmpty
+                ? value
+                : null;
+          }
+        }
+      } catch (_) {
+        // Ignore malformed persisted state.
+      }
+    }
   }
 
   void _showConfigDialog(BuildContext context) {

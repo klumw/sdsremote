@@ -3850,7 +3850,7 @@
           "name": "type",
           "type": "enum",
           "allowed_values": [
-            "TTL", "CMOS", "LVCMOS3.3", "LVCMOS2.5", "CUSTOM"
+            "TTL", "CMOS", "LVCMOS33", "LVCMOS25", "CUSTOM"
           ]
         }
       ],

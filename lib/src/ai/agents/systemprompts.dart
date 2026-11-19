@@ -1441,7 +1441,7 @@ Query: `TRUART:TX?`
 
 **TSM** (THRESHOLD_MODE)
 Sets the threshold type for a digital channel group (4-channel models only, group H8 or L8).
-Exact command pattern: `<group>:TSM <type>` (group = L8, H8; type = TTL, CMOS, LVCMOS3.3, LVCMOS2.5, CUSTOM)
+Exact command pattern: `<group>:TSM <type>` (group = L8, H8; type = TTL, CMOS, LVCMOS33, LVCMOS25, CUSTOM)
 Query: `<group>:TSM?`
 
 **VOLTPRT** (Over voltage protection)  

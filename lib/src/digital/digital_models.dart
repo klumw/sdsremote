@@ -129,25 +129,29 @@ int digitalBusValue(
 enum DigitalLogicFamily {
   ttl('TTL', 'TTL'),
   cmos('CMOS', 'CMOS'),
-  lvcmos33('LVCMOS3.3', 'LVCMOS 3.3 V'),
-  lvcmos25('LVCMOS2.5', 'LVCMOS 2.5 V'),
+  lvcmos33('LVCMOS33', 'LVCMOS 3.3 V'),
+  lvcmos25('LVCMOS25', 'LVCMOS 2.5 V'),
   custom('CUSTOM', 'Custom');
 
   const DigitalLogicFamily(this.scpiValue, this.label);
 
-  /// Value used on the wire, e.g. `LVCMOS3.3`.
+  /// Value used on the wire, e.g. `LVCMOS33`.
   final String scpiValue;
 
   /// Human-readable label for the control panel.
   final String label;
 
   /// Parses a `TSM?` response such as `L8:TSM CUSTOM`.
+  ///
+  /// Comparison ignores dots so both the documented `LVCMOS33` keyword and a
+  /// `LVCMOS3.3` readback map to the same family.
   static DigitalLogicFamily? fromScpi(String raw) {
     var token = raw.trim().toUpperCase();
     final lastSpace = token.lastIndexOf(' ');
     if (lastSpace >= 0) token = token.substring(lastSpace + 1).trim();
+    token = token.replaceAll('.', '');
     for (final family in values) {
-      if (family.scpiValue == token) return family;
+      if (family.scpiValue.replaceAll('.', '') == token) return family;
     }
     return null;
   }
@@ -431,7 +435,7 @@ class DigitalRawData {
 class DigitalDisplaySettings {
   const DigitalDisplaySettings({
     this.compactRows = false,
-    this.busEnabled = true,
+    this.busEnabled = false,
     this.busFormat = DigitalBusFormat.hex,
   });
 

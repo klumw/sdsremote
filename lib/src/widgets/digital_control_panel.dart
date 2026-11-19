@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../digital/digital_models.dart';
+import '../waveform/waveform_measurements.dart' show formatTime;
 
 /// Right-hand control panel for the digital (MSO) view.
 ///
@@ -21,11 +22,15 @@ class DigitalControlPanel extends StatefulWidget {
     required this.highThreshold,
     required this.lastError,
     required this.display,
+    required this.timebase,
+    required this.onTimebaseStepUp,
+    required this.onTimebaseStepDown,
     required this.onDigitalEnabledChanged,
     required this.onChannelChanged,
     required this.onChannelGroupChanged,
     required this.onLogicFamilyChanged,
     required this.onCustomThresholdChanged,
+    required this.onBusEnabledChanged,
     required this.onBusFormatChanged,
   });
 
@@ -39,6 +44,11 @@ class DigitalControlPanel extends StatefulWidget {
   final String? lastError;
   final DigitalDisplaySettings display;
 
+  /// Current horizontal timebase in seconds per division.
+  final double timebase;
+  final VoidCallback onTimebaseStepUp;
+  final VoidCallback onTimebaseStepDown;
+
   final Future<void> Function(bool enabled) onDigitalEnabledChanged;
   final Future<void> Function(int channel, bool visible) onChannelChanged;
   final Future<void> Function(int first, int last, bool visible)
@@ -46,6 +56,7 @@ class DigitalControlPanel extends StatefulWidget {
   final Future<void> Function(int group, DigitalLogicFamily family)
   onLogicFamilyChanged;
   final Future<void> Function(int group, double volts) onCustomThresholdChanged;
+  final ValueChanged<bool> onBusEnabledChanged;
   final ValueChanged<DigitalBusFormat> onBusFormatChanged;
 
   @override
@@ -131,6 +142,8 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               const SizedBox(height: 16),
               _buildBusOptions(),
               const SizedBox(height: 16),
+              _buildHorizontalOptions(),
+              const SizedBox(height: 16),
               _buildThresholds(),
               if (widget.lastError != null) ...[
                 const SizedBox(height: 12),
@@ -162,14 +175,6 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ),
           ),
         ),
-        Text(
-          'off',
-          style: TextStyle(
-            color: widget.digitalEnabled ? Colors.white38 : Colors.white70,
-            fontSize: 11,
-          ),
-        ),
-        const SizedBox(width: 6),
         Switch(
           key: const ValueKey('digital-switch'),
           value: widget.digitalEnabled,
@@ -179,15 +184,91 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               ? (value) => unawaited(widget.onDigitalEnabledChanged(value))
               : null,
         ),
-        const SizedBox(width: 6),
-        Text(
-          'on',
+      ],
+    );
+  }
+
+  /// Horizontal timebase with up/down buttons (1-2-5 sequence, 1 ns…100 s).
+  Widget _buildHorizontalOptions() {
+    final bool enabled =
+        widget.isOnline && !widget.isAcquiring && widget.timebase > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Horizontal',
           style: TextStyle(
-            color: widget.digitalEnabled ? Colors.greenAccent : Colors.white38,
-            fontSize: 11,
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
           ),
         ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            _buildTimebaseArrowButton(
+              key: const ValueKey('digital-timebase-down'),
+              tooltip: 'Smaller time/div',
+              icon: Icons.keyboard_arrow_down,
+              enabled: enabled,
+              onPressed: widget.onTimebaseStepDown,
+            ),
+            const SizedBox(width: 30),
+            _buildTimebaseArrowButton(
+              key: const ValueKey('digital-timebase-up'),
+              tooltip: 'Larger time/div',
+              icon: Icons.keyboard_arrow_up,
+              enabled: enabled,
+              onPressed: widget.onTimebaseStepUp,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                widget.timebase > 0
+                    ? '${formatTime(widget.timebase)}/div'
+                    : '—',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
+    );
+  }
+
+  /// Timebase arrow button styled like the knob arrows in the control panel.
+  Widget _buildTimebaseArrowButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required bool enabled,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(4),
+          child: Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: const Color(0xFF1B2631),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xFF475569)),
+            ),
+            child: Icon(icon, size: 15, color: Colors.blueAccent),
+          ),
+        ),
+      ),
     );
   }
 
@@ -310,6 +391,30 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Row(
+          children: [
+            const Icon(Icons.view_column, size: 16, color: Colors.white70),
+            const SizedBox(width: 6),
+            const Expanded(
+              child: Text(
+                'Bus',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            Switch(
+              key: const ValueKey('digital-bus-switch'),
+              value: enabled,
+              activeThumbColor: Colors.cyanAccent,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: (value) => widget.onBusEnabledChanged(value),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
         DropdownButton<DigitalBusFormat>(
           key: const ValueKey('digital-bus-format'),
           value: widget.display.busFormat,

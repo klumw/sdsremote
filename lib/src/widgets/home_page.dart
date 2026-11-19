@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -320,6 +321,12 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   /// User-placed digital time markers in seconds (max. 4), in chart order.
   final List<double> _digitalMarkers = <double>[];
+
+  /// Optional labels shown next to the markers, parallel to [_digitalMarkers].
+  final List<String?> _digitalMarkerLabels = <String?>[];
+
+  /// Optional custom names shown next to the D0–D15 lane labels.
+  final List<String?> _digitalChannelLabels = List<String?>.filled(16, null);
 
   /// Vertical position of the marker distance row as a fraction of the lane
   /// area height (0 = top, 1 = bottom).
@@ -877,8 +884,14 @@ class _OsciHomePageState extends State<OsciHomePage>
     // flutter_controller_ = nullptr (engine shutdown) → PostQuitMessage(0)
     // — the proper, fast shutdown path.
     _stopBodeIfRunning();
-    // Remember the window geometry for the next launch.
+    // Remember the window geometry and the digital annotations for the next
+    // launch.
     await WindowStateStore.save();
+    try {
+      await _persistDigitalAnnotations();
+    } catch (_) {
+      // Never block the close on a persistence failure.
+    }
     // The generator outputs are deliberately left in their current state:
     // shutting them off here would also switch the channels off on the next
     // application start.
@@ -933,6 +946,11 @@ class _OsciHomePageState extends State<OsciHomePage>
                             highThreshold: _digitalController.highThreshold,
                             lastError: _digitalController.lastError,
                             display: _digitalController.display,
+                            timebase: _digitalController.tdDiv,
+                            onTimebaseStepUp: () =>
+                                unawaited(_stepDigitalTimebase(1)),
+                            onTimebaseStepDown: () =>
+                                unawaited(_stepDigitalTimebase(-1)),
                             onDigitalEnabledChanged: _setDigitalEnabled,
                             onChannelChanged: _setDigitalChannelVisible,
                             onChannelGroupChanged:
@@ -940,6 +958,7 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onLogicFamilyChanged: _setDigitalLogicFamily,
                             onCustomThresholdChanged:
                                 _setDigitalCustomThreshold,
+                            onBusEnabledChanged: _setDigitalBusEnabled,
                             onBusFormatChanged: _setDigitalBusFormat,
                           )
                         else if (_waveformAcquired &&
