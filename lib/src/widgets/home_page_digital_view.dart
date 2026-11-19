@@ -40,6 +40,7 @@ extension _HomeDigitalView on _OsciHomePageState {
                     zoom: _zoomState,
                     display: controller.display,
                     digitalEnabled: controller.digitalEnabled,
+                    onZoomChanged: _onZoomFactorChanged,
                     onChannelRowChanged: _setDigitalChannelRow,
                   ),
                 ),
@@ -478,14 +479,6 @@ extension _HomeDigitalView on _OsciHomePageState {
     _setState(() {
       _digitalController.setDisplay(
         _digitalController.display.copyWith(busEnabled: enabled),
-      );
-    });
-  }
-
-  void _setDigitalBusGroup(DigitalBusGroup group) {
-    _setState(() {
-      _digitalController.setDisplay(
-        _digitalController.display.copyWith(busGroup: group),
       );
     });
   }

@@ -925,7 +925,6 @@ class _OsciHomePageState extends State<OsciHomePage>
                             highThreshold: _digitalController.highThreshold,
                             lastError: _digitalController.lastError,
                             display: _digitalController.display,
-                            zoomFactor: _zoomState.zoomFactor,
                             onDigitalEnabledChanged: _setDigitalEnabled,
                             onChannelChanged: _setDigitalChannelVisible,
                             onChannelGroupChanged:
@@ -933,9 +932,7 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onLogicFamilyChanged: _setDigitalLogicFamily,
                             onCustomThresholdChanged:
                                 _setDigitalCustomThreshold,
-                            onBusGroupChanged: _setDigitalBusGroup,
                             onBusFormatChanged: _setDigitalBusFormat,
-                            onZoomChanged: _onZoomFactorChanged,
                           )
                         else if (_waveformAcquired &&
                             _activePanel == ActivePanel.none &&

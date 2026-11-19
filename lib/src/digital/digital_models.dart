@@ -26,14 +26,14 @@ const List<Color> digitalChannelColors = [
 ];
 
 /// Channel group shown in the digital bus strip.
+///
+/// The low group is drawn as the upper row, the high group as the lower row.
 enum DigitalBusGroup {
-  all('D0–D15', 0, 15),
-  low('D0–D7', 0, 7),
-  high('D8–D15', 8, 15);
+  low(0, 7),
+  high(8, 15);
 
-  const DigitalBusGroup(this.label, this.firstChannel, this.lastChannel);
+  const DigitalBusGroup(this.firstChannel, this.lastChannel);
 
-  final String label;
   final int firstChannel;
   final int lastChannel;
 
@@ -73,6 +73,33 @@ bool digitalBusHasData(List<DigitalTrace?> traces, DigitalBusGroup group) {
     if (traces[channel] != null) return true;
   }
   return false;
+}
+
+/// Groups that have at least one decoded data line, in display order (low
+/// bus first).
+List<DigitalBusGroup> digitalBusGroupsWithData(List<DigitalTrace?> traces) => [
+  for (final group in DigitalBusGroup.values)
+    if (digitalBusHasData(traces, group)) group,
+];
+
+/// Number of bus bits that can carry a value in [group].
+///
+/// Only channels with a decoded trace are counted, and only those at or
+/// below the highest active channel. Channels above it can contribute
+/// leading zeros only, so the binary bus display suppresses them: with
+/// D0–D2 active, three digits are shown.
+int digitalBusActiveBitCount(
+  List<DigitalTrace?> traces,
+  DigitalBusGroup group,
+) {
+  for (
+    var channel = group.lastChannel;
+    channel >= group.firstChannel;
+    channel--
+  ) {
+    if (traces[channel] != null) return channel - group.firstChannel + 1;
+  }
+  return 0;
 }
 
 /// Bus value at [sample]; D0 (or D8 in the high group) is the least
@@ -335,13 +362,11 @@ class DigitalDisplaySettings {
   const DigitalDisplaySettings({
     this.compactRows = false,
     this.busEnabled = true,
-    this.busGroup = DigitalBusGroup.all,
     this.busFormat = DigitalBusFormat.hex,
   });
 
   final bool compactRows;
   final bool busEnabled;
-  final DigitalBusGroup busGroup;
   final DigitalBusFormat busFormat;
 
   double get traceHeightFraction => compactRows ? 0.35 : 0.55;
@@ -349,12 +374,10 @@ class DigitalDisplaySettings {
   DigitalDisplaySettings copyWith({
     bool? compactRows,
     bool? busEnabled,
-    DigitalBusGroup? busGroup,
     DigitalBusFormat? busFormat,
   }) => DigitalDisplaySettings(
     compactRows: compactRows ?? this.compactRows,
     busEnabled: busEnabled ?? this.busEnabled,
-    busGroup: busGroup ?? this.busGroup,
     busFormat: busFormat ?? this.busFormat,
   );
 
@@ -363,9 +386,8 @@ class DigitalDisplaySettings {
       other is DigitalDisplaySettings &&
       other.compactRows == compactRows &&
       other.busEnabled == busEnabled &&
-      other.busGroup == busGroup &&
       other.busFormat == busFormat;
 
   @override
-  int get hashCode => Object.hash(compactRows, busEnabled, busGroup, busFormat);
+  int get hashCode => Object.hash(compactRows, busEnabled, busFormat);
 }

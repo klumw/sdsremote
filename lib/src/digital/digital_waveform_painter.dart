@@ -53,8 +53,25 @@ class DigitalWaveformPainter extends CustomPainter {
   static const int _vDivisions = 8;
   static const double _labelGutter = 42.0;
 
-  /// Height of the bus value strip at the bottom, when enabled.
-  static const double busStripHeight = 34.0;
+  /// Height of one bus value row at the bottom, when enabled.
+  static const double busRowHeight = 46.0;
+
+  /// Total height of the bus strip for [traces]: one row per bus group with
+  /// decoded data, and a single empty row when no group has data.
+  static double busStripHeightFor(List<DigitalTrace?> traces) =>
+      math.max(1, digitalBusGroupsWithData(traces).length) * busRowHeight;
+
+  /// Height of one bus value badge inside a row.
+  static const double _busBadgeHeight = 32.0;
+
+  /// Outline colour of the bus value badges.
+  static const Color _busOutlineColor = Color(0xFF2E86C1);
+
+  /// Colour of the bus value text.
+  static const Color _busTextColor = Color(0xFFC3C9CD);
+
+  /// Colour of the transition markers between two bus values.
+  static const Color _busTransitionColor = Color(0xFFD01A1A);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -70,12 +87,12 @@ class DigitalWaveformPainter extends CustomPainter {
       size.height,
     );
     final double laneAreaHeight = display.busEnabled
-        ? math.max(0.0, size.height - busStripHeight)
+        ? math.max(0.0, size.height - busStripHeightFor(traces))
         : size.height;
     _drawGrid(canvas, size, plotRect, laneAreaHeight);
     _drawLabels(canvas, size, laneAreaHeight);
     if (display.busEnabled) {
-      _drawBusBackdrop(canvas, size, laneAreaHeight);
+      _drawBusSeparator(canvas, size, laneAreaHeight);
     }
 
     if (!digitalEnabled) return;
@@ -85,6 +102,9 @@ class DigitalWaveformPainter extends CustomPainter {
         tb.sampleInterval <= 0 ||
         tdDiv <= 0 ||
         plotRect.width <= 0) {
+      if (display.busEnabled) {
+        _drawBusEmpty(canvas, size, laneAreaHeight);
+      }
       return;
     }
 
@@ -124,15 +144,7 @@ class DigitalWaveformPainter extends CustomPainter {
     canvas.restore();
 
     if (display.busEnabled) {
-      _drawBusStrip(
-        canvas,
-        plotRect,
-        size,
-        laneAreaHeight,
-        tb,
-        visibleTMin,
-        visibleTMax,
-      );
+      _drawBusStrip(canvas, size, laneAreaHeight, tb, visibleTMin, visibleTMax);
     }
   }
 
@@ -214,165 +226,220 @@ class DigitalWaveformPainter extends CustomPainter {
     }
   }
 
-  void _drawBusBackdrop(Canvas canvas, Size size, double laneAreaHeight) {
-    final rect = Rect.fromLTWH(
-      0,
-      laneAreaHeight,
-      size.width,
-      size.height - laneAreaHeight,
-    );
-    canvas.drawRect(rect, Paint()..color = const Color(0xFF0E2038));
+  /// Draws the separator between the lane area and the bus value strip.
+  void _drawBusSeparator(Canvas canvas, Size size, double laneAreaHeight) {
     canvas.drawLine(
       Offset(0, laneAreaHeight),
       Offset(size.width, laneAreaHeight),
       Paint()
-        ..color = Colors.white.withAlpha(64)
-        ..strokeWidth = 1.2,
+        ..color = Colors.white.withAlpha(48)
+        ..strokeWidth = 1.0,
     );
+  }
 
+  /// Draws a muted hint when the bus strip is enabled without values.
+  void _drawBusEmpty(Canvas canvas, Size size, double laneAreaHeight) {
+    final double centerY = laneAreaHeight + (size.height - laneAreaHeight) / 2;
     final painter = TextPainter(
-      text: TextSpan(
-        text: display.busGroup.label,
-        style: const TextStyle(color: Colors.white54, fontSize: 9),
+      text: const TextSpan(
+        text: '—',
+        style: TextStyle(color: Colors.white38, fontSize: 11),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     painter.paint(
       canvas,
-      Offset(
-        6,
-        laneAreaHeight + (size.height - laneAreaHeight - painter.height) / 2,
-      ),
+      Offset((size.width - painter.width) / 2, centerY - painter.height / 2),
     );
   }
 
+  /// Draws one row per active bus group: the low bus (D0–D7) on top and the
+  /// high bus (D8–D15) below it. A group without decoded data lines gets no
+  /// row; when no group has data, a single muted hint is shown.
+  ///
+  /// Every stable value sits in a hexagonal badge with 45° pointed ends,
+  /// matching the oscilloscope's system display, and each value change gets a
+  /// pinched transition cell with a red X marker.
   void _drawBusStrip(
     Canvas canvas,
-    Rect plotRect,
     Size size,
     double laneAreaHeight,
     DigitalTimebase tb,
     double visibleTMin,
     double visibleTMax,
   ) {
-    if (plotRect.width <= 0) return;
-    final double textY = laneAreaHeight + (size.height - laneAreaHeight) / 2;
-
-    if (!digitalBusHasData(traces, display.busGroup)) {
-      final painter = TextPainter(
-        text: const TextSpan(
-          text: '—',
-          style: TextStyle(color: Colors.white38, fontSize: 10),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      painter.paint(
-        canvas,
-        Offset(
-          plotRect.left + (plotRect.width - painter.width) / 2,
-          textY - painter.height / 2,
-        ),
-      );
+    final double stripHeight = size.height - laneAreaHeight;
+    if (stripHeight <= 0 || size.width <= 0) return;
+    final List<DigitalBusGroup> groups = digitalBusGroupsWithData(traces);
+    if (groups.isEmpty) {
+      _drawBusEmpty(canvas, size, laneAreaHeight);
       return;
     }
 
-    final int bitCount = display.busGroup.bitCount;
-    final int columns = plotRect.width.ceil();
-    final double span = visibleTMax - visibleTMin;
-    var anyDrawn = false;
-
-    void drawRun(int startColumn, int endColumn, int value) {
-      final double runWidth = (endColumn - startColumn).toDouble();
-      if (runWidth < 24) return;
-      final text = display.busFormat.format(value, bitCount);
-      final painter = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 9,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      if (painter.width + 8 > runWidth) return;
-      final double centerX = plotRect.left + (startColumn + endColumn) / 2;
-      painter.paint(
-        canvas,
-        Offset(centerX - painter.width / 2, textY - painter.height / 2),
-      );
-      anyDrawn = true;
+    final divider = Paint()
+      ..color = Colors.white.withAlpha(32)
+      ..strokeWidth = 1.0;
+    for (var row = 1; row < groups.length; row++) {
+      final double y = laneAreaHeight + row * busRowHeight;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), divider);
     }
 
-    int? runValue;
-    var runStart = 0;
-    for (var column = 0; column < columns; column++) {
-      final double x = plotRect.left + column + 0.5;
-      final double time =
-          visibleTMin + span * (x - plotRect.left) / plotRect.width;
-      final int sample = (tb.sampleForTime(time) ?? 0).clamp(
-        0,
-        tb.pointCount - 1,
+    for (var row = 0; row < groups.length; row++) {
+      _drawBusRow(
+        canvas,
+        size,
+        groups[row],
+        laneAreaHeight + row * busRowHeight,
+        tb,
+        visibleTMin,
+        visibleTMax,
       );
-      final value = digitalBusValue(traces, display.busGroup, sample);
-      if (runValue == null) {
-        runValue = value;
-        runStart = column;
-      } else if (value != runValue) {
-        drawRun(runStart, column, runValue);
+    }
+  }
+
+  /// Draws the value badges of [group] inside the row starting at [rowTop].
+  void _drawBusRow(
+    Canvas canvas,
+    Size size,
+    DigitalBusGroup group,
+    double rowTop,
+    DigitalTimebase tb,
+    double visibleTMin,
+    double visibleTMax,
+  ) {
+    final int columns = size.width.ceil();
+    final double span = visibleTMax - visibleTMin;
+    if (columns <= 0 || span <= 0 || tb.pointCount <= 0) return;
+
+    int sampleAt(double time) =>
+        (tb.sampleForTime(time) ?? 0).clamp(0, tb.pointCount - 1);
+
+    // Group the screen columns into runs of equal bus values.
+    final List<int> runStarts = <int>[];
+    final List<int> runEnds = <int>[];
+    final List<int> runValues = <int>[];
+    var runStart = 0;
+    var runValue = digitalBusValue(traces, group, sampleAt(visibleTMin));
+    for (var column = 0; column < columns; column++) {
+      final double time = visibleTMin + span * (column + 0.5) / columns;
+      final int value = digitalBusValue(traces, group, sampleAt(time));
+      if (value != runValue) {
+        runStarts.add(runStart);
+        runEnds.add(column);
+        runValues.add(runValue);
         runValue = value;
         runStart = column;
       }
     }
-    if (runValue != null) {
-      drawRun(runStart, columns, runValue);
+    runStarts.add(runStart);
+    runEnds.add(columns);
+    runValues.add(runValue);
+
+    final double badgeHeight = math.min(_busBadgeHeight, busRowHeight - 8.0);
+    if (badgeHeight <= 4) return;
+    final double top = rowTop + (busRowHeight - badgeHeight) / 2;
+    final double bottom = top + badgeHeight;
+    final double mid = (top + bottom) / 2;
+    final double chamfer = badgeHeight / 2;
+    final double apexInset = chamfer / 2;
+    final double waist = chamfer * 0.35;
+
+    final outline = Paint()
+      ..color = _busOutlineColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeJoin = StrokeJoin.miter;
+
+    // Transition cells between consecutive value runs.
+    final marker = Paint()
+      ..color = _busTransitionColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    final double markerHalfWidth = chamfer * 0.72;
+    final double markerHalfHeight = chamfer * 0.30;
+    for (var index = 1; index < runStarts.length; index++) {
+      final double x = runStarts[index].toDouble();
+      final Path cell = Path()
+        ..moveTo(x - chamfer, top)
+        ..lineTo(x + chamfer, top)
+        ..lineTo(x + waist, mid)
+        ..lineTo(x + chamfer, bottom)
+        ..lineTo(x - chamfer, bottom)
+        ..lineTo(x - waist, mid)
+        ..close();
+      canvas.drawPath(cell, outline);
+      canvas.drawLine(
+        Offset(x - markerHalfWidth, mid - markerHalfHeight),
+        Offset(x + markerHalfWidth, mid + markerHalfHeight),
+        marker,
+      );
+      canvas.drawLine(
+        Offset(x - markerHalfWidth, mid + markerHalfHeight),
+        Offset(x + markerHalfWidth, mid - markerHalfHeight),
+        marker,
+      );
     }
 
-    // Fast-changing buses have no run wide enough for a label. Show the value
-    // at the centre of the visible span instead of leaving the strip empty.
-    if (!anyDrawn) {
-      final double centerTime = (visibleTMin + visibleTMax) / 2;
-      final int sample = (tb.sampleForTime(centerTime) ?? 0).clamp(
-        0,
-        tb.pointCount - 1,
-      );
-      final value = digitalBusValue(traces, display.busGroup, sample);
-      final text = display.busFormat.format(value, bitCount);
+    // Value badges. Binary values omit the leading zeros of inactive high
+    // channels so the digit count matches the active data lines.
+    final int bitCount = display.busFormat == DigitalBusFormat.binary
+        ? digitalBusActiveBitCount(traces, group)
+        : group.bitCount;
+    final double fontSize = (badgeHeight * 0.38).clamp(9.0, 13.0);
+    for (var index = 0; index < runStarts.length; index++) {
+      final double left = runStarts[index].toDouble();
+      final double right = runEnds[index].toDouble();
+      if (right - left < chamfer) continue;
+      final double leftApex = left + apexInset;
+      final double rightApex = right - apexInset;
+      final double leftCorner = leftApex + chamfer;
+      final double rightCorner = rightApex - chamfer;
+      final Path badge = Path();
+      if (rightCorner > leftCorner) {
+        badge
+          ..moveTo(leftCorner, top)
+          ..lineTo(rightCorner, top)
+          ..lineTo(rightApex, mid)
+          ..lineTo(rightCorner, bottom)
+          ..lineTo(leftCorner, bottom)
+          ..lineTo(leftApex, mid)
+          ..close();
+      } else {
+        // The run is narrower than the chamfers: keep only a diamond.
+        final double center = (left + right) / 2;
+        badge
+          ..moveTo(center, top)
+          ..lineTo(rightApex, mid)
+          ..lineTo(center, bottom)
+          ..lineTo(leftApex, mid)
+          ..close();
+      }
+      canvas.drawPath(badge, outline);
+
+      // Only lay out a label when the badge is wide enough to hold any text.
+      final double labelSpan = right - left - 2 * apexInset;
+      if (labelSpan < 12) continue;
       final painter = TextPainter(
         text: TextSpan(
-          text: text,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 10,
-            fontFeatures: [FontFeature.tabularFigures()],
+          text: display.busFormat.format(runValues[index], bitCount),
+          style: TextStyle(
+            color: _busTextColor,
+            fontSize: fontSize,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(plotRect.center.dx, textY),
-          width: painter.width + 16,
-          height: 20,
-        ),
-        const Radius.circular(5),
-      );
-      canvas.drawRRect(rect, Paint()..color = const Color(0xFF172A45));
-      canvas.drawRRect(
-        rect,
-        Paint()
-          ..color = Colors.white24
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8,
-      );
-      painter.paint(
-        canvas,
-        Offset(
-          plotRect.center.dx - painter.width / 2,
-          textY - painter.height / 2,
-        ),
-      );
+      if (painter.width + 6 <= labelSpan) {
+        painter.paint(
+          canvas,
+          Offset(
+            (left + right) / 2 - painter.width / 2,
+            mid - painter.height / 2,
+          ),
+        );
+      }
     }
   }
 

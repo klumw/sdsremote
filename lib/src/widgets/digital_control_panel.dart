@@ -21,15 +21,12 @@ class DigitalControlPanel extends StatefulWidget {
     required this.highThreshold,
     required this.lastError,
     required this.display,
-    required this.zoomFactor,
     required this.onDigitalEnabledChanged,
     required this.onChannelChanged,
     required this.onChannelGroupChanged,
     required this.onLogicFamilyChanged,
     required this.onCustomThresholdChanged,
-    required this.onBusGroupChanged,
     required this.onBusFormatChanged,
-    required this.onZoomChanged,
   });
 
   final bool isOnline;
@@ -41,7 +38,6 @@ class DigitalControlPanel extends StatefulWidget {
   final DigitalGroupThreshold highThreshold;
   final String? lastError;
   final DigitalDisplaySettings display;
-  final double zoomFactor;
 
   final Future<void> Function(bool enabled) onDigitalEnabledChanged;
   final Future<void> Function(int channel, bool visible) onChannelChanged;
@@ -50,9 +46,7 @@ class DigitalControlPanel extends StatefulWidget {
   final Future<void> Function(int group, DigitalLogicFamily family)
   onLogicFamilyChanged;
   final Future<void> Function(int group, double volts) onCustomThresholdChanged;
-  final ValueChanged<DigitalBusGroup> onBusGroupChanged;
   final ValueChanged<DigitalBusFormat> onBusFormatChanged;
-  final ValueChanged<double> onZoomChanged;
 
   @override
   State<DigitalControlPanel> createState() => _DigitalControlPanelState();
@@ -138,8 +132,6 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               _buildBusOptions(),
               const SizedBox(height: 16),
               _buildThresholds(),
-              const SizedBox(height: 16),
-              _buildDisplayOptions(),
               if (widget.lastError != null) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -318,27 +310,6 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButton<DigitalBusGroup>(
-          key: const ValueKey('digital-bus-group'),
-          value: widget.display.busGroup,
-          isExpanded: true,
-          dropdownColor: AppColors.panelBackground,
-          style: TextStyle(
-            color: enabled ? Colors.white70 : Colors.white38,
-            fontSize: 12,
-          ),
-          underline: Container(height: 1, color: Colors.white24),
-          items: [
-            for (final group in DigitalBusGroup.values)
-              DropdownMenuItem(value: group, child: Text(group.label)),
-          ],
-          onChanged: enabled
-              ? (group) {
-                  if (group != null) widget.onBusGroupChanged(group);
-                }
-              : null,
-        ),
-        const SizedBox(height: 6),
         DropdownButton<DigitalBusFormat>(
           key: const ValueKey('digital-bus-format'),
           value: widget.display.busFormat,
@@ -492,40 +463,5 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       return;
     }
     unawaited(widget.onCustomThresholdChanged(groupIndex, volts));
-  }
-
-  Widget _buildDisplayOptions() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Display',
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            const Text(
-              'Zoom',
-              style: TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-            Expanded(
-              child: Slider(
-                value: widget.zoomFactor.clamp(1.0, 4.0),
-                min: 1.0,
-                max: 4.0,
-                divisions: 12,
-                label: '${widget.zoomFactor.toStringAsFixed(1)}×',
-                onChanged: widget.onZoomChanged,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
   }
 }
