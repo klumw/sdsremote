@@ -288,6 +288,76 @@ class DigitalTrace {
   }
 }
 
+/// Two consecutive phase halves of a digital period.
+@immutable
+class DigitalPulseMeasurement {
+  const DigitalPulseMeasurement({
+    required this.firstEdgeSample,
+    required this.middleEdgeSample,
+    required this.lastEdgeSample,
+    required this.firstLevel,
+  });
+
+  /// Sample index of the edge at the start of the hovered phase.
+  final int firstEdgeSample;
+
+  /// Sample index of the edge ending the hovered phase.
+  final int middleEdgeSample;
+
+  /// Sample index of the edge after [middleEdgeSample].
+  final int lastEdgeSample;
+
+  /// Level of the phase between [firstEdgeSample] and [middleEdgeSample].
+  final bool firstLevel;
+
+  /// Width of the hovered phase in samples.
+  int get firstHalfSamples => middleEdgeSample - firstEdgeSample;
+
+  /// Width of the following phase in samples.
+  int get secondHalfSamples => lastEdgeSample - middleEdgeSample;
+}
+
+/// Returns the pair of phase halves around [sample] on [trace].
+///
+/// The hovered phase starts at its previous transition (or at sample 0 when
+/// none precedes it) and ends at the next transition; the following phase
+/// ends at the transition after that. Returns `null` when either following
+/// edge is missing, so a truncated half is never shown.
+DigitalPulseMeasurement? digitalPulseMeasurementAt(
+  DigitalTrace trace,
+  int sample,
+) {
+  final int stride = trace.stride <= 0 ? 1 : trace.stride;
+  final int unit = (sample < 0 ? 0 : sample) ~/ stride;
+  final int index = _upperBoundTransitions(trace.transitionSamples, unit);
+  if (index + 1 >= trace.transitionSamples.length) return null;
+  final int firstEdge = index == 0
+      ? 0
+      : trace.transitionSamples[index - 1] * stride;
+  final int middleEdge = trace.transitionSamples[index] * stride;
+  final int lastEdge = trace.transitionSamples[index + 1] * stride;
+  return DigitalPulseMeasurement(
+    firstEdgeSample: firstEdge,
+    middleEdgeSample: middleEdge,
+    lastEdgeSample: lastEdge,
+    firstLevel: trace.levelAtSample(sample),
+  );
+}
+
+int _upperBoundTransitions(Uint32List values, int limit) {
+  var low = 0;
+  var high = values.length;
+  while (low < high) {
+    final int mid = (low + high) >> 1;
+    if (values[mid] <= limit) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
 /// Raw result of one digital acquisition.
 @immutable
 class DigitalRawData {

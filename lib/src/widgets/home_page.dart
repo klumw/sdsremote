@@ -54,6 +54,7 @@ import '../waveform/clock_detection.dart';
 import '../digital/digital_acquisition.dart';
 import '../digital/digital_acquisition_controller.dart';
 import '../digital/digital_models.dart';
+import '../digital/digital_waveform_painter.dart';
 import '../waveform/analysis/waveform_analysis_models.dart';
 import '../waveform/analysis/waveform_analysis_service.dart';
 import '../waveform/analysis/digital_measurements.dart';
@@ -316,6 +317,13 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   // Zoom
   ZoomState _zoomState = const ZoomState();
+
+  /// User-placed digital time markers in seconds (max. 4), in chart order.
+  final List<double> _digitalMarkers = <double>[];
+
+  /// Vertical position of the marker distance row as a fraction of the lane
+  /// area height (0 = top, 1 = bottom).
+  double _digitalMarkerDistanceFraction = 0.5;
 
   // Cursors
   CursorState _cursorState = const CursorState();

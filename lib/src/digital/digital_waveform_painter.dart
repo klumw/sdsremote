@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../instrument/measurement.dart' show formatMeasurementValue;
+import '../waveform/waveform_measurements.dart' show formatTime;
 import '../waveform/waveform_models.dart' show ZoomState;
 import 'digital_models.dart';
 
@@ -19,6 +21,41 @@ double digitalLaneHeight(double height) => height / digitalLaneCount;
 /// channel in its default lane.
 double digitalChannelCenterY(int channel, double height, double offset) =>
     ((channel + 0.5) + offset) * digitalLaneHeight(height);
+
+/// Visible time range of the digital chart for [tdDiv] at [zoom].
+({double min, double max}) digitalVisibleTimeRange(
+  double tdDiv,
+  double trdl,
+  ZoomState zoom,
+) {
+  final double displaySpan = tdDiv * DigitalWaveformPainter.hDivisions;
+  final double centerTime = trdl + (zoom.panX - 0.5) * displaySpan;
+  final double visibleSpan = displaySpan / zoom.zoomFactor;
+  return (min: centerTime - visibleSpan / 2, max: centerTime + visibleSpan / 2);
+}
+
+/// Geometry of the triangular marker handle at the top of the chart.
+const double digitalMarkerHalfWidth = 11.0;
+const double digitalMarkerHeight = 14.0;
+const double digitalMarkerTop = 2.0;
+
+/// Rect of the triangular marker handle anchored at [x].
+Rect digitalMarkerTriangleRect(double x) => Rect.fromLTWH(
+  x - digitalMarkerHalfWidth,
+  digitalMarkerTop,
+  digitalMarkerHalfWidth * 2,
+  digitalMarkerHeight,
+);
+
+/// Vertical y of the marker distance row for [laneAreaHeight] and [fraction].
+///
+/// The row is vertically centred at the default fraction of 0.5 and stays
+/// clear of the marker handles and the bottom edge.
+double digitalMarkerDistanceY(double laneAreaHeight, double fraction) {
+  final double minY = digitalMarkerTop + digitalMarkerHeight + 10.0;
+  final double maxY = math.max(minY, laneAreaHeight - 10.0);
+  return (laneAreaHeight * fraction).clamp(minY, maxY).toDouble();
+}
 
 /// Paints the 16 digital channels as stacked logic traces.
 ///
@@ -49,9 +86,12 @@ class DigitalWaveformPainter extends CustomPainter {
   final DigitalDisplaySettings display;
   final bool digitalEnabled;
 
-  static const int _hDivisions = 14;
+  /// Number of horizontal time divisions in the chart.
+  static const int hDivisions = 14;
   static const int _vDivisions = 8;
-  static const double _labelGutter = 42.0;
+
+  /// Width of the channel label gutter on the left edge.
+  static const double labelGutter = 42.0;
 
   /// Height of one bus value row at the bottom, when enabled.
   static const double busRowHeight = 46.0;
@@ -81,9 +121,9 @@ class DigitalWaveformPainter extends CustomPainter {
     );
 
     final plotRect = Rect.fromLTWH(
-      _labelGutter,
+      labelGutter,
       0,
-      math.max(0, size.width - _labelGutter),
+      math.max(0, size.width - labelGutter),
       size.height,
     );
     final double laneAreaHeight = display.busEnabled
@@ -108,11 +148,9 @@ class DigitalWaveformPainter extends CustomPainter {
       return;
     }
 
-    final double displaySpan = tdDiv * _hDivisions;
-    final double centerTime = trdl + (zoom.panX - 0.5) * displaySpan;
-    final double visibleSpan = displaySpan / zoom.zoomFactor;
-    final double visibleTMin = centerTime - visibleSpan / 2;
-    final double visibleTMax = centerTime + visibleSpan / 2;
+    final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
+    final double visibleTMin = range.min;
+    final double visibleTMax = range.max;
 
     final int firstSample = _sampleAtTime(tb, visibleTMin);
     final int lastSample = _sampleAtTime(tb, visibleTMax);
@@ -168,8 +206,8 @@ class DigitalWaveformPainter extends CustomPainter {
       ..strokeWidth = 1.2;
 
     // Vertical time grid: 14 major divisions with fifth-division minors.
-    final double majorStep = plotRect.width / _hDivisions;
-    for (var division = 0; division <= _hDivisions * 5; division++) {
+    final double majorStep = plotRect.width / hDivisions;
+    for (var division = 0; division <= hDivisions * 5; division++) {
       final double x = plotRect.left + majorStep * division / 5;
       final bool isMajor = division % 5 == 0;
       canvas.drawLine(
@@ -638,5 +676,406 @@ class DigitalWaveformPainter extends CustomPainter {
         oldDelegate.zoom.panX != zoom.panX ||
         oldDelegate.display != display ||
         oldDelegate.digitalEnabled != digitalEnabled;
+  }
+}
+
+/// Draws the automatic hover time measurement for a digital lane.
+///
+/// The hovered rectangular phase and the following phase form one period:
+/// the high phase is annotated above the trace, the low phase below it, with
+/// dashed edge guides and SI-formatted durations. A badge below the duration
+/// labels adds the frequency and the duty cycle; when the hovered lane sits
+/// too close to the bottom edge, that badge flips above the durations.
+class DigitalHoverMeasurementPainter extends CustomPainter {
+  DigitalHoverMeasurementPainter({
+    required this.traces,
+    required this.channelVisible,
+    required this.channelOffsets,
+    required this.timebase,
+    required this.tdDiv,
+    required this.trdl,
+    required this.zoom,
+    required this.display,
+    required this.digitalEnabled,
+    required this.markerTimes,
+    required this.markerDistanceFraction,
+    required this.hoverChannel,
+    required this.hoverX,
+  });
+
+  final List<DigitalTrace?> traces;
+  final List<bool> channelVisible;
+  final List<double> channelOffsets;
+  final DigitalTimebase? timebase;
+  final double tdDiv;
+  final double trdl;
+  final ZoomState zoom;
+  final DigitalDisplaySettings display;
+  final bool digitalEnabled;
+  final List<double> markerTimes;
+  final double markerDistanceFraction;
+  final int? hoverChannel;
+  final double? hoverX;
+
+  static const Color _color = Color(0xFFB8C0C8);
+  static const Color _markerColor = Color(0xFFFFC107);
+  static const Color _labelBackground = Color(0xE60A192F);
+  static const double _lineGap = 9.0;
+  static const double _tickHalfHeight = 4.0;
+  static const double _dashLength = 3.0;
+  static const double _dashGap = 3.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final double laneAreaHeight = display.busEnabled
+        ? math.max(
+            0.0,
+            size.height - DigitalWaveformPainter.busStripHeightFor(traces),
+          )
+        : size.height;
+    final Rect plotRect = Rect.fromLTWH(
+      DigitalWaveformPainter.labelGutter,
+      0,
+      math.max(0, size.width - DigitalWaveformPainter.labelGutter),
+      size.height,
+    );
+    if (plotRect.width <= 0) return;
+
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTWH(plotRect.left, 0, plotRect.width, laneAreaHeight),
+    );
+    _paintMarkers(canvas, plotRect, laneAreaHeight);
+    _paintHoverMeasurement(canvas, plotRect, laneAreaHeight);
+    canvas.restore();
+  }
+
+  void _paintHoverMeasurement(
+    Canvas canvas,
+    Rect plotRect,
+    double laneAreaHeight,
+  ) {
+    final int? channel = hoverChannel;
+    final double? x = hoverX;
+    final DigitalTimebase? tb = timebase;
+    if (!digitalEnabled || channel == null || x == null || tb == null) return;
+    if (tb.pointCount <= 1 || tb.sampleInterval <= 0 || tdDiv <= 0) return;
+    if (channel < 0 || channel >= traces.length) return;
+    if (!channelVisible[channel]) return;
+    final DigitalTrace? trace = traces[channel];
+    if (trace == null || trace.pointCount <= 1) return;
+    if (x < plotRect.left) return;
+
+    final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
+    final double visibleSpan = range.max - range.min;
+    if (visibleSpan <= 0) return;
+    final int? hoverSample = tb.sampleForTime(
+      range.min + (x - plotRect.left) / plotRect.width * visibleSpan,
+    );
+    if (hoverSample == null) return;
+    final int sample = hoverSample.clamp(0, tb.pointCount - 1);
+    final DigitalPulseMeasurement? pulse = digitalPulseMeasurementAt(
+      trace,
+      sample,
+    );
+    if (pulse == null) return;
+
+    final double laneHeight = digitalLaneHeight(laneAreaHeight);
+    final double centerY = digitalChannelCenterY(
+      channel,
+      laneAreaHeight,
+      channelOffsets[channel],
+    );
+    final double amplitude = laneHeight * display.traceHeightFraction;
+    final double topY = math.max(10.0, centerY - amplitude / 2 - _lineGap);
+    final double bottomY = math.min(
+      laneAreaHeight - 10.0,
+      centerY + amplitude / 2 + _lineGap,
+    );
+    if (bottomY <= topY) return;
+
+    double xForSample(int edgeSample) =>
+        plotRect.left +
+        (tb.timeForSample(edgeSample) - range.min) /
+            visibleSpan *
+            plotRect.width;
+    final double firstX = xForSample(pulse.firstEdgeSample);
+    final double middleX = xForSample(pulse.middleEdgeSample);
+    final double lastX = xForSample(pulse.lastEdgeSample);
+
+    final Paint linePaint = Paint()
+      ..color = _color
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round;
+
+    final double guideTop = topY - 12.0;
+    final double guideBottom = bottomY + 12.0;
+    for (final double guideX in <double>[firstX, middleX, lastX]) {
+      _drawDashedVertical(canvas, guideX, guideTop, guideBottom, linePaint);
+    }
+
+    final bool highFirst = pulse.firstLevel;
+    final double highDuration =
+        (highFirst ? pulse.firstHalfSamples : pulse.secondHalfSamples) *
+        tb.sampleInterval;
+    final double lowDuration =
+        (highFirst ? pulse.secondHalfSamples : pulse.firstHalfSamples) *
+        tb.sampleInterval;
+    final Rect highLabelBox = _drawSpan(
+      canvas,
+      plotRect,
+      laneAreaHeight,
+      highFirst ? firstX : middleX,
+      highFirst ? middleX : lastX,
+      topY,
+      highDuration,
+      linePaint,
+      labelAbove: true,
+    );
+    final Rect lowLabelBox = _drawSpan(
+      canvas,
+      plotRect,
+      laneAreaHeight,
+      highFirst ? middleX : firstX,
+      highFirst ? lastX : middleX,
+      bottomY,
+      lowDuration,
+      linePaint,
+      labelAbove: false,
+    );
+
+    final double period = highDuration + lowDuration;
+    if (period > 0) {
+      final double frequency = 1.0 / period;
+      final double dutyPercent = highDuration / period * 100.0;
+      final TextPainter info = _measurementLabel(
+        'f = ${formatMeasurementValue(frequency, 'Hz', fractionDigits: 2)}'
+        ' · duty = ${dutyPercent.toStringAsFixed(1)} %',
+      );
+      // Below the duration labels by default; near the bottom edge (and when
+      // there is more room there) above them instead.
+      const double gap = 6.0;
+      final double infoHeight = info.height + 4.0;
+      final double spaceBelow = laneAreaHeight - lowLabelBox.bottom - gap;
+      final double spaceAbove = highLabelBox.top - gap;
+      final bool placeAbove =
+          spaceBelow < infoHeight && spaceAbove > spaceBelow;
+      final double infoCenterY = placeAbove
+          ? highLabelBox.top - gap - infoHeight / 2
+          : lowLabelBox.bottom + gap + infoHeight / 2;
+      _drawLabelBox(
+        canvas,
+        plotRect,
+        laneAreaHeight,
+        (firstX + lastX) / 2,
+        infoCenterY,
+        info,
+      );
+    }
+  }
+
+  /// Draws the user's time markers and the distances between them.
+  void _paintMarkers(Canvas canvas, Rect plotRect, double laneAreaHeight) {
+    if (markerTimes.isEmpty || tdDiv <= 0) return;
+    final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
+    final double span = range.max - range.min;
+    if (span <= 0) return;
+    double xForTime(double time) =>
+        plotRect.left + (time - range.min) / span * plotRect.width;
+
+    final Paint linePaint = Paint()
+      ..color = _markerColor.withAlpha(170)
+      ..strokeWidth = 1.2;
+    final Paint handlePaint = Paint()..color = _markerColor;
+    for (var index = 0; index < markerTimes.length; index++) {
+      final double x = xForTime(markerTimes[index]);
+      final Rect handle = digitalMarkerTriangleRect(x);
+      final Path triangle = Path()
+        ..moveTo(handle.left, handle.top)
+        ..lineTo(handle.right, handle.top)
+        ..lineTo(handle.center.dx, handle.bottom)
+        ..close();
+      canvas.drawLine(
+        Offset(x, handle.bottom),
+        Offset(x, laneAreaHeight),
+        linePaint,
+      );
+      canvas.drawPath(triangle, handlePaint);
+      final TextPainter number = TextPainter(
+        text: TextSpan(
+          text: '${index + 1}',
+          style: const TextStyle(
+            color: Color(0xFF0A192F),
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      number.paint(
+        canvas,
+        Offset(handle.center.dx - number.width / 2, handle.top + 1),
+      );
+    }
+
+    if (markerTimes.length < 2) return;
+    final List<double> sorted = List<double>.of(markerTimes)..sort();
+    final Paint spanPaint = Paint()
+      ..color = _markerColor
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round;
+    final double distanceY = digitalMarkerDistanceY(
+      laneAreaHeight,
+      markerDistanceFraction,
+    );
+    for (var index = 1; index < sorted.length; index++) {
+      final double left = xForTime(sorted[index - 1]);
+      final double right = xForTime(sorted[index]);
+      if ((right - left).abs() < 2.0) continue;
+      _drawSpan(
+        canvas,
+        plotRect,
+        laneAreaHeight,
+        left,
+        right,
+        distanceY,
+        sorted[index] - sorted[index - 1],
+        spanPaint,
+        labelAbove: true,
+        labelColor: _markerColor,
+      );
+    }
+  }
+
+  /// Draws one duration span and returns the rect of its label box.
+  Rect _drawSpan(
+    Canvas canvas,
+    Rect plotRect,
+    double laneAreaHeight,
+    double startX,
+    double endX,
+    double y,
+    double duration,
+    Paint paint, {
+    required bool labelAbove,
+    Color labelColor = _color,
+  }) {
+    final double left = math.min(startX, endX);
+    final double right = math.max(startX, endX);
+    canvas.drawLine(Offset(left, y), Offset(right, y), paint);
+    canvas.drawLine(
+      Offset(left, y - _tickHalfHeight),
+      Offset(left, y + _tickHalfHeight),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(right, y - _tickHalfHeight),
+      Offset(right, y + _tickHalfHeight),
+      paint,
+    );
+
+    final TextPainter label = _measurementLabel(
+      formatTime(duration),
+      color: labelColor,
+    );
+    final double centerY = labelAbove
+        ? y - 3.0 - (label.height + 4.0) / 2
+        : y + 3.0 + (label.height + 4.0) / 2;
+    return _drawLabelBox(
+      canvas,
+      plotRect,
+      laneAreaHeight,
+      (left + right) / 2,
+      centerY,
+      label,
+    );
+  }
+
+  /// Builds a measurement label with the shared overlay typography.
+  TextPainter _measurementLabel(String text, {Color color = _color}) =>
+      TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+  /// Draws [label] in a rounded box, clamped to the plot and lane area, and
+  /// returns the rect it occupies.
+  Rect _drawLabelBox(
+    Canvas canvas,
+    Rect plotRect,
+    double laneAreaHeight,
+    double centerX,
+    double centerY,
+    TextPainter label,
+  ) {
+    final double width = label.width + 8.0;
+    final double height = label.height + 4.0;
+    final double halfWidth = width / 2;
+    final double minCenter = plotRect.left + halfWidth;
+    final double maxCenter = plotRect.right - halfWidth;
+    final double x = maxCenter >= minCenter
+        ? centerX.clamp(minCenter, maxCenter).toDouble()
+        : plotRect.center.dx;
+    final double halfHeight = height / 2;
+    final double minCenterY = halfHeight + 1.0;
+    final double maxCenterY = laneAreaHeight - halfHeight - 1.0;
+    final double y = maxCenterY >= minCenterY
+        ? centerY.clamp(minCenterY, maxCenterY).toDouble()
+        : centerY;
+    final Rect box = Rect.fromCenter(
+      center: Offset(x, y),
+      width: width,
+      height: height,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(box, const Radius.circular(3)),
+      Paint()..color = _labelBackground,
+    );
+    label.paint(canvas, Offset(x - label.width / 2, y - label.height / 2));
+    return box;
+  }
+
+  void _drawDashedVertical(
+    Canvas canvas,
+    double x,
+    double top,
+    double bottom,
+    Paint paint,
+  ) {
+    var y = top;
+    while (y < bottom) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x, math.min(y + _dashLength, bottom)),
+        paint,
+      );
+      y += _dashLength + _dashGap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(DigitalHoverMeasurementPainter oldDelegate) {
+    return !identical(oldDelegate.traces, traces) ||
+        !listEquals(oldDelegate.channelVisible, channelVisible) ||
+        !listEquals(oldDelegate.channelOffsets, channelOffsets) ||
+        !identical(oldDelegate.timebase, timebase) ||
+        oldDelegate.tdDiv != tdDiv ||
+        oldDelegate.trdl != trdl ||
+        oldDelegate.zoom.zoomFactor != zoom.zoomFactor ||
+        oldDelegate.zoom.panX != zoom.panX ||
+        oldDelegate.display != display ||
+        oldDelegate.digitalEnabled != digitalEnabled ||
+        !listEquals(oldDelegate.markerTimes, markerTimes) ||
+        oldDelegate.markerDistanceFraction != markerDistanceFraction ||
+        oldDelegate.hoverChannel != hoverChannel ||
+        oldDelegate.hoverX != hoverX;
   }
 }

@@ -91,6 +91,9 @@ extension _HomeInitConfig on _OsciHomePageState {
     );
     final signalGenerator = await AppPreferences.getString('siggen_device');
     final sigGenPort = await AppPreferences.getString('siggen_port');
+    final digitalChannelVisibility = await AppPreferences.getString(
+      'digital_channel_visibility',
+    );
     final screenSettings = await ScreenSettingsStore.load();
     _setState(() {
       _ipAddress = ip ?? '192.168.1.100';
@@ -107,6 +110,7 @@ extension _HomeInitConfig on _OsciHomePageState {
           : 'none';
       _sigGenPort = sigGenPort;
       _screenSettings = screenSettings;
+      _restoreDigitalChannelVisibility(digitalChannelVisibility);
     });
     await _spectrumController.loadSettings();
   }
@@ -119,8 +123,30 @@ extension _HomeInitConfig on _OsciHomePageState {
       'ai_api_token': _aiApiToken,
       'llm_model': _llmModel,
       'siggen_device': _signalGenerator,
+      'digital_channel_visibility': _digitalChannelVisibilityPreference(),
       ..._spectrumPreferenceEntries(),
     });
+  }
+
+  /// Restores the persisted digital channel selection from [stored], a
+  /// 16-character string of `0`/`1` flags. Invalid values are ignored.
+  void _restoreDigitalChannelVisibility(String? stored) {
+    if (stored == null || stored.length != 16) return;
+    for (var channel = 0; channel < 16; channel++) {
+      _digitalController.setChannelVisible(channel, stored[channel] == '1');
+    }
+  }
+
+  String _digitalChannelVisibilityPreference() => [
+    for (final visible in _digitalController.channelVisible)
+      visible ? '1' : '0',
+  ].join();
+
+  Future<void> _persistDigitalChannelVisibility() async {
+    await AppPreferences.setString(
+      'digital_channel_visibility',
+      _digitalChannelVisibilityPreference(),
+    );
   }
 
   void _showConfigDialog(BuildContext context) {

@@ -3,6 +3,9 @@ part of 'home_page.dart';
 // Digital (MSO) view and its device commands. Kept in a separate part so the
 // waveform view does not grow another acquisition-specific branch.
 
+/// Maximum number of user-placed digital time markers.
+const int _maxDigitalMarkers = 4;
+
 extension _HomeDigitalView on _OsciHomePageState {
   bool get _canControlDigital =>
       _isOnline && !_isMacroPlaying && !_digitalController.isAcquiringDigital;
@@ -40,6 +43,11 @@ extension _HomeDigitalView on _OsciHomePageState {
                     zoom: _zoomState,
                     display: controller.display,
                     digitalEnabled: controller.digitalEnabled,
+                    markers: _digitalMarkers,
+                    markerDistanceFraction: _digitalMarkerDistanceFraction,
+                    onMarkerMoved: _moveDigitalMarker,
+                    onMarkerDeleted: _deleteDigitalMarker,
+                    onMarkerDistanceMoved: _setDigitalMarkerDistanceFraction,
                     onZoomChanged: _onZoomFactorChanged,
                     onChannelRowChanged: _setDigitalChannelRow,
                   ),
@@ -156,6 +164,8 @@ extension _HomeDigitalView on _OsciHomePageState {
               ),
             ),
             const SizedBox(width: 12),
+            _buildDigitalMarkerButton(),
+            const SizedBox(width: 10),
             _buildDigitalPositionResetButton(),
             const SizedBox(width: 10),
             _buildDigitalCompactRowsSwitch(),
@@ -175,6 +185,32 @@ extension _HomeDigitalView on _OsciHomePageState {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _buildDigitalMarkerButton() {
+    final bool canAdd = _digitalMarkers.length < _maxDigitalMarkers;
+    return Tooltip(
+      message: canAdd
+          ? 'Add time marker'
+          : 'Maximum of $_maxDigitalMarkers markers reached',
+      child: TextButton.icon(
+        key: const ValueKey('digital-header-add-marker'),
+        onPressed: canAdd ? _addDigitalMarker : null,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(0, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: Colors.white70,
+          backgroundColor: const Color(0xFF172A45),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: Colors.white24, width: 0.8),
+          ),
+        ),
+        icon: const Icon(Icons.bookmark_add, size: 14),
+        label: const Text('Add marker', style: TextStyle(fontSize: 10)),
+      ),
     );
   }
 
@@ -403,11 +439,13 @@ extension _HomeDigitalView on _OsciHomePageState {
     // The local selection is the source of truth for the app view. It is
     // updated immediately and survives view changes.
     _setState(() => _digitalController.setChannelVisible(channel, visible));
+    unawaited(_persistDigitalChannelVisibility());
     // While digital mode is off, only the local selection changes; the scope
     // is updated and the channel is read once digital mode is enabled.
     if (!_digitalController.digitalEnabled) return;
     if (!await _sendCommand('D$channel:TRA ${visible ? 'ON' : 'OFF'}')) {
       _setState(() => _digitalController.setChannelVisible(channel, !visible));
+      unawaited(_persistDigitalChannelVisibility());
       return;
     }
     if (visible) {
@@ -425,6 +463,7 @@ extension _HomeDigitalView on _OsciHomePageState {
     _setState(
       () => _digitalController.setChannelRangeVisible(first, last, visible),
     );
+    unawaited(_persistDigitalChannelVisibility());
     if (!_digitalController.digitalEnabled) return;
     var ok = true;
     for (var channel = first; channel <= last; channel++) {
@@ -439,6 +478,7 @@ extension _HomeDigitalView on _OsciHomePageState {
           _digitalController.setChannelVisible(channel, previous[channel]);
         }
       });
+      unawaited(_persistDigitalChannelVisibility());
       return;
     }
     if (visible) {
@@ -488,6 +528,51 @@ extension _HomeDigitalView on _OsciHomePageState {
       _digitalController.setDisplay(
         _digitalController.display.copyWith(busFormat: format),
       );
+    });
+  }
+
+  void _addDigitalMarker() {
+    if (_digitalMarkers.length >= _maxDigitalMarkers) return;
+    final controller = _digitalController;
+    final double displaySpan =
+        controller.tdDiv * DigitalWaveformPainter.hDivisions;
+    final double visibleSpan = displaySpan / _zoomState.zoomFactor;
+    final double centerTime =
+        controller.trdl + (_zoomState.panX - 0.5) * displaySpan;
+    final double minTime = centerTime - visibleSpan * 0.4;
+    final double maxTime = centerTime + visibleSpan * 0.4;
+    // Stagger new markers so several of them do not stack at the centre.
+    var time = centerTime;
+    for (var attempt = 0; attempt < _maxDigitalMarkers; attempt++) {
+      final bool conflict = _digitalMarkers.any(
+        (marker) => (marker - time).abs() < visibleSpan * 0.05,
+      );
+      if (!conflict) break;
+      time += visibleSpan * 0.08;
+      if (time > maxTime) time = minTime;
+    }
+    _setState(() {
+      _digitalMarkers.add(time.clamp(minTime, maxTime).toDouble());
+    });
+  }
+
+  void _moveDigitalMarker(int index, double time) {
+    if (index < 0 || index >= _digitalMarkers.length) return;
+    _setState(() {
+      _digitalMarkers[index] = time;
+    });
+  }
+
+  void _deleteDigitalMarker(int index) {
+    if (index < 0 || index >= _digitalMarkers.length) return;
+    _setState(() {
+      _digitalMarkers.removeAt(index);
+    });
+  }
+
+  void _setDigitalMarkerDistanceFraction(double fraction) {
+    _setState(() {
+      _digitalMarkerDistanceFraction = fraction.clamp(0.03, 0.97).toDouble();
     });
   }
 

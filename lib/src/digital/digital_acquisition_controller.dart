@@ -15,7 +15,7 @@ class DigitalAcquisitionController {
 
   /// Local channel selection (D0–D15), independent of the scope's `TRA`
   /// display state. Starts with every channel switched off; it survives view
-  /// changes and is only reset when the connection or instrument changes.
+  /// and connection changes and is restored from the preferences at startup.
   List<bool> channelVisible = List<bool>.filled(16, false);
 
   /// Vertical position of each channel, in lane-height units (0 = its
@@ -90,10 +90,10 @@ class DigitalAcquisitionController {
     if (raw.highThreshold != null) highThreshold = raw.highThreshold!;
   }
 
-  /// Clears the acquired data while keeping the device thresholds.
+  /// Clears the acquired data while keeping the device thresholds and the
+  /// local channel selection.
   void clear() {
     digitalEnabled = false;
-    channelVisible = List<bool>.filled(16, false);
     channelOffsets = List<double>.filled(16, 0.0);
     traces = List<DigitalTrace?>.filled(16, null);
     timebase = null;
