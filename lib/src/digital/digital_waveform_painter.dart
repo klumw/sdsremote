@@ -121,9 +121,91 @@ class DigitalWaveformPainter extends CustomPainter {
   /// Height of one protocol decode row.
   static const double decodeRowHeight = 36.0;
 
+  /// Ordered row keys of the decode strip.
+  ///
+  /// SPI decodes MOSI and MISO as separate rows; other protocols use one row.
+  static List<String> decodeRowKeys(ProtocolDecodeResult? result) {
+    if (result == null || result.items.isEmpty) return const <String>[];
+    final keys = <String>[];
+    var hasUnkeyed = false;
+    for (final item in result.items) {
+      final Object? line = item.metadata['line'];
+      if (line == null) {
+        hasUnkeyed = true;
+        continue;
+      }
+      final String key = line.toString();
+      if (!keys.contains(key)) keys.add(key);
+    }
+    if (hasUnkeyed || keys.isEmpty) keys.add('');
+    return List<String>.unmodifiable(keys);
+  }
+
+  static String _decodeItemRowKey(DecodedItem item) =>
+      item.metadata['line']?.toString() ?? '';
+
+  static String _decodeRowLabel(ProtocolDecodeResult result, String key) =>
+      switch (key) {
+        'mosi' => 'MOSI',
+        'miso' => 'MISO',
+        _ => result.assignment.protocol.label,
+      };
+
   /// Height of the decode strip for [result].
   static double decodeStripHeightFor(ProtocolDecodeResult? result) =>
-      result != null && result.items.isNotEmpty ? decodeRowHeight : 0.0;
+      decodeRowKeys(result).length * decodeRowHeight;
+
+  /// Decoded item under [local] when the pointer is inside the decode strip.
+  ///
+  /// The hit test mirrors the painted badges: the vertical position selects
+  /// the row, the horizontal position selects the item whose time span
+  /// contains the pointer.
+  static DecodedItem? decodeItemAt({
+    required ProtocolDecodeResult? result,
+    required Offset local,
+    required Size size,
+    required double decodeTop,
+    required double tdDiv,
+    required double trdl,
+    required ZoomState zoom,
+  }) {
+    if (result == null || result.items.isEmpty) return null;
+    final List<String> rowKeys = decodeRowKeys(result);
+    if (rowKeys.isEmpty) return null;
+    final double rowOffset = local.dy - decodeTop;
+    if (rowOffset < 0 || rowOffset >= rowKeys.length * decodeRowHeight) {
+      return null;
+    }
+    final double plotWidth = math.max(0.0, size.width - labelGutter);
+    if (local.dx < labelGutter || plotWidth <= 0 || tdDiv <= 0) return null;
+    final int rowIndex = (rowOffset / decodeRowHeight).floor().clamp(
+      0,
+      rowKeys.length - 1,
+    );
+    final String rowKey = rowKeys[rowIndex];
+    final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
+    final double span = range.max - range.min;
+    if (span <= 0) return null;
+    final double time = range.min + (local.dx - labelGutter) / plotWidth * span;
+    final items = result.items;
+    var low = 0;
+    var high = items.length;
+    while (low < high) {
+      final int middle = (low + high) >> 1;
+      if (items[middle].endSeconds < time) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    for (var index = low; index < items.length; index++) {
+      final DecodedItem item = items[index];
+      if (item.startSeconds > time) break;
+      if (time > item.endSeconds) continue;
+      if (_decodeItemRowKey(item) == rowKey) return item;
+    }
+    return null;
+  }
 
   /// Total height of the bottom strips: the decode row first, then bus rows.
   static double bottomStripHeightFor({
@@ -451,9 +533,10 @@ class DigitalWaveformPainter extends CustomPainter {
 
   /// Draws decoded protocol items as badges aligned to their time spans.
   ///
-  /// The row sits directly below the lanes, so each value lines up with the
-  /// signal that carried it. Items are sorted by time and looked up with a
-  /// binary search, keeping the paint cost independent of the record depth.
+  /// The rows sit directly below the lanes, so each value lines up with the
+  /// signal that carried it. SPI uses one row per data line; other protocols
+  /// use a single row. Items are sorted by time and looked up with a binary
+  /// search, keeping the paint cost independent of the record depth.
   void _drawDecodeStrip(
     Canvas canvas,
     Size size,
@@ -467,89 +550,108 @@ class DigitalWaveformPainter extends CustomPainter {
     final double span = visibleTMax - visibleTMin;
     if (plotWidth <= 0 || span <= 0 || result.items.isEmpty) return;
 
-    final rowLabel = TextPainter(
-      text: TextSpan(
-        text: result.assignment.protocol.label,
-        style: const TextStyle(
-          color: _decodeTextColor,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    rowLabel.paint(
-      canvas,
-      Offset(8, rowTop + (decodeRowHeight - rowLabel.height) / 2),
-    );
-
+    final List<String> rowKeys = decodeRowKeys(result);
     final double plotRight = plotLeft + plotWidth;
     final double badgeHeight = decodeRowHeight - 10.0;
-    final double top = rowTop + (decodeRowHeight - badgeHeight) / 2;
-    final double bottom = top + badgeHeight;
-    final double centerY = (top + bottom) / 2;
     const double radius = 4.0;
     final Paint outline = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     final Paint fill = Paint();
-
-    canvas.save();
-    canvas.clipRect(
-      Rect.fromLTWH(plotLeft, rowTop, plotWidth, decodeRowHeight),
-    );
     final int firstIndex = _firstDecodeItemEndingAfter(
       result.items,
       visibleTMin,
     );
-    for (var index = firstIndex; index < result.items.length; index++) {
-      final DecodedItem item = result.items[index];
-      if (item.startSeconds > visibleTMax) break;
-      final double x0 =
-          plotLeft + (item.startSeconds - visibleTMin) / span * plotWidth;
-      final double x1 =
-          plotLeft + (item.endSeconds - visibleTMin) / span * plotWidth;
-      final double left = math.max(plotLeft, x0);
-      final double right = math.min(plotRight, x1);
-      if (right - left < 0.75) continue;
 
-      final Color color = _decodeItemColor(item);
-      final RRect box = RRect.fromRectAndRadius(
-        Rect.fromLTRB(left + 1.0, top, right - 1.0, bottom),
-        const Radius.circular(radius),
-      );
-      fill.color = color.withAlpha(28);
-      outline.color = color.withAlpha(220);
-      canvas.drawRRect(box, fill);
-      canvas.drawRRect(box, outline);
-
-      final double labelWidth = right - left - 6.0;
-      if (labelWidth < 12.0) continue;
-      final TextPainter label = TextPainter(
+    for (var rowIndex = 0; rowIndex < rowKeys.length; rowIndex++) {
+      final String rowKey = rowKeys[rowIndex];
+      final double currentRowTop = rowTop + rowIndex * decodeRowHeight;
+      final rowLabel = TextPainter(
         text: TextSpan(
-          text: item.label,
+          text: _decodeRowLabel(result, rowKey),
           style: const TextStyle(
             color: _decodeTextColor,
-            fontSize: 9.5,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
           ),
         ),
         textDirection: TextDirection.ltr,
-        maxLines: 1,
-        ellipsis: '…',
-      )..layout(maxWidth: labelWidth);
-      label.paint(
+      )..layout();
+      rowLabel.paint(
         canvas,
-        Offset(
-          left + 3.0 + (labelWidth - label.width) / 2,
-          centerY - label.height / 2,
-        ),
+        Offset(8, currentRowTop + (decodeRowHeight - rowLabel.height) / 2),
       );
+
+      final double top = currentRowTop + (decodeRowHeight - badgeHeight) / 2;
+      final double bottom = top + badgeHeight;
+      final double centerY = (top + bottom) / 2;
+
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTWH(plotLeft, currentRowTop, plotWidth, decodeRowHeight),
+      );
+      for (var index = firstIndex; index < result.items.length; index++) {
+        final DecodedItem item = result.items[index];
+        if (item.startSeconds > visibleTMax) break;
+        if (_decodeItemRowKey(item) != rowKey) continue;
+        final double x0 =
+            plotLeft + (item.startSeconds - visibleTMin) / span * plotWidth;
+        final double x1 =
+            plotLeft + (item.endSeconds - visibleTMin) / span * plotWidth;
+        final double left = math.max(plotLeft, x0);
+        final double right = math.min(plotRight, x1);
+        if (right - left < 0.75) continue;
+
+        final Color color = _decodeItemColor(item);
+        final RRect box = RRect.fromRectAndRadius(
+          Rect.fromLTRB(left + 1.0, top, right - 1.0, bottom),
+          const Radius.circular(radius),
+        );
+        fill.color = color.withAlpha(28);
+        outline.color = color.withAlpha(220);
+        canvas.drawRRect(box, fill);
+        canvas.drawRRect(box, outline);
+
+        final double labelWidth = right - left - 6.0;
+        if (labelWidth < 12.0) continue;
+        final TextPainter label = TextPainter(
+          text: TextSpan(
+            text: item.label,
+            style: const TextStyle(
+              color: _decodeTextColor,
+              fontSize: 9.5,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+          ellipsis: '…',
+        )..layout(maxWidth: labelWidth);
+        label.paint(
+          canvas,
+          Offset(
+            left + 3.0 + (labelWidth - label.width) / 2,
+            centerY - label.height / 2,
+          ),
+        );
+      }
+      canvas.restore();
     }
-    canvas.restore();
   }
 
   static Color _decodeItemColor(DecodedItem item) {
+    // SPI data lines use their own row and colour.
+    final Object? line = item.metadata['line'];
+    if (line == 'mosi') return const Color(0xFF26A69A);
+    if (line == 'miso') return const Color(0xFFFFB74D);
+    // I2C elements identify their kind in metadata: addresses are teal, data
+    // bytes stay green and a missing acknowledgement is highlighted.
+    final Object? kind = item.metadata['kind'];
+    if (kind != null) {
+      if (item.metadata['ack'] == false) return const Color(0xFFFF7043);
+      if (kind == 'address') return const Color(0xFF26A69A);
+      return _decodeOutlineColor;
+    }
     final Object? slot = item.metadata['slot'];
     if (slot == 'left') return const Color(0xFF26A69A);
     if (slot == 'right') return const Color(0xFFFFB74D);
@@ -1006,6 +1108,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     required this.markerDistanceFraction,
     required this.hoverChannel,
     required this.hoverX,
+    this.hoverDecodeItem,
     this.decodeResult,
   });
 
@@ -1023,6 +1126,10 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   final double markerDistanceFraction;
   final int? hoverChannel;
   final double? hoverX;
+
+  /// Decoded item under the pointer in the decode strip, when hovering one.
+  final DecodedItem? hoverDecodeItem;
+
   final ProtocolDecodeResult? decodeResult;
 
   static const Color _color = Color(0xFFB8C0C8);
@@ -1070,6 +1177,8 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     );
     _paintHoverMeasurement(canvas, plotRect, laneTop, laneAreaHeight);
     canvas.restore();
+
+    _paintDecodeHover(canvas, size, plotRect, laneTop, laneAreaHeight);
   }
 
   void _paintHoverMeasurement(
@@ -1174,8 +1283,10 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     if (period > 0) {
       final double frequency = 1.0 / period;
       final double dutyPercent = highDuration / period * 100.0;
-      final DecodedItem? decoded = _decodeItemAt(decodeResult, hoverTime);
-      final String decodeSuffix = decoded == null ? '' : ' · ${decoded.label}';
+      final List<String> decoded = _decodeLabelsAt(decodeResult, hoverTime);
+      final String decodeSuffix = decoded.isEmpty
+          ? ''
+          : ' · ${decoded.join(' · ')}';
       final TextPainter info = _measurementLabel(
         'f = ${formatMeasurementValue(frequency, 'Hz', fractionDigits: 2)}'
         ' · duty = ${dutyPercent.toStringAsFixed(1)} %'
@@ -1203,6 +1314,80 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         info,
       );
     }
+  }
+
+  /// Highlights the hovered decode chip and shows its full protocol label.
+  ///
+  /// The chip text is clipped when its time span is narrow, so the tooltip
+  /// always carries the complete label including the MOSI/MISO prefix.
+  void _paintDecodeHover(
+    Canvas canvas,
+    Size size,
+    Rect plotRect,
+    double laneTop,
+    double laneAreaHeight,
+  ) {
+    final DecodedItem? item = hoverDecodeItem;
+    final ProtocolDecodeResult? result = decodeResult;
+    if (!digitalEnabled || item == null || result == null || tdDiv <= 0) {
+      return;
+    }
+    final List<String> rowKeys = DigitalWaveformPainter.decodeRowKeys(result);
+    final int rowIndex = rowKeys.indexOf(
+      DigitalWaveformPainter._decodeItemRowKey(item),
+    );
+    if (rowIndex < 0) return;
+    final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
+    final double span = range.max - range.min;
+    if (span <= 0 || plotRect.width <= 0) return;
+
+    final double rowTop =
+        laneTop +
+        laneAreaHeight +
+        rowIndex * DigitalWaveformPainter.decodeRowHeight;
+    final double x0 =
+        plotRect.left + (item.startSeconds - range.min) / span * plotRect.width;
+    final double x1 =
+        plotRect.left + (item.endSeconds - range.min) / span * plotRect.width;
+    final double left = math.max(plotRect.left, x0);
+    final double right = math.min(plotRect.right, x1);
+    if (right - left < 0.75) return;
+
+    final double badgeHeight = DigitalWaveformPainter.decodeRowHeight - 10.0;
+    final double top =
+        rowTop + (DigitalWaveformPainter.decodeRowHeight - badgeHeight) / 2;
+    final Rect chip = Rect.fromLTRB(
+      left + 1.0,
+      top,
+      right - 1.0,
+      top + badgeHeight,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(chip, const Radius.circular(4)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = _color.withAlpha(235),
+    );
+
+    final TextPainter label = _measurementLabel(_decodeHoverText(item));
+    final double centerX = (left + right) / 2;
+    // Place the tooltip just above the decode strip so it never covers the
+    // other data-line row.
+    final double decodeTop = laneTop + laneAreaHeight;
+    final double centerY = decodeTop - 6.0 - (label.height + 8.0) / 2;
+    _drawTooltipBox(canvas, size, centerX, centerY, label);
+  }
+
+  /// Full text of a decoded item for the decode-chip tooltip.
+  String _decodeHoverText(DecodedItem item) {
+    final String prefix = switch (item.metadata['line']) {
+      'mosi' => 'MOSI ',
+      'miso' => 'MISO ',
+      _ => '',
+    };
+    final String bits = item.bitCount == null ? '' : ' · ${item.bitCount} bit';
+    return '$prefix${item.label}$bits';
   }
 
   /// Draws the user's time markers and the distances between them.
@@ -1405,6 +1590,48 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     return box;
   }
 
+  /// Draws [label] in a tooltip box clamped to the canvas.
+  void _drawTooltipBox(
+    Canvas canvas,
+    Size size,
+    double centerX,
+    double centerY,
+    TextPainter label,
+  ) {
+    final double width = label.width + 12.0;
+    final double height = label.height + 8.0;
+    final double halfWidth = width / 2;
+    final double halfHeight = height / 2;
+    final double x = width + 4.0 <= size.width
+        ? centerX
+              .clamp(halfWidth + 2.0, size.width - halfWidth - 2.0)
+              .toDouble()
+        : size.width / 2;
+    final double y = height + 4.0 <= size.height
+        ? centerY
+              .clamp(halfHeight + 2.0, size.height - halfHeight - 2.0)
+              .toDouble()
+        : centerY;
+    final Rect box = Rect.fromCenter(
+      center: Offset(x, y),
+      width: width,
+      height: height,
+    );
+    final RRect rounded = RRect.fromRectAndRadius(
+      box,
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(rounded, Paint()..color = _labelBackground);
+    canvas.drawRRect(
+      rounded,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = _color.withAlpha(120),
+    );
+    label.paint(canvas, Offset(x - label.width / 2, y - label.height / 2));
+  }
+
   void _drawDashedVertical(
     Canvas canvas,
     double x,
@@ -1440,13 +1667,18 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         oldDelegate.markerDistanceFraction != markerDistanceFraction ||
         !identical(oldDelegate.decodeResult, decodeResult) ||
         oldDelegate.hoverChannel != hoverChannel ||
-        oldDelegate.hoverX != hoverX;
+        oldDelegate.hoverX != hoverX ||
+        !identical(oldDelegate.hoverDecodeItem, hoverDecodeItem);
   }
 }
 
-/// Decoded item whose time span contains [time], or `null`.
-DecodedItem? _decodeItemAt(ProtocolDecodeResult? result, double time) {
-  if (result == null || result.items.isEmpty) return null;
+/// Labels of the decoded items whose time span contains [time].
+///
+/// SPI words on MOSI and MISO occupy the same span, so more than one label can
+/// match. Items are sorted by time, so the scan stops at the first item that
+/// starts after [time].
+List<String> _decodeLabelsAt(ProtocolDecodeResult? result, double time) {
+  if (result == null || result.items.isEmpty) return const <String>[];
   final items = result.items;
   var low = 0;
   var high = items.length;
@@ -1458,7 +1690,18 @@ DecodedItem? _decodeItemAt(ProtocolDecodeResult? result, double time) {
       high = middle;
     }
   }
-  if (low >= items.length) return null;
-  final item = items[low];
-  return time >= item.startSeconds && time <= item.endSeconds ? item : null;
+  final labels = <String>[];
+  for (var index = low; index < items.length; index++) {
+    final item = items[index];
+    if (item.startSeconds > time) break;
+    if (time > item.endSeconds) continue;
+    final String prefix = switch (item.metadata['line']) {
+      'mosi' => 'MOSI ',
+      'miso' => 'MISO ',
+      _ => '',
+    };
+    labels.add('$prefix${item.label}');
+    if (labels.length >= 4) break;
+  }
+  return labels;
 }

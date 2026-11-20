@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../app/app_theme.dart';
 import '../digital/digital_models.dart';
 import '../digital/protocols/i2s_protocol.dart';
+import '../digital/protocols/protocol_display.dart';
 import '../digital/protocols/protocol_models.dart';
+import '../digital/protocols/spi_protocol.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
 
 /// Right-hand control panel for the digital (MSO) view.
@@ -91,6 +93,12 @@ class DigitalControlPanel extends StatefulWidget {
 }
 
 class _DigitalControlPanelState extends State<DigitalControlPanel> {
+  static const List<DigitalProtocol> _decodableProtocols = <DigitalProtocol>[
+    DigitalProtocol.i2s,
+    DigitalProtocol.i2c,
+    DigitalProtocol.spi,
+  ];
+
   late final TextEditingController _lowController;
   late final TextEditingController _highController;
   late final FocusNode _lowFocus;
@@ -550,37 +558,27 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
           ],
         ),
         const SizedBox(height: 6),
-        _buildDecodeStatus(detection, decode, assignment),
+        _buildDecodeProtocolRow(
+          settings.assignment?.protocol ?? settings.protocol,
+          canConfigure,
+        ),
         if (!settings.autoDetect) ...[
           const SizedBox(height: 8),
-          _buildDecodeRoleRow(
-            'BCLK',
-            ProtocolRole.bitClock,
-            assignment,
-            canConfigure,
-          ),
-          _buildDecodeRoleRow(
-            'WS',
-            ProtocolRole.frameSync,
-            assignment,
-            canConfigure,
-          ),
-          _buildDecodeRoleRow(
-            'SD',
-            ProtocolRole.data,
-            assignment,
-            canConfigure,
-          ),
+          for (final role in protocolRoles(
+            assignment?.protocol ?? settings.protocol,
+          ))
+            _buildDecodeRoleRow(
+              protocolRoleShortLabel(role),
+              role,
+              assignment,
+              canConfigure,
+            ),
           const SizedBox(height: 6),
-          _buildDecodeWordLength(assignment, canConfigure),
-          const SizedBox(height: 4),
-          _buildDecodeSlotMode(assignment, canConfigure),
-          const SizedBox(height: 4),
-          _buildDecodeFormat(assignment, canConfigure),
-          const SizedBox(height: 4),
-          _buildDecodeSampleEdge(assignment, canConfigure),
-          const SizedBox(height: 4),
-          _buildDecodeWordSelectPolarity(assignment, canConfigure),
+          ..._buildDecodeSettingsRows(
+            assignment,
+            canConfigure,
+            assignment?.protocol ?? settings.protocol,
+          ),
         ],
         const SizedBox(height: 4),
         Wrap(
@@ -660,53 +658,167 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
-  Widget _buildDecodeStatus(
-    ProtocolDetection? detection,
-    ProtocolDecodeResult? decode,
-    ProtocolAssignment? assignment,
-  ) {
-    if (decode != null) {
-      final bool auto = widget.decodeSettings.autoDetect;
-      final parts = <String>[
-        decode.assignment.protocol.label,
-        if (decode.framesPerSecond != null)
-          _formatDecodeFrequency(decode.framesPerSecond!),
-        if (decode.wordLength != null) '${decode.wordLength} bit',
-        '${decode.items.length} words',
-        if (auto && detection != null)
-          '${(detection.confidence * 100).round()} %',
-      ];
-      return _decodeStatusBox(parts.join(' · '), Colors.greenAccent);
-    }
-    if (assignment != null && assignment.channels.length >= 3) {
-      return _decodeStatusBox(
-        'Decode not available for this selection',
-        Colors.orangeAccent,
-      );
-    }
-    if (detection != null) {
-      return _decodeStatusBox(
-        '${detection.assignment.protocol.label} · '
-        '${(detection.confidence * 100).round()} %',
-        Colors.white70,
-      );
-    }
-    return _decodeStatusBox(
-      widget.decodeSettings.autoDetect
-          ? 'No protocol detected'
-          : 'Select BCLK, WS and SD',
-      Colors.white38,
+  Widget _buildDecodeProtocolRow(DigitalProtocol protocol, bool enabled) {
+    final selected = _decodableProtocols.contains(protocol)
+        ? protocol
+        : _decodableProtocols.first;
+    return _buildDecodeDropdownRow<DigitalProtocol>(
+      key: const ValueKey('digital-decode-protocol'),
+      label: 'Protocol',
+      value: selected,
+      items: [
+        for (final value in _decodableProtocols)
+          DropdownMenuItem<DigitalProtocol>(
+            value: value,
+            child: Text(value.label),
+          ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) _updateProtocol(value);
+            }
+          : null,
     );
   }
 
-  Widget _decodeStatusBox(String text, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-    decoration: BoxDecoration(
-      color: const Color(0xFF0F223D),
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Text(text, style: TextStyle(color: color, fontSize: 10)),
-  );
+  List<Widget> _buildDecodeSettingsRows(
+    ProtocolAssignment? assignment,
+    bool enabled,
+    DigitalProtocol protocol,
+  ) {
+    if (protocol == DigitalProtocol.spi) {
+      return <Widget>[
+        _buildDecodeSpiWordLength(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeSpiMode(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeBitOrder(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeChipSelectPolarity(assignment, enabled),
+      ];
+    }
+    if (protocol == DigitalProtocol.i2c) {
+      return <Widget>[_buildDecodeAddressMode(assignment, enabled)];
+    }
+    if (protocol != DigitalProtocol.i2s) return const <Widget>[];
+    return <Widget>[
+      _buildDecodeWordLength(assignment, enabled),
+      const SizedBox(height: 4),
+      _buildDecodeSlotMode(assignment, enabled),
+      const SizedBox(height: 4),
+      _buildDecodeFormat(assignment, enabled),
+      if (I2sFormat.fromName(assignment?.settings['format']) ==
+          I2sFormat.pcmShort) ...[
+        const SizedBox(height: 4),
+        _buildDecodePcmShortMsbEdge(assignment, enabled),
+      ],
+      const SizedBox(height: 4),
+      _buildDecodeSampleEdge(assignment, enabled),
+      const SizedBox(height: 4),
+      _buildDecodeWordSelectPolarity(assignment, enabled),
+    ];
+  }
+
+  Widget _buildDecodeAddressMode(ProtocolAssignment? assignment, bool enabled) {
+    final Object? raw = assignment?.settings['addressBits'];
+    final int? configured = raw is num ? raw.toInt() : null;
+    return _buildDecodeDropdownRow<int?>(
+      label: 'Address',
+      value: configured == 7 || configured == 10 ? configured : null,
+      items: const [
+        DropdownMenuItem<int?>(value: null, child: Text('Auto')),
+        DropdownMenuItem<int?>(value: 7, child: Text('7 bit')),
+        DropdownMenuItem<int?>(value: 10, child: Text('10 bit')),
+      ],
+      onChanged: enabled
+          ? (value) => _updateDecodeSetting('addressBits', value)
+          : null,
+    );
+  }
+
+  Widget _buildDecodeSpiWordLength(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final Object? raw = assignment?.settings['wordLength'];
+    final int? configured = raw is num ? raw.toInt() : null;
+    final options = <int?>[null, 8, 16, 24, 32];
+    return _buildDecodeDropdownRow<int?>(
+      label: 'Word',
+      value: options.contains(configured) ? configured : null,
+      items: [
+        const DropdownMenuItem<int?>(value: null, child: Text('Auto')),
+        for (final bits in <int>[8, 16, 24, 32])
+          DropdownMenuItem<int?>(value: bits, child: Text('$bits bit')),
+      ],
+      onChanged: enabled
+          ? (value) => _updateDecodeSetting('wordLength', value)
+          : null,
+    );
+  }
+
+  Widget _buildDecodeSpiMode(ProtocolAssignment? assignment, bool enabled) {
+    final mode = SpiMode.fromName(assignment?.settings['mode']);
+    return _buildDecodeDropdownRow<SpiMode>(
+      label: 'Mode',
+      value: mode,
+      items: [
+        for (final value in SpiMode.values)
+          DropdownMenuItem<SpiMode>(value: value, child: Text(value.label)),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('mode', value.name);
+              }
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeBitOrder(ProtocolAssignment? assignment, bool enabled) {
+    final msbFirst = assignment?.settings['bitOrder'] != 'lsbFirst';
+    return _buildDecodeDropdownRow<bool>(
+      label: 'Bit',
+      value: msbFirst,
+      items: const [
+        DropdownMenuItem<bool>(value: true, child: Text('MSB first')),
+        DropdownMenuItem<bool>(value: false, child: Text('LSB first')),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting(
+                  'bitOrder',
+                  value ? 'msbFirst' : 'lsbFirst',
+                );
+              }
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeChipSelectPolarity(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final activeLow = assignment?.settings['csActiveLow'] != false;
+    return _buildDecodeDropdownRow<bool>(
+      label: 'CS',
+      value: activeLow,
+      items: const [
+        DropdownMenuItem<bool>(value: true, child: Text('Active low')),
+        DropdownMenuItem<bool>(value: false, child: Text('Active high')),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('csActiveLow', value);
+              }
+            }
+          : null,
+    );
+  }
 
   Widget _buildDecodeRoleRow(
     String label,
@@ -715,9 +827,19 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     bool enabled,
   ) {
     final int? selected = assignment?.channels[role];
+    // Every role needs its own line. Offer a channel already used by another
+    // role only when it is this role's current value, so the selection stays
+    // visible.
+    final usedByOtherRoles = <int>{
+      for (final entry
+          in (assignment?.channels ?? const <ProtocolRole, int>{}).entries)
+        if (entry.key != role) entry.value,
+    };
     final channels = <int>[
       for (var channel = 0; channel < 16; channel++)
-        if (widget.channelHasData[channel]) channel,
+        if (widget.channelHasData[channel] &&
+            (!usedByOtherRoles.contains(channel) || channel == selected))
+          channel,
     ];
     if (selected != null && !channels.contains(selected)) {
       channels.add(selected);
@@ -820,6 +942,31 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
+  Widget _buildDecodePcmShortMsbEdge(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final firstEdge = assignment?.settings['pcmShortMsbEdge'] == 'first';
+    return _buildDecodeDropdownRow<bool>(
+      label: 'MSB',
+      value: firstEdge,
+      items: const [
+        DropdownMenuItem<bool>(value: false, child: Text('Second edge')),
+        DropdownMenuItem<bool>(value: true, child: Text('First edge')),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting(
+                  'pcmShortMsbEdge',
+                  value ? 'first' : 'second',
+                );
+              }
+            }
+          : null,
+    );
+  }
+
   Widget _buildDecodeSampleEdge(ProtocolAssignment? assignment, bool enabled) {
     final edge = assignment?.settings['sampleEdge'] == 'falling'
         ? 'falling'
@@ -864,6 +1011,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildDecodeDropdownRow<T>({
+    Key? key,
     required String label,
     required T value,
     required List<DropdownMenuItem<T>> items,
@@ -882,6 +1030,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
           ),
           Expanded(
             child: DropdownButton<T>(
+              key: key,
               isExpanded: true,
               value: value,
               dropdownColor: AppColors.panelBackground,
@@ -904,6 +1053,28 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     ),
   );
 
+  /// Switches the protocol. Manual role assignments are protocol-specific, so
+  /// they are reset to an empty assignment of the new protocol.
+  void _updateProtocol(DigitalProtocol protocol) {
+    final callback = widget.onDecodeSettingsChanged;
+    if (callback == null) return;
+    final settings = widget.decodeSettings;
+    if (settings.protocol == protocol) return;
+    final bool autoDetect = settings.autoDetect;
+    callback(
+      settings.copyWith(
+        protocol: protocol,
+        assignment: autoDetect
+            ? null
+            : ProtocolAssignment(
+                protocol: protocol,
+                channels: const <ProtocolRole, int>{},
+              ),
+        clearAssignment: autoDetect,
+      ),
+    );
+  }
+
   void _updateDecodeAssignment(ProtocolRole role, int? channel) {
     final callback = widget.onDecodeSettingsChanged;
     if (callback == null) return;
@@ -911,9 +1082,9 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     final base =
         settings.assignment ??
         widget.protocolDetection?.assignment ??
-        const ProtocolAssignment(
-          protocol: DigitalProtocol.i2s,
-          channels: <ProtocolRole, int>{},
+        ProtocolAssignment(
+          protocol: settings.protocol,
+          channels: const <ProtocolRole, int>{},
         );
     final channels = Map<ProtocolRole, int>.of(base.channels);
     if (channel == null) {
@@ -921,13 +1092,23 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     } else {
       channels[role] = channel;
     }
-    // Geometry and word length were derived from the previous bus. Drop them
-    // so the decoder re-derives them from the newly selected channels.
-    final values = Map<String, Object?>.of(base.settings)
-      ..remove('slotBits')
-      ..remove('frameBits')
-      ..remove('sampleEdge')
-      ..remove('wordLength');
+    // I2S slot geometry and word length were derived from the previous bus.
+    // Drop them so the decoder re-derives them from the new channels.
+    final values = Map<String, Object?>.of(base.settings);
+    if (base.protocol == DigitalProtocol.i2s) {
+      values
+        ..remove('slotBits')
+        ..remove('frameBits')
+        ..remove('sampleEdge')
+        ..remove('wordLength');
+    }
+    // The SPI mode and word length are derived from the previous bus in the
+    // same way.
+    if (base.protocol == DigitalProtocol.spi) {
+      values
+        ..remove('mode')
+        ..remove('wordLength');
+    }
     callback(
       settings.copyWith(
         autoDetect: false,
@@ -943,9 +1124,9 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     final base =
         settings.assignment ??
         widget.protocolDetection?.assignment ??
-        const ProtocolAssignment(
-          protocol: DigitalProtocol.i2s,
-          channels: <ProtocolRole, int>{},
+        ProtocolAssignment(
+          protocol: settings.protocol,
+          channels: const <ProtocolRole, int>{},
         );
     final values = Map<String, Object?>.of(base.settings);
     if (value == null) {
@@ -959,13 +1140,6 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         assignment: base.copyWith(settings: values),
       ),
     );
-  }
-
-  String _formatDecodeFrequency(double hertz) {
-    if (!hertz.isFinite || hertz <= 0) return '—';
-    if (hertz >= 1e6) return '${(hertz / 1e6).toStringAsFixed(2)} MHz';
-    if (hertz >= 1e3) return '${(hertz / 1e3).toStringAsFixed(2)} kHz';
-    return '${hertz.toStringAsFixed(1)} Hz';
   }
 
   Widget _buildThresholds() {

@@ -16,8 +16,10 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'digital_models.dart';
+import 'protocols/i2c_protocol.dart';
 import 'protocols/i2s_protocol.dart';
 import 'protocols/protocol_models.dart';
+import 'protocols/spi_protocol.dart';
 
 /// One digital channel row of the report.
 class DigitalReportChannel {
@@ -457,6 +459,11 @@ class DigitalReport {
     final shown = items.length > maxDecodedRows
         ? items.sublist(0, maxDecodedRows)
         : items;
+    final String lastColumnHeader = switch (decode.assignment.protocol) {
+      DigitalProtocol.i2c => 'Type',
+      DigitalProtocol.spi => 'Line',
+      _ => 'Slot',
+    };
     widgets.add(
       pw.TableHelper.fromTextArray(
         headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
@@ -471,7 +478,7 @@ class DigitalReport {
           4: const pw.FlexColumnWidth(0.6),
           5: const pw.FlexColumnWidth(0.8),
         },
-        headers: ['#', 'Start', 'Label', 'Value', 'Bits', 'Slot'],
+        headers: ['#', 'Start', 'Label', 'Value', 'Bits', lastColumnHeader],
         data: [
           for (var index = 0; index < shown.length; index++)
             [
@@ -482,7 +489,11 @@ class DigitalReport {
               shown[index].bitCount == null
                   ? 'N/A'
                   : '${shown[index].bitCount}',
-              _text(shown[index].metadata['slot']) ?? 'N/A',
+              switch (decode.assignment.protocol) {
+                DigitalProtocol.i2c => _i2cElementType(shown[index]),
+                DigitalProtocol.spi => _spiElementLine(shown[index]),
+                _ => _text(shown[index].metadata['slot']) ?? 'N/A',
+              },
             ],
         ],
       ),
@@ -539,6 +550,25 @@ class DigitalReport {
 
   static List<List<String>> _settingRows(ProtocolAssignment assignment) {
     final settings = assignment.settings;
+    if (assignment.protocol == DigitalProtocol.spi) {
+      final decoder = SpiDecoderSettings.fromAssignment(assignment);
+      return <List<String>>[
+        ['Mode', decoder.mode.label],
+        ['Word length', '${decoder.wordLength} bit'],
+        ['Bit order', decoder.msbFirst ? 'MSB first' : 'LSB first'],
+        [
+          'CS polarity',
+          decoder.chipSelectActiveLow ? 'Active low' : 'Active high',
+        ],
+      ];
+    }
+    if (assignment.protocol == DigitalProtocol.i2c) {
+      final decoder = I2cDecoderSettings.fromAssignment(assignment);
+      return <List<String>>[
+        ['Address mode', decoder.addressMode.label],
+        ['Sampling', 'SCL rising edge'],
+      ];
+    }
     if (assignment.protocol == DigitalProtocol.i2s) {
       final decoder = I2sDecoderSettings.fromAssignment(assignment);
       return <List<String>>[
@@ -567,15 +597,46 @@ class DigitalReport {
     DigitalReportData data,
     ProtocolDecodeResult decode,
   ) {
-    final rows = <List<String>>[
-      ['Frame rate', _fmtFrequency(decode.framesPerSecond)],
-      ['Decoded elements', '${decode.items.length}'],
-      ['Frames', '${decode.frameCount}'],
-      [
-        'Word length',
-        decode.wordLength == null ? 'N/A' : '${decode.wordLength} bit',
-      ],
-    ];
+    final List<List<String>> rows;
+    if (decode.assignment.protocol == DigitalProtocol.spi) {
+      rows = <List<String>>[
+        ['Clock rate', _fmtFrequency(decode.framesPerSecond)],
+        ['Transfers', '${decode.frameCount}'],
+        ['Decoded words', '${decode.items.length}'],
+        [
+          'Word length',
+          decode.wordLength == null ? 'N/A' : '${decode.wordLength} bit',
+        ],
+      ];
+    } else if (decode.assignment.protocol == DigitalProtocol.i2c) {
+      final int bytes = decode.items.fold<int>(
+        0,
+        (sum, item) => sum + _intMetadata(item, 'byteCount', 1),
+      );
+      final int addresses = decode.items
+          .where((item) => item.metadata['kind'] == 'address')
+          .length;
+      final int unacknowledged = decode.items
+          .where((item) => item.metadata['ack'] == false)
+          .length;
+      rows = <List<String>>[
+        ['Bus rate', _fmtFrequency(decode.framesPerSecond)],
+        ['Transfers', '${decode.frameCount}'],
+        ['Decoded bytes', '$bytes'],
+        ['Addresses', '$addresses'],
+        ['Not acknowledged', '$unacknowledged'],
+      ];
+    } else {
+      rows = <List<String>>[
+        ['Frame rate', _fmtFrequency(decode.framesPerSecond)],
+        ['Decoded elements', '${decode.items.length}'],
+        ['Frames', '${decode.frameCount}'],
+        [
+          'Word length',
+          decode.wordLength == null ? 'N/A' : '${decode.wordLength} bit',
+        ],
+      ];
+    }
     final detection = data.detection;
     if (data.isAutoDetected && detection != null) {
       rows.add([
@@ -585,6 +646,30 @@ class DigitalReport {
     }
     return rows;
   }
+
+  static int _intMetadata(DecodedItem item, String key, int fallback) {
+    final Object? value = item.metadata[key];
+    return value is num ? value.toInt() : fallback;
+  }
+
+  static String _i2cElementType(DecodedItem item) {
+    final bool ack = item.metadata['ack'] != false;
+    final bool read = item.metadata['read'] == true;
+    final String base;
+    if (item.metadata['kind'] == 'address') {
+      base = read ? 'Address R' : 'Address W';
+    } else {
+      base = read ? 'Data R' : 'Data W';
+    }
+    return ack ? base : '$base NACK';
+  }
+
+  static String _spiElementLine(DecodedItem item) =>
+      switch (item.metadata['line']) {
+        'mosi' => 'MOSI',
+        'miso' => 'MISO',
+        _ => 'N/A',
+      };
 
   static String _fmtValue(int? value) {
     if (value == null) return 'N/A';
@@ -702,6 +787,8 @@ List<String> analyzeDigitalProtocolDeviations({
   }
 
   final items = decode.items;
+  final bool isI2c = decode.assignment.protocol == DigitalProtocol.i2c;
+  final bool isSpi = decode.assignment.protocol == DigitalProtocol.spi;
   if (items.length >= 2) {
     final durations = <double>[
       for (final item in items)
@@ -715,6 +802,18 @@ List<String> analyzeDigitalProtocolDeviations({
       double largestGap = 0;
       double largestGapAt = 0;
       for (var index = 1; index < items.length; index++) {
+        // Idle bus time between two I2C transfers is not a missing element.
+        if (isI2c &&
+            items[index].metadata['transaction'] !=
+                items[index - 1].metadata['transaction']) {
+          continue;
+        }
+        // The same holds for the idle time between two SPI chip-select frames.
+        if (isSpi &&
+            items[index].metadata['transfer'] !=
+                items[index - 1].metadata['transfer']) {
+          continue;
+        }
         final gap = items[index].startSeconds - items[index - 1].endSeconds;
         if (gap <= median * 0.5) continue;
         gapCount++;

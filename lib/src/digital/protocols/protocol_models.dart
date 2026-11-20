@@ -265,7 +265,8 @@ class DigitalDecodeSettings {
   /// Whether decoded items are shown in the digital view.
   final bool enabled;
 
-  /// Protocol used when [autoDetect] is off.
+  /// Protocol used by the auto detector and as the base for a manual
+  /// assignment.
   final DigitalProtocol protocol;
 
   /// Manually selected assignment. When set, it takes precedence over the

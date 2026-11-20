@@ -186,7 +186,7 @@ extension _HomeDigitalView on _OsciHomePageState {
                     const SizedBox(width: 8),
                     _digitalStatusChip(
                       _formatDigitalRate(controller.sampleRate),
-                      tooltip: 'Sample rate',
+                      tooltip: 'Scope sample rate',
                     ),
                     const SizedBox(width: 8),
                     _digitalStatusChip(
@@ -216,7 +216,6 @@ extension _HomeDigitalView on _OsciHomePageState {
                       _digitalStatusChip(
                         _formatDigitalDecodeChip(
                           controller.activeProtocolDecode!,
-                          controller.protocolDetection,
                         ),
                         color: Colors.greenAccent,
                         tooltip: _digitalDecodeTooltip(
@@ -767,8 +766,11 @@ extension _HomeDigitalView on _OsciHomePageState {
 
   /// Runs the detector again without changing the manual configuration.
   void _detectDigitalProtocolNow() {
+    final settings = _digitalController.decodeSettings;
     _digitalController.detectProtocols(
-      protocols: <DigitalProtocol>{_digitalController.decodeSettings.protocol},
+      protocols: <DigitalProtocol>{
+        settings.assignment?.protocol ?? settings.protocol,
+      },
       minConfidence: 0.0,
     );
     _setState(() {});
@@ -786,20 +788,16 @@ extension _HomeDigitalView on _OsciHomePageState {
     );
   }
 
-  String _formatDigitalDecodeChip(
-    ProtocolDecodeResult decode,
-    ProtocolDetection? detection,
-  ) {
-    final parts = <String>[decode.assignment.protocol.label];
-    if (decode.framesPerSecond != null) {
-      parts.add(_formatDigitalDecodeFrequency(decode.framesPerSecond!));
-    }
-    if (decode.wordLength != null) {
-      parts.add('${decode.wordLength} bit');
-    }
-    if (detection != null && identical(decode, detection.decode)) {
-      parts.add('${(detection.confidence * 100).round()} %');
-    }
+  String _formatDigitalDecodeChip(ProtocolDecodeResult decode) {
+    final layout = decodedChannelLayout(decode);
+    final width = decodedDataWidthLabel(decode);
+    final parts = <String>[
+      detectedProtocolFormatLabel(decode),
+      if (decode.framesPerSecond != null)
+        _formatDigitalDecodeFrequency(decode.framesPerSecond!),
+      ?width,
+      ?layout,
+    ];
     return parts.join(' · ');
   }
 
@@ -814,13 +812,18 @@ extension _HomeDigitalView on _OsciHomePageState {
     ProtocolDecodeResult decode,
     ProtocolDetection? detection,
   ) {
+    final layout = decodedChannelLayout(decode);
+    final width = decodedDataWidthLabel(decode);
     final lines = <String>[
       'Protocol: ${decode.assignment.protocol.label}',
+      'Format: ${detectedProtocolFormatLabel(decode)}',
       for (final entry in decode.assignment.channels.entries)
         '${entry.key.label}: D${entry.value}',
       if (decode.framesPerSecond != null)
-        'Frame rate: ${_formatDigitalDecodeFrequency(decode.framesPerSecond!)}',
-      if (decode.wordLength != null) 'Word length: ${decode.wordLength} bit',
+        '${decodedRateLabel(decode)}: '
+            '${_formatDigitalDecodeFrequency(decode.framesPerSecond!)}',
+      if (width != null) 'Data width: $width',
+      if (layout != null) 'Channels: $layout',
       if (detection != null && identical(decode, detection.decode))
         'Confidence: ${(detection.confidence * 100).round()} %',
       ...?detection?.evidence,

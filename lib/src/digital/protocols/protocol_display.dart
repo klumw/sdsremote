@@ -1,0 +1,103 @@
+/// User-facing labels of decoded protocol data.
+library;
+
+import 'i2c_protocol.dart';
+import 'i2s_protocol.dart';
+import 'protocol_models.dart';
+import 'spi_protocol.dart';
+
+/// Conventional short name of the detected data format.
+///
+/// I2S variants use the names common in audio datasheets, I2C reports the
+/// address width of the decoded transfers, SPI reports the clock mode; other
+/// protocols fall back to the protocol label.
+String detectedProtocolFormatLabel(ProtocolDecodeResult decode) {
+  switch (decode.assignment.protocol) {
+    case DigitalProtocol.i2s:
+      return I2sFormat.fromName(decode.assignment.settings['format']).label;
+    case DigitalProtocol.i2c:
+      return _i2cFormatLabel(decode);
+    case DigitalProtocol.spi:
+      return 'SPI ${SpiMode.fromName(decode.assignment.settings['mode']).label}';
+    case DigitalProtocol.tdm:
+    case DigitalProtocol.uart:
+    case DigitalProtocol.can:
+    case DigitalProtocol.lin:
+      return decode.assignment.protocol.label;
+  }
+}
+
+String _i2cFormatLabel(ProtocolDecodeResult decode) {
+  final modes = <int>{};
+  for (final item in decode.items) {
+    final Object? bits = item.metadata['addressBits'];
+    if (bits is int) modes.add(bits);
+  }
+  if (modes.contains(7) && modes.contains(10)) return 'I2C 7/10-bit';
+  if (modes.contains(10)) return 'I2C 10-bit';
+  if (modes.contains(7)) return 'I2C 7-bit';
+  return switch (I2cDecoderSettings.fromAssignment(
+    decode.assignment,
+  ).addressMode) {
+    I2cAddressMode.sevenBit => 'I2C 7-bit',
+    I2cAddressMode.tenBit => 'I2C 10-bit',
+    I2cAddressMode.auto => 'I2C 7/10-bit',
+  };
+}
+
+/// Channel layout of an I2S decode: `Stereo`, `Mono L` or `Mono R`.
+///
+/// Returns `null` for protocols without an I2S-style slot selection.
+String? decodedChannelLayout(ProtocolDecodeResult decode) {
+  if (decode.assignment.protocol != DigitalProtocol.i2s) return null;
+  return switch (I2sSlotMode.fromName(decode.assignment.settings['slotMode'])) {
+    I2sSlotMode.both => 'Stereo',
+    I2sSlotMode.left => 'Mono L',
+    I2sSlotMode.right => 'Mono R',
+  };
+}
+
+/// Data width label such as `16 bit`, or `null` when the protocol has none.
+String? decodedDataWidthLabel(ProtocolDecodeResult decode) =>
+    decode.wordLength == null ? null : '${decode.wordLength} bit';
+
+/// Label of the rate reported in [ProtocolDecodeResult.framesPerSecond].
+String decodedRateLabel(ProtocolDecodeResult decode) =>
+    switch (decode.assignment.protocol) {
+      DigitalProtocol.i2c => 'Bus rate',
+      DigitalProtocol.spi => 'Clock rate',
+      _ => 'Sample rate',
+    };
+
+/// Protocol roles shown by the decode controls, in display order.
+List<ProtocolRole> protocolRoles(DigitalProtocol protocol) =>
+    switch (protocol) {
+      DigitalProtocol.i2s => const <ProtocolRole>[
+        ProtocolRole.bitClock,
+        ProtocolRole.frameSync,
+        ProtocolRole.data,
+      ],
+      DigitalProtocol.i2c => const <ProtocolRole>[
+        ProtocolRole.scl,
+        ProtocolRole.sda,
+      ],
+      DigitalProtocol.spi => const <ProtocolRole>[
+        ProtocolRole.clock,
+        ProtocolRole.chipSelect,
+        ProtocolRole.mosi,
+        ProtocolRole.miso,
+      ],
+      _ => const <ProtocolRole>[ProtocolRole.data],
+    };
+
+/// Short role label used by compact decode controls.
+String protocolRoleShortLabel(ProtocolRole role) => switch (role) {
+  ProtocolRole.bitClock => 'BCLK',
+  ProtocolRole.frameSync => 'WS',
+  ProtocolRole.data => 'SD',
+  ProtocolRole.clock => 'SCLK',
+  ProtocolRole.chipSelect => 'CS',
+  ProtocolRole.mosi => 'MOSI',
+  ProtocolRole.miso => 'MISO',
+  _ => role.label,
+};

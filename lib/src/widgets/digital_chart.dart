@@ -111,6 +111,9 @@ class _DigitalChartState extends State<DigitalChart> {
   int? _hoverChannel;
   double? _hoverX;
 
+  /// Decoded item under the pointer in the decode strip, when hovering one.
+  DecodedItem? _hoverDecodeItem;
+
   @override
   void didUpdateWidget(DigitalChart oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -134,10 +137,11 @@ class _DigitalChartState extends State<DigitalChart> {
     widget.onZoomChanged(next);
   }
 
-  /// Tracks the hovered data lane and x position for the automatic time
-  /// measurement. Sub-pixel moves keep the previous state to limit repaints.
+  /// Tracks the hovered data lane, x position and decode chip. Sub-pixel
+  /// moves keep the previous state to limit repaints.
   void _onHover(
     PointerHoverEvent event,
+    Size size,
     double laneAreaHeight,
     double laneHeight,
   ) {
@@ -151,21 +155,37 @@ class _DigitalChartState extends State<DigitalChart> {
         channel != null && dx >= DigitalWaveformPainter.labelGutter;
     final int? nextChannel = valid ? channel : null;
     final double? nextX = valid ? dx : null;
+    final DecodedItem? nextDecodeItem = widget.digitalEnabled
+        ? DigitalWaveformPainter.decodeItemAt(
+            result: widget.decodeResult,
+            local: event.localPosition,
+            size: size,
+            decodeTop: digitalMarkerBandHeight + laneAreaHeight,
+            tdDiv: widget.tdDiv,
+            trdl: widget.trdl,
+            zoom: widget.zoom,
+          )
+        : null;
     if (nextChannel == _hoverChannel &&
+        identical(nextDecodeItem, _hoverDecodeItem) &&
         (nextX == null || _hoverX == null || (nextX - _hoverX!).abs() < 0.5)) {
       return;
     }
     setState(() {
       _hoverChannel = nextChannel;
       _hoverX = nextX;
+      _hoverDecodeItem = nextDecodeItem;
     });
   }
 
   void _clearHover() {
-    if (_hoverChannel == null && _hoverX == null) return;
+    if (_hoverChannel == null && _hoverX == null && _hoverDecodeItem == null) {
+      return;
+    }
     setState(() {
       _hoverChannel = null;
       _hoverX = null;
+      _hoverDecodeItem = null;
     });
   }
 
@@ -196,7 +216,8 @@ class _DigitalChartState extends State<DigitalChart> {
                     _pendingDragStart != null
                 ? SystemMouseCursors.grabbing
                 : SystemMouseCursors.basic,
-            onHover: (event) => _onHover(event, laneAreaHeight, laneHeight),
+            onHover: (event) =>
+                _onHover(event, size, laneAreaHeight, laneHeight),
             onExit: (_) => _clearHover(),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -290,6 +311,7 @@ class _DigitalChartState extends State<DigitalChart> {
                       _panDragStartX = pendingStart.dx;
                       _hoverChannel = null;
                       _hoverX = null;
+                      _hoverDecodeItem = null;
                     }
                   });
                 }
@@ -382,6 +404,7 @@ class _DigitalChartState extends State<DigitalChart> {
                           markerDistanceFraction: widget.markerDistanceFraction,
                           hoverChannel: _hoverChannel,
                           hoverX: _hoverX,
+                          hoverDecodeItem: _hoverDecodeItem,
                           decodeResult: widget.decodeResult,
                         ),
                       ),

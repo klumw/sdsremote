@@ -58,6 +58,7 @@ import '../digital/digital_models.dart';
 import '../digital/digital_report.dart';
 import '../digital/digital_waveform_painter.dart';
 import '../digital/protocols/protocol_models.dart';
+import '../digital/protocols/protocol_display.dart';
 import '../waveform/analysis/waveform_analysis_models.dart';
 import '../waveform/analysis/waveform_analysis_service.dart';
 import '../waveform/analysis/digital_measurements.dart';

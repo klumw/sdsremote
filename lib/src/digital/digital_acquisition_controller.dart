@@ -1,7 +1,9 @@
 import 'digital_converter.dart';
 import 'digital_models.dart';
+import 'protocols/i2c_protocol.dart';
 import 'protocols/i2s_protocol.dart';
 import 'protocols/protocol_detector.dart';
+import 'protocols/spi_protocol.dart';
 import 'protocols/protocol_models.dart';
 
 /// Holds the current digital acquisition and its device state.
@@ -49,7 +51,11 @@ class DigitalAcquisitionController {
   /// the identity of [traces], so a new acquisition invalidates it on the next
   /// detection call.
   final DigitalProtocolEngine protocolEngine = DigitalProtocolEngine(
-    detectors: <DigitalProtocolDetector>[const I2sProtocolDetector()],
+    detectors: <DigitalProtocolDetector>[
+      const I2sProtocolDetector(),
+      const I2cProtocolDetector(),
+      const SpiProtocolDetector(),
+    ],
   );
 
   /// User-facing decode configuration. The UI owns the manual assignment.

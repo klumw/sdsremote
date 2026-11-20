@@ -9,9 +9,10 @@ import 'signal_features.dart';
 
 /// I2S data alignment variants.
 enum I2sFormat {
-  i2s('I2S standard'),
-  leftJustified('Left-justified'),
-  rightJustified('Right-justified');
+  i2s('Philips'),
+  pcmShort('PCM short'),
+  leftJustified('MSB/left justified'),
+  rightJustified('Right justified');
 
   const I2sFormat(this.label);
 
@@ -19,6 +20,10 @@ enum I2sFormat {
 
   static I2sFormat fromName(Object? value) {
     switch (value?.toString().toLowerCase()) {
+      case 'pcmshort':
+      case 'pcm_short':
+      case 'pcm-short':
+        return I2sFormat.pcmShort;
       case 'leftjustified':
       case 'left_justified':
       case 'left-justified':
@@ -71,6 +76,7 @@ class I2sDecoderSettings {
     this.wordSelectHighIsLeft = false,
     this.msbFirst = true,
     this.slotMode = I2sSlotMode.both,
+    this.pcmShortMsbOnFirstEdge = false,
   });
 
   factory I2sDecoderSettings.fromAssignment(ProtocolAssignment assignment) {
@@ -95,6 +101,7 @@ class I2sDecoderSettings {
       wordSelectHighIsLeft: assignment.settings['wsHighIsLeft'] == true,
       msbFirst: assignment.settings['bitOrder'] != 'lsbFirst',
       slotMode: I2sSlotMode.fromName(assignment.settings['slotMode']),
+      pcmShortMsbOnFirstEdge: assignment.settings['pcmShortMsbEdge'] == 'first',
     );
   }
 
@@ -107,6 +114,11 @@ class I2sDecoderSettings {
   final bool msbFirst;
   final I2sSlotMode slotMode;
 
+  /// PCM short data alignment: `true` when the MSB is sampled on the first
+  /// BCLK edge after the frame-sync pulse (DSP mode B), `false` for the
+  /// second edge (DSP mode A).
+  final bool pcmShortMsbOnFirstEdge;
+
   I2sDecoderSettings copyWith({
     int? wordLength,
     int? slotBits,
@@ -116,6 +128,7 @@ class I2sDecoderSettings {
     bool? wordSelectHighIsLeft,
     bool? msbFirst,
     I2sSlotMode? slotMode,
+    bool? pcmShortMsbOnFirstEdge,
   }) => I2sDecoderSettings(
     wordLength: wordLength ?? this.wordLength,
     slotBits: slotBits ?? this.slotBits,
@@ -125,6 +138,8 @@ class I2sDecoderSettings {
     wordSelectHighIsLeft: wordSelectHighIsLeft ?? this.wordSelectHighIsLeft,
     msbFirst: msbFirst ?? this.msbFirst,
     slotMode: slotMode ?? this.slotMode,
+    pcmShortMsbOnFirstEdge:
+        pcmShortMsbOnFirstEdge ?? this.pcmShortMsbOnFirstEdge,
   );
 
   Map<String, Object?> toMap() => <String, Object?>{
@@ -136,6 +151,7 @@ class I2sDecoderSettings {
     'wsHighIsLeft': wordSelectHighIsLeft,
     'bitOrder': msbFirst ? 'msbFirst' : 'lsbFirst',
     'slotMode': slotMode.name,
+    'pcmShortMsbEdge': pcmShortMsbOnFirstEdge ? 'first' : 'second',
   };
 }
 
@@ -255,35 +271,56 @@ class I2sProtocolDecoder implements DigitalProtocolDecoder {
     }
     final wsFeatures = SignalFeatureExtractor.featuresFromEdges(wordSelect);
     if (wsFeatures == null) return null;
+    final bclkFeatures = SignalFeatureExtractor.featuresFromEdges(bitClock);
+    if (bclkFeatures == null || bclkFeatures.medianPeriodSamples <= 0) {
+      return null;
+    }
 
     final Uint32List sampleEdges = settings.sampleOnRisingEdge
         ? bitClock.risingSamples
         : bitClock.fallingSamples;
     if (sampleEdges.isEmpty) return null;
 
-    final List<_WordSelectEdge> wsEdges = _wordSelectEdges(wordSelect);
-    if (wsEdges.length < 2) return null;
+    // The frame-sync shape and the data alignment are independent. Philips
+    // I2S and left-justified data use a 50 % word clock; PCM short uses a
+    // one-BCLK pulse per frame. Both shapes are decoded with the alignment
+    // selected by [settings.format].
+    final _I2sSyncInfo? sync = _classifyI2sSync(
+      wordSelect: wordSelect,
+      bitPeriodSamples: bclkFeatures.medianPeriodSamples,
+      frameBits: settings.frameBits,
+      slotBits: settings.slotBits,
+    );
+    final List<_I2sSlot> slots = sync?.shape == _I2sSyncShape.short
+        ? _shortFrameSlots(
+            wordSelect: wordSelect,
+            sampleEdges: sampleEdges,
+            frameBits: settings.frameBits,
+            slotBits: settings.slotBits,
+            pulseHigh: sync!.pulseHigh,
+            expectedPeriodSamples:
+                settings.frameBits * bclkFeatures.medianPeriodSamples,
+          )
+        : _longFrameSlots(
+            wordSelect: wordSelect,
+            wordSelectHighIsLeft: settings.wordSelectHighIsLeft,
+          );
+    if (slots.isEmpty) return null;
 
     final items = <DecodedItem>[];
     var skipped = 0;
-    for (var index = 0; index + 1 < wsEdges.length; index++) {
+    for (final slot in slots) {
       if (items.length >= maxWords) break;
-      final _WordSelectEdge start = wsEdges[index];
-      final _WordSelectEdge end = wsEdges[index + 1];
-      if (end.sample <= start.sample) continue;
-
-      final bool isLeft = settings.wordSelectHighIsLeft
-          ? start.levelAfter
-          : !start.levelAfter;
+      final bool isLeft = slot.isLeft;
       if (settings.slotMode == I2sSlotMode.left && !isLeft) continue;
       if (settings.slotMode == I2sSlotMode.right && isLeft) continue;
 
-      final int startEdgeIndex = _lowerBound(sampleEdges, start.sample);
-      final int endEdgeIndex = _lowerBound(sampleEdges, end.sample);
+      final int startEdgeIndex = _lowerBound(sampleEdges, slot.startSample);
+      final int endEdgeIndex = _lowerBound(sampleEdges, slot.endSample);
       final int edgesInSlot = endEdgeIndex - startEdgeIndex;
       // A source or the digital receiver can stretch a frame-sync half-frame,
       // so one slot may contain more BCLK edges than the nominal slot width
-      // (captured example: 30 edges in a 24-bit slot). Standard and
+      // (captured example: 30 edges in a 24-bit slot). Standard, PCM short and
       // left-justified words start at the slot boundary; the extra trailing
       // edges are padding and must not hide the word. Right-justified words
       // are anchored to the slot end and keep requiring the nominal width.
@@ -297,21 +334,23 @@ class I2sProtocolDecoder implements DigitalProtocolDecoder {
         continue;
       }
 
+      final bool delayedMsb =
+          settings.format == I2sFormat.i2s ||
+          (settings.format == I2sFormat.pcmShort &&
+              !settings.pcmShortMsbOnFirstEdge);
       final int firstBitIndex = switch (settings.format) {
         I2sFormat.i2s => 1,
+        I2sFormat.pcmShort => settings.pcmShortMsbOnFirstEdge ? 0 : 1,
         I2sFormat.leftJustified => 0,
         I2sFormat.rightJustified => edgesInSlot - settings.wordLength,
       };
-      // Philips I2S transmits the MSB one BCLK after the slot boundary. When
-      // the word fills the slot completely, the LSB is launched at the slot
+      // A delayed MSB transmits it one BCLK after the slot boundary. When the
+      // word fills the slot completely, the LSB is launched at the slot
       // boundary and sampled on the first BCLK edge of the following slot, so
       // one sample edge beyond the slot still belongs to the word.
       final int usableEdges =
           edgesInSlot +
-          (settings.format == I2sFormat.i2s &&
-                  settings.wordLength == settings.slotBits
-              ? 1
-              : 0);
+          (delayedMsb && settings.wordLength == settings.slotBits ? 1 : 0);
       if (firstBitIndex < 0 ||
           firstBitIndex + settings.wordLength > usableEdges ||
           startEdgeIndex + firstBitIndex + settings.wordLength >
@@ -353,8 +392,8 @@ class I2sProtocolDecoder implements DigitalProtocolDecoder {
         DecodedItem(
           protocol: DigitalProtocol.i2s,
           channel: assignment.channels[ProtocolRole.data]!,
-          startSeconds: wordSelect.timeForSample(start.sample),
-          endSeconds: wordSelect.timeForSample(end.sample),
+          startSeconds: wordSelect.timeForSample(slot.startSample),
+          endSeconds: wordSelect.timeForSample(slot.endSample),
           label: '$channelLabel 0x$hex',
           value: value,
           bitCount: settings.wordLength,
@@ -469,7 +508,15 @@ class I2sProtocolDetector
 
     final clocks = channels.where((feature) => feature.isClockLike).toList()
       ..sort((a, b) => b.medianFrequencyHz.compareTo(a.medianFrequencyHz));
-    if (clocks.length < 2) return const [];
+    if (clocks.isEmpty) return const [];
+
+    // The frame-sync line need not be a 50 % clock: PCM short uses a one-BCLK
+    // pulse. Consider every channel with edges as a frame-sync candidate; the
+    // frequency ratio, sync shape and data alignment checks reject the rest.
+    final frameSyncCandidates = channels
+        .where((feature) => feature.hasEdges && feature.medianFrequencyHz > 0)
+        .toList();
+    if (frameSyncCandidates.length < 2) return const [];
 
     final edgeCache = <int, DigitalEdgeList>{};
     DigitalEdgeList edgesFor(ChannelSignalFeatures feature) =>
@@ -486,7 +533,7 @@ class I2sProtocolDetector
 
     final detections = <ProtocolDetection>[];
     for (final bclkFeature in clocks) {
-      for (final wsFeature in clocks) {
+      for (final wsFeature in frameSyncCandidates) {
         if (bclkFeature.channel == wsFeature.channel) continue;
         if (bclkFeature.medianFrequencyHz <= wsFeature.medianFrequencyHz) {
           continue;
@@ -513,9 +560,6 @@ class I2sProtocolDetector
         if (frameBits < 16 || frameBits > 4096 || frameBits.isOdd) continue;
         final double ratioError = (ratio - frameBits).abs() / frameBits;
         if (ratioError > 0.01) continue;
-        if (refinedWs.dutyPercent < 38 || refinedWs.dutyPercent > 62) {
-          continue;
-        }
         final double periodSamples = refinedBclk.medianPeriodSamples;
         if (periodSamples <= 1) continue;
 
@@ -529,6 +573,13 @@ class I2sProtocolDetector
 
         final int slotBits = frameBits ~/ 2;
         if (slotBits < 16 || slotBits > 32) continue;
+        final _I2sSyncInfo? sync = _classifyI2sSync(
+          wordSelect: wsEdges,
+          bitPeriodSamples: periodSamples,
+          frameBits: frameBits,
+          slotBits: slotBits,
+        );
+        if (sync == null) continue;
 
         final candidates = <_I2sDataCandidate>[];
         for (final feature in channels) {
@@ -567,6 +618,8 @@ class I2sProtocolDetector
             slotBits: slotBits,
             ratioError: ratioError,
             wsAlignment: wsAlignment,
+            syncShape: sync.shape,
+            narrowPulseBits: sync.narrowBits,
           );
           if (detection == null) continue;
           if (best == null || detection.confidence > best.confidence) {
@@ -600,10 +653,15 @@ class I2sProtocolDetector
     required int slotBits,
     required double ratioError,
     required double wsAlignment,
+    required _I2sSyncShape syncShape,
+    required double narrowPulseBits,
   }) {
-    // Philips I2S delays the MSB by one BCLK period. The decoder reads the LSB
-    // from the first BCLK edge of the following slot when the word fills the
-    // slot, so preview the full slot and narrow it from padding bits.
+    // The frame sync determines whether this is a 50 % word clock (Philips
+    // I2S, left-justified) or a PCM short pulse. The data alignment is a
+    // separate property: Philips I2S delays the MSB by one BCLK, while
+    // left-justified and PCM mode B start on the first sampling edge. Try the
+    // alignments that fit the measured shape and keep the one with the
+    // clearest word structure (constant padding bits in wider slots).
     final int previewBits = slotBits;
     if (previewBits < 8) return null;
     final bool sampleOnRisingEdge =
@@ -623,21 +681,50 @@ class I2sProtocolDetector
       },
       settings: baseSettings.toMap(),
     );
-    final preview = I2sProtocolDecoder.decodeFromEdges(
-      assignment: baseAssignment,
-      settings: baseSettings,
-      bitClock: bclkEdges,
-      wordSelect: wsEdges,
-      data: dataCandidate.edges,
-      maxWords: 64,
-    );
-    if (preview == null || preview.items.length < 4) return null;
 
-    final int wordLength = I2sProtocolDecoder.inferWordLength(
-      preview.items,
-      previewBits,
-    );
-    final settings = baseSettings.copyWith(wordLength: wordLength);
+    final candidates = syncShape == _I2sSyncShape.short
+        ? const <({I2sFormat format, bool firstEdge})>[
+            (format: I2sFormat.pcmShort, firstEdge: false),
+            (format: I2sFormat.pcmShort, firstEdge: true),
+          ]
+        : const <({I2sFormat format, bool firstEdge})>[
+            (format: I2sFormat.i2s, firstEdge: false),
+            (format: I2sFormat.leftJustified, firstEdge: true),
+          ];
+
+    ({I2sDecoderSettings settings, int wordLength, double score})? best;
+    for (final candidate in candidates) {
+      final settings = baseSettings.copyWith(
+        format: candidate.format,
+        pcmShortMsbOnFirstEdge: candidate.firstEdge,
+      );
+      final preview = I2sProtocolDecoder.decodeFromEdges(
+        assignment: baseAssignment.copyWith(settings: settings.toMap()),
+        settings: settings,
+        bitClock: bclkEdges,
+        wordSelect: wsEdges,
+        data: dataCandidate.edges,
+        maxWords: 64,
+      );
+      if (preview == null || preview.items.length < 4) continue;
+      final int inferred = I2sProtocolDecoder.inferWordLength(
+        preview.items,
+        previewBits,
+      );
+      final int constantBits = _constantLowBitRun(preview.items, previewBits);
+      // A narrower inferred word means constant padding confirms the
+      // alignment; the constant-bit run breaks ties between candidates whose
+      // data fills the slot completely.
+      final double score =
+          (previewBits - inferred).toDouble() + constantBits / previewBits;
+      if (best == null || score > best.score) {
+        best = (settings: settings, wordLength: inferred, score: score);
+      }
+    }
+    if (best == null) return null;
+
+    final int wordLength = best.wordLength;
+    final settings = best.settings.copyWith(wordLength: wordLength);
     final assignment = baseAssignment.copyWith(settings: settings.toMap());
     final decode = I2sProtocolDecoder.decodeFromEdges(
       assignment: assignment,
@@ -704,6 +791,11 @@ class I2sProtocolDetector
       'Decoded ${decode.items.length} words '
           '(${decode.frameCount} stereo frames), word length $wordLength bit',
       'Sample edge: ${sampleOnRisingEdge ? 'rising' : 'falling'}',
+      syncShape == _I2sSyncShape.short
+          ? 'Frame sync: ${narrowPulseBits.toStringAsFixed(1)} BCLK pulse'
+          : 'Frame sync: 50 % duty',
+      'Format: ${settings.format.label}, MSB on the '
+          '${settings.pcmShortMsbOnFirstEdge ? 'first' : 'second'} BCLK edge',
     ];
     if (wordLength < previewBits) {
       evidence.add(
@@ -728,6 +820,202 @@ class _WordSelectEdge {
 
   final int sample;
   final bool levelAfter;
+}
+
+/// Shape of the I2S frame-sync line.
+enum _I2sSyncShape { long, short }
+
+/// Classified frame-sync geometry of one capture.
+@immutable
+class _I2sSyncInfo {
+  const _I2sSyncInfo({
+    required this.shape,
+    required this.pulseHigh,
+    required this.narrowBits,
+    required this.wideBits,
+  });
+
+  final _I2sSyncShape shape;
+
+  /// Level of the narrow pulse; only meaningful for [_I2sSyncShape.short].
+  final bool pulseHigh;
+
+  /// Width of the narrower level in BCLK periods.
+  final double narrowBits;
+
+  /// Width of the wider level in BCLK periods.
+  final double wideBits;
+}
+
+/// One half-frame slot with its sample span and channel side.
+@immutable
+class _I2sSlot {
+  const _I2sSlot({
+    required this.startSample,
+    required this.endSample,
+    required this.isLeft,
+  });
+
+  final int startSample;
+  final int endSample;
+  final bool isLeft;
+}
+
+/// Classifies the frame sync as a 50 % word clock or a short PCM pulse.
+_I2sSyncInfo? _classifyI2sSync({
+  required DigitalEdgeList wordSelect,
+  required double bitPeriodSamples,
+  required int frameBits,
+  required int slotBits,
+}) {
+  if (bitPeriodSamples <= 0 || frameBits < slotBits * 2) return null;
+  final ({double? high, double? low}) widths = _medianPulseWidths(wordSelect);
+  final double? highSamples = widths.high;
+  final double? lowSamples = widths.low;
+  if (highSamples == null || lowSamples == null) return null;
+  final double highBits = highSamples / bitPeriodSamples;
+  final double lowBits = lowSamples / bitPeriodSamples;
+  final double narrow = math.min(highBits, lowBits);
+  final double wide = math.max(highBits, lowBits);
+  final bool pulseHigh = highBits <= lowBits;
+
+  // A 50 % word clock has both levels close to one slot width.
+  final double longMin = slotBits * 0.55;
+  final double longMax = frameBits * 0.75;
+  if (narrow >= longMin && wide <= longMax) {
+    return _I2sSyncInfo(
+      shape: _I2sSyncShape.long,
+      pulseHigh: pulseHigh,
+      narrowBits: narrow,
+      wideBits: wide,
+    );
+  }
+
+  // PCM short uses a one-BCLK pulse; allow a little receiver stretching.
+  final double shortLimit = math.max(2.5, slotBits * 0.25);
+  if (narrow <= shortLimit && wide >= frameBits - shortLimit) {
+    return _I2sSyncInfo(
+      shape: _I2sSyncShape.short,
+      pulseHigh: pulseHigh,
+      narrowBits: narrow,
+      wideBits: wide,
+    );
+  }
+  return null;
+}
+
+/// Median widths of the high and low frame-sync levels in samples.
+({double? high, double? low}) _medianPulseWidths(DigitalEdgeList edges) {
+  final Uint32List merged = edges.mergedSamples();
+  if (merged.length < 3) return (high: null, low: null);
+  final high = <double>[];
+  final low = <double>[];
+  var level = !edges.initialLevel;
+  var previous = merged.first;
+  for (var index = 1; index < merged.length; index++) {
+    final double width = (merged[index] - previous).toDouble();
+    if (level) {
+      high.add(width);
+    } else {
+      low.add(width);
+    }
+    previous = merged[index];
+    level = !level;
+  }
+  return (high: _medianDouble(high), low: _medianDouble(low));
+}
+
+/// Splits a 50 % frame-sync line at every transition, as before.
+List<_I2sSlot> _longFrameSlots({
+  required DigitalEdgeList wordSelect,
+  required bool wordSelectHighIsLeft,
+}) {
+  final List<_WordSelectEdge> edges = _wordSelectEdges(wordSelect);
+  final slots = <_I2sSlot>[];
+  for (var index = 0; index + 1 < edges.length; index++) {
+    final _WordSelectEdge start = edges[index];
+    final _WordSelectEdge end = edges[index + 1];
+    if (end.sample <= start.sample) continue;
+    final bool isLeft = wordSelectHighIsLeft
+        ? start.levelAfter
+        : !start.levelAfter;
+    slots.add(
+      _I2sSlot(
+        startSample: start.sample,
+        endSample: end.sample,
+        isLeft: isLeft,
+      ),
+    );
+  }
+  return slots;
+}
+
+/// Builds slots for a PCM short frame sync: one narrow pulse per frame.
+///
+/// The pulse marks the left slot; the right slot starts [slotBits] BCLK
+/// periods later. The pulse level does not select the channel side; it only
+/// determines which edge starts a frame.
+List<_I2sSlot> _shortFrameSlots({
+  required DigitalEdgeList wordSelect,
+  required Uint32List sampleEdges,
+  required int frameBits,
+  required int slotBits,
+  required bool pulseHigh,
+  required double expectedPeriodSamples,
+}) {
+  final Uint32List merged = wordSelect.mergedSamples();
+  if (merged.length < 4 || expectedPeriodSamples <= 0) return const [];
+  final starts = <int>[];
+  // The record may begin exactly at a frame start, so the leading edge of the
+  // first pulse is missing from the transition list.
+  if (wordSelect.pointCount > 0 && wordSelect.initialLevel == pulseHigh) {
+    starts.add(0);
+  }
+  var level = wordSelect.initialLevel;
+  for (final int sample in merged) {
+    level = !level;
+    if (level == pulseHigh) starts.add(sample);
+  }
+  if (starts.length < 2) return const [];
+
+  // Drop glitch pulses that follow a real frame start much too closely.
+  final double minimumGap = expectedPeriodSamples * 0.5;
+  final filtered = <int>[];
+  for (final int start in starts) {
+    if (filtered.isEmpty || start - filtered.last >= minimumGap) {
+      filtered.add(start);
+    }
+  }
+  if (filtered.length < 2) return const [];
+
+  final slots = <_I2sSlot>[];
+  for (var index = 0; index + 1 < filtered.length; index++) {
+    final int start = filtered[index];
+    final int end = filtered[index + 1];
+    final double gap = (end - start).toDouble();
+    if (gap < expectedPeriodSamples * 0.75 ||
+        gap > expectedPeriodSamples * 1.6) {
+      continue;
+    }
+    final int startEdgeIndex = _lowerBound(sampleEdges, start);
+    final int endEdgeIndex = _lowerBound(sampleEdges, end);
+    if (endEdgeIndex - startEdgeIndex < slotBits * 2 - 2) continue;
+    final int middleIndex = startEdgeIndex + slotBits;
+    if (middleIndex >= endEdgeIndex) continue;
+    final int middleSample = sampleEdges[middleIndex];
+    slots
+      ..add(_I2sSlot(startSample: start, endSample: middleSample, isLeft: true))
+      ..add(_I2sSlot(startSample: middleSample, endSample: end, isLeft: false));
+  }
+  return slots;
+}
+
+double? _medianDouble(List<double> values) {
+  if (values.isEmpty) return null;
+  final sorted = List<double>.of(values)..sort();
+  final int middle = sorted.length >> 1;
+  if (sorted.length.isOdd) return sorted[middle];
+  return (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 @immutable
@@ -925,6 +1213,29 @@ int _nearestDistance(Uint32List sorted, int sample) {
 
 int _readInt(Object? value, int fallback) =>
     value is num && value.isFinite ? value.round() : fallback;
+
+/// Number of constant low-order bits shared by all decoded [items].
+///
+/// A correct data alignment keeps the padding bits of narrow words constant
+/// while a one-bit-shifted alignment pulls varying data bits into that run.
+int _constantLowBitRun(List<DecodedItem> items, int bitCount) {
+  if (items.isEmpty) return 0;
+  var run = 0;
+  for (var bit = 0; bit < bitCount; bit++) {
+    final int mask = 1 << bit;
+    final bool first = ((items.first.value ?? 0) & mask) != 0;
+    var constant = true;
+    for (var index = 1; index < items.length; index++) {
+      if ((((items[index].value ?? 0) & mask) != 0) != first) {
+        constant = false;
+        break;
+      }
+    }
+    if (!constant) break;
+    run++;
+  }
+  return run;
+}
 
 String _formatFrequency(double hertz) {
   if (!hertz.isFinite || hertz <= 0) return '—';
