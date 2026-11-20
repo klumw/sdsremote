@@ -111,18 +111,28 @@ extension _HomeChildWindows on _OsciHomePageState {
 
   /// Restores the configured calculator shortcut from the preferences.
   Future<void> _loadCalculatorShortcut() async {
-    final stored = await AppPreferences.getString('calculator_shortcut');
+    final stored = await AppPreferences.getString(
+      ShortcutAction.calculator.preferenceKey,
+    );
     if (!mounted) return;
-    final shortcut = CalculatorShortcut.fromPreference(stored);
+    final shortcut = KeyboardShortcut.fromPreference(
+      stored,
+      fallback: ShortcutAction.calculator.defaultShortcut,
+    );
     if (shortcut.id == _calculatorShortcut.id) return;
     _setState(() => _calculatorShortcut = shortcut);
   }
 
   /// Restores the configured signal generator shortcut from the preferences.
   Future<void> _loadSignalGeneratorShortcut() async {
-    final stored = await AppPreferences.getString('signal_generator_shortcut');
+    final stored = await AppPreferences.getString(
+      ShortcutAction.signalGenerator.preferenceKey,
+    );
     if (!mounted) return;
-    final shortcut = SignalGeneratorShortcut.fromPreference(stored);
+    final shortcut = KeyboardShortcut.fromPreference(
+      stored,
+      fallback: ShortcutAction.signalGenerator.defaultShortcut,
+    );
     if (shortcut.id == _signalGeneratorShortcut.id) return;
     _setState(() => _signalGeneratorShortcut = shortcut);
   }

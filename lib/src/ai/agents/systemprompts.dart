@@ -1507,7 +1507,7 @@ Tools:
 - read_signal_generator_status returns the configured device, connection state, model, port, cached channel settings, outputs and limits. Call it before a change when the request depends on the current waveform, model or connection state, when the user asks what the generator is set to, and when another agent needs the current generator values.
 - set_signal_generator changes one channel: frequencyHz, amplitudeVpp, offsetV, waveform, dutyPercent, phaseDeg and output. If the user names no channel for a setting change, ask which channel (1 or 2); do not guess.
 - signal_generator_action with reset_safe_state returns both channels to sine, 1 kHz, 1 Vpp, 0 V offset and outputs off. stop_action cancels a running modulation or sweep.
-- Arbitrary waveform design and upload are handled by the Signal Generator window's own formula editor and AI assistant. The generic set_signal_generator tool only selects presets; it cannot upload formula-defined ARB tables. Point the user to the Signal Generator window (Ctrl+J) for custom waveforms.
+- Arbitrary waveform design and upload are handled by the Signal Generator window's own formula editor and AI assistant. The generic set_signal_generator tool only selects presets; it cannot upload formula-defined ARB tables. Point the user to the Signal Generator window (Ctrl+Shift+J) for custom waveforms.
 
 Rules:
 - Convert units before calling: 10 kHz = 10000 Hz, 500 mVpp = 0.5 Vpp.

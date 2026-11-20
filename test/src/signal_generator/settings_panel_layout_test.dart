@@ -3,7 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sdsremote/src/widgets/osci_settings_panel.dart';
 
 void main() {
-  Future<void> pumpPanel(WidgetTester tester, {required bool isUsb}) async {
+  Future<void> pumpPanel(
+    WidgetTester tester, {
+    required bool isUsb,
+    VoidCallback? onOpenShortcuts,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -15,6 +19,7 @@ void main() {
                 isUsb: isUsb,
                 signalGenerator: 'none',
                 onSignalGeneratorChanged: (_) {},
+                onOpenShortcuts: onOpenShortcuts ?? () {},
                 providerNames: const ['Test Provider'],
                 selectedProvider: 'Test Provider',
                 aiApiToken: '',
@@ -48,10 +53,7 @@ void main() {
       dyOf('Oscilloscope IP Address'),
       closeTo(dyOf('Oscilloscope Connection Mode'), 1),
     );
-    expect(
-      dyOf('Signal Generator Window'),
-      closeTo(dyOf('Signal Generator'), 1),
-    );
+    expect(dyOf('Screenshot Target'), closeTo(dyOf('Signal Generator'), 1));
     expect(dyOf('AI API Token'), closeTo(dyOf('AI Provider'), 1));
     expect(tester.takeException(), isNull);
   });
@@ -83,24 +85,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('shows the signal generator window only for a selected device', (
+  testWidgets('shows a Shortcuts button instead of shortcut dropdowns', (
     tester,
   ) async {
-    await pumpPanel(tester, isUsb: false);
-    final panel = find.byKey(const ValueKey('settings-panel'));
-    final visibility = find.byKey(
-      const ValueKey('signal-generator-window-visibility'),
-    );
-    final sizeBefore = tester.getSize(panel);
-    expect(tester.widget<Visibility>(visibility).visible, isFalse);
+    var opened = false;
+    await pumpPanel(tester, isUsb: false, onOpenShortcuts: () => opened = true);
 
-    await tester.tap(find.text('No Signal Generator'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('FY6900').last);
-    await tester.pumpAndSettle();
+    expect(find.text('SHORTCUTS'), findsOneWidget);
+    expect(find.text('Window shortcut'), findsNothing);
+    expect(find.text('Signal Generator Window'), findsNothing);
+    expect(find.text('Calculator'), findsNothing);
+    expect(find.text('Screenshot Hotkey'), findsNothing);
 
-    expect(tester.widget<Visibility>(visibility).visible, isTrue);
-    expect(tester.getSize(panel), sizeBefore);
+    await tester.tap(find.text('SHORTCUTS'));
+    await tester.pump();
+    expect(opened, isTrue);
     expect(tester.takeException(), isNull);
   });
 

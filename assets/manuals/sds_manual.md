@@ -149,7 +149,7 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
   * Displays application updates
 
 * **Settings**  
-  * Opens configuration panel (IP and AI settings, export options)
+  * Opens configuration panel (IP and AI settings, export options, keyboard shortcuts)
 
 * **Save**  
   * Saves the output of the active view: a PDF screenshot report (Control Panel), a PDF report (Waveform, Data Logger, Bode Plot) and CSV data where applicable (see [3.5 Export Options](#35-export-options))
@@ -253,7 +253,7 @@ Select the signal generator used by the [Bode Plot](#11-bode-plot) and the [Sign
 * **JDS6600** — JOY-IT/Juntek JDS6600 and JDS6600-Lite.
 * **FY6900** — FeelElec FY6900 series.
 
-The selection is restored on the next launch. When a generator is selected, the application scans the serial ports, identifies the generator and enables the **Bode** button and the Signal Generator Window (default Ctrl+J, configurable in [3.10 Signal Generator Shortcut](#310-signal-generator-shortcut)).  
+The selection is restored on the next launch. When a generator is selected, the application scans the serial ports, identifies the generator and enables the **Bode** button and the Signal Generator Window (default Ctrl+Shift+J, configurable in [3.10 Signal Generator Shortcut](#310-signal-generator-shortcut)).  
 Changing the selection while the Signal Generator Window is open keeps that window open and pushes the new device state to it; the window reports the generator as disconnected until the new selection has been detected.
 The detected model supplies the frequency, amplitude and offset limits (see [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits)).
 
@@ -286,28 +286,14 @@ The status bar updates to reflect the new connection state. If `ONLINE` is shown
 
 ### 3.9 Calculator Shortcut
 
-The engineering calculator opens with **Ctrl+R** by default. In **Settings → Calculator → Window shortcut** choose one of:
-
-| Shortcut | Notes |
-|:---------|:------|
-| `Ctrl` + `R` | Default |
-| `Ctrl` + `Shift` + `R` | Alternative if Ctrl+R is reserved by the desktop |
-| `Ctrl` + `Alt` + `C` | Mnemonic alternative |
-| `F9` | Keyboard-only alternative |
+The engineering calculator opens with **Ctrl+R** by default. The shortcut is configured in **Settings → SHORTCUTS → Calculator Window** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts)); any supported key combination can be recorded. The former preset list is no longer used.
 
 The selection is restored on the next launch.
 There is no toolbar button: the calculator is available only through the configured shortcut.
 
 ### 3.10 Signal Generator Shortcut
 
-The Signal Generator Window opens with **Ctrl+J** by default. In **Settings → Signal Generator Window → Window shortcut** — directly below the generator selection — choose one of:
-
-| Shortcut | Notes |
-|:---------|:------|
-| `Ctrl` + `J` | Default |
-| `Ctrl` + `Shift` + `J` | Alternative if Ctrl+J is reserved by the desktop |
-| `Ctrl` + `Alt` + `G` | Mnemonic alternative |
-| `F10` | Keyboard-only alternative |
+The Signal Generator Window opens with **Ctrl+Shift+J** by default. The shortcut is configured in **Settings → SHORTCUTS → Signal Generator Window** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts)); any supported key combination can be recorded. The former preset list is no longer used.
 
 The selection is restored on the next launch.
 There is no toolbar button: the window is available only through the configured shortcut while a generator is selected and detected.
@@ -315,14 +301,7 @@ The shortcut is ignored while a macro is playing.
 
 ### 3.11 Screenshot Hotkey
 
-The screenshot hotkey captures the diagram of the panel that is currently visible. It is **Ctrl+Shift+S** by default. In **Settings → Screenshot Hotkey → Shortcut** choose one of:
-
-| Shortcut | Notes |
-|:---------|:------|
-| `Ctrl` + `Shift` + `S` | Default |
-| `Ctrl` + `Alt` + `S` | Mnemonic alternative |
-| `Ctrl` + `Shift` + `P` | Alternative if Ctrl+Shift+S is reserved by the desktop |
-| `F11` | Keyboard-only alternative |
+The screenshot hotkey captures the diagram of the panel that is currently visible. It is **Ctrl+Shift+S** by default. The shortcut is configured in **Settings → SHORTCUTS → Screenshot Hotkey** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts)); any supported key combination can be recorded. The former preset list is no longer used.
 
 **Settings → Screenshot Target** selects what happens to the capture:
 
@@ -345,6 +324,35 @@ The captured content depends on the visible panel:
 Saved files are always named `screenshot.png`, `screenshot(1).png`, `screenshot(2).png` and so on; the application does not ask for a file name and never overwrites an existing file. The panel folders are `control`, `waveform`, `digital`, `logger` and `bode`, for example `screenshots/waveform/screenshot(1).png`.
 
 When no capturable diagram is visible — for example on the welcome screen or in another panel — the hotkey shows a short message and does nothing else. The shortcut and the target are restored on the next launch.
+
+### 3.12 Keyboard Shortcuts
+
+**Settings → SHORTCUTS** opens the central **Keyboard Shortcuts** dialog. It lists every action with a global shortcut on the left and the current shortcut as a button on the right.
+
+1. Click the shortcut button of an action.
+2. A small popup opens and shows the keyboard image `assets/icons/keyboard.png`.
+3. Press the new key combination, for example `Alt` + `Shift` + `C`. The modifiers are read from the current keyboard state.
+4. Once the combination is valid, **Set** becomes available. **Set** applies the shortcut; **Cancel** or `Esc` closes the popup without changing it.
+
+| Action | Default shortcut | Preference key |
+|:-------|:-----------------|:---------------|
+| Signal Generator Window | `Ctrl` + `Shift` + `J` | `signal_generator_shortcut` |
+| Calculator Window | `Ctrl` + `R` | `calculator_shortcut` |
+| Screenshot Hotkey | `Ctrl` + `Shift` + `S` | `screenshot_shortcut` |
+
+Validity rules:
+
+* A combination consists of `Ctrl`, `Shift`, `Alt` and/or `Meta` plus one supported key.
+* Letters, digits and punctuation require `Ctrl`, `Alt` or `Meta`, so the shortcut does not fire while typing.
+* Function keys `F1`–`F12` may be used without a modifier.
+* A combination that is already assigned to another action is rejected; the dialog names the action that uses it.
+* While the shortcut dialog is open, the global shortcuts are muted so the recorded combination does not trigger an action.
+
+Supported keys: letters `A`–`Z`, digits `0`–`9`, function keys `F1`–`F12`, arrow keys, `Home`, `End`, `Page Up`, `Page Down`, `Insert`, `Delete`, `Space`, `Enter`, `Tab`, `Backspace`, and the common punctuation keys.
+
+Shortcuts are stored in `preferences/preferences.json` in canonical form (for example `ctrl+shift+j`). Values written by the former dropdowns (`ctrl_j`, `ctrl_shift_s`, `f11`, ...) are still accepted. The shortcut for each action is restored on the next launch.
+
+> **Note:** The default for the Signal Generator Window changed from `Ctrl` + `J` to `Ctrl` + `Shift` + `J`. Stored preferences remain valid and take precedence over the default.
 
 ---
 
@@ -1962,7 +1970,7 @@ The capture commands `record`, `update` and `snapshot` fetch a fresh screenshot 
 ### 10.11 Signal Generator Window
 
 When **Settings → Signal Generator** is set to **JDS6600** or **FY6900** and the generator was detected,  
-press the configured shortcut (default **Ctrl+J**) to open the Signal Generator Window as a separate OS window.  
+press the configured shortcut (default **Ctrl+Shift+J**, changeable in **Settings → SHORTCUTS**) to open the Signal Generator Window as a separate OS window.  
 There is no toolbar button. Pressing the shortcut while the window is open brings it to the front.
 
 **Apply changes** sends only the modified values.
@@ -2179,7 +2187,7 @@ The generator identity (for example `FeelElec,FY6900-60M`) and the oscilloscope 
 * **Frequency write failed** — the generator did not confirm the frequency. Check the serial (USB) connection and the model limits.
 * **No or unstable gain/phase** — increase the amplitude or settling time, reduce the frequency range, and verify that the oscilloscope inputs are not clipped.  
   Below about 5 mV RMS the point is omitted; below 1 mV Vin the gain is not valid.
-* **Generator output stays on** — if the application was interrupted, switch the outputs off in the Signal Generator Window (default Ctrl+J) or on the device.
+* **Generator output stays on** — if the application was interrupted, switch the outputs off in the Signal Generator Window (default Ctrl+Shift+J) or on the device.
 * **Serial (USB) port cannot be opened** — see the serial port prerequisites in [11.1 Prerequisites](#111-prerequisites).
 
 ---

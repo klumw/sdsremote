@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../calculator/calculator_shortcut.dart';
 import '../screenshot/screenshot_destination.dart';
-import '../screenshot/screenshot_shortcut.dart';
-import '../signal_generator/signal_generator_shortcut.dart';
 
 /// Fixed width of the settings panel, shared with the centering code.
 const double settingsPanelWidth = 520;
@@ -12,7 +9,7 @@ const double settingsPanelWidth = 520;
 ///
 /// The rendered height follows the content; this value only positions the
 /// panel and matches the two-column layout closely enough for centering.
-const double settingsPanelApproximateHeight = 700;
+const double settingsPanelApproximateHeight = 600;
 
 /// Callbacks for the settings panel to communicate with the parent state.
 class SettingsPanelCallbacks {
@@ -41,12 +38,7 @@ class SettingsPanel extends StatefulWidget {
   final bool isUsb;
   final String signalGenerator;
   final ValueChanged<String> onSignalGeneratorChanged;
-  final String signalGeneratorShortcut;
-  final ValueChanged<String>? onSignalGeneratorShortcutChanged;
-  final String calculatorShortcut;
-  final ValueChanged<String>? onCalculatorShortcutChanged;
-  final String screenshotShortcut;
-  final ValueChanged<String>? onScreenshotShortcutChanged;
+  final VoidCallback onOpenShortcuts;
   final String screenshotDestination;
   final ValueChanged<String>? onScreenshotDestinationChanged;
   final List<String> providerNames;
@@ -66,12 +58,7 @@ class SettingsPanel extends StatefulWidget {
     required this.isUsb,
     required this.signalGenerator,
     required this.onSignalGeneratorChanged,
-    this.signalGeneratorShortcut = 'ctrl_j',
-    this.onSignalGeneratorShortcutChanged,
-    this.calculatorShortcut = 'ctrl_r',
-    this.onCalculatorShortcutChanged,
-    this.screenshotShortcut = 'ctrl_shift_s',
-    this.onScreenshotShortcutChanged,
+    required this.onOpenShortcuts,
     this.screenshotDestination = 'file',
     this.onScreenshotDestinationChanged,
     required this.providerNames,
@@ -96,9 +83,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
   String? _selectedProvider;
   late bool _isUsb;
   late String _signalGenerator;
-  late String _signalGeneratorShortcut;
-  late String _calculatorShortcut;
-  late String _screenshotShortcut;
   late String _screenshotDestination;
 
   @override
@@ -112,15 +96,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
         ? widget.selectedProvider
         : null;
     _signalGenerator = widget.signalGenerator;
-    _signalGeneratorShortcut = SignalGeneratorShortcut.fromPreference(
-      widget.signalGeneratorShortcut,
-    ).id;
-    _calculatorShortcut = CalculatorShortcut.fromPreference(
-      widget.calculatorShortcut,
-    ).id;
-    _screenshotShortcut = ScreenshotShortcut.fromPreference(
-      widget.screenshotShortcut,
-    ).id;
     _screenshotDestination = ScreenshotDestination.fromPreference(
       widget.screenshotDestination,
     ).id;
@@ -134,21 +109,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
     }
     if (oldWidget.signalGenerator != widget.signalGenerator) {
       _signalGenerator = widget.signalGenerator;
-    }
-    if (oldWidget.signalGeneratorShortcut != widget.signalGeneratorShortcut) {
-      _signalGeneratorShortcut = SignalGeneratorShortcut.fromPreference(
-        widget.signalGeneratorShortcut,
-      ).id;
-    }
-    if (oldWidget.calculatorShortcut != widget.calculatorShortcut) {
-      _calculatorShortcut = CalculatorShortcut.fromPreference(
-        widget.calculatorShortcut,
-      ).id;
-    }
-    if (oldWidget.screenshotShortcut != widget.screenshotShortcut) {
-      _screenshotShortcut = ScreenshotShortcut.fromPreference(
-        widget.screenshotShortcut,
-      ).id;
     }
     if (oldWidget.screenshotDestination != widget.screenshotDestination) {
       _screenshotDestination = ScreenshotDestination.fromPreference(
@@ -297,32 +257,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
                             Expanded(child: _buildSignalGeneratorDropdown()),
                             const SizedBox(width: 16),
                             Expanded(
-                              child: ExcludeFocus(
-                                excluding: _signalGenerator == 'none',
-                                child: Visibility(
-                                  key: const ValueKey(
-                                    'signal-generator-window-visibility',
-                                  ),
-                                  visible: _signalGenerator != 'none',
-                                  maintainSize: true,
-                                  maintainAnimation: true,
-                                  maintainState: true,
-                                  child:
-                                      _buildSignalGeneratorShortcutDropdown(),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        _buildCalculatorShortcutDropdown(),
-                        const SizedBox(height: 16),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: _buildScreenshotShortcutDropdown()),
-                            const SizedBox(width: 16),
-                            Expanded(
                               child: _buildScreenshotDestinationDropdown(),
                             ),
                           ],
@@ -405,6 +339,24 @@ class _SettingsPanelState extends State<SettingsPanel> {
                           ],
                         ),
                         const SizedBox(height: 20),
+                        OutlinedButton.icon(
+                          key: const ValueKey('open-shortcuts-button'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.cyanAccent,
+                            side: const BorderSide(color: Colors.cyanAccent),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          onPressed: widget.onOpenShortcuts,
+                          icon: const Icon(Icons.keyboard, size: 20),
+                          label: const Text(
+                            'SHORTCUTS',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
                         ElevatedButton(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.cyan[800],
@@ -496,156 +448,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
       onChanged: (v) {
         setState(() => _isUsb = v == 'USB');
       },
-    );
-  }
-
-  Widget _buildSignalGeneratorShortcutDropdown() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Signal Generator Window',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          key: ValueKey('signal-generator-shortcut-$_signalGeneratorShortcut'),
-          initialValue: _signalGeneratorShortcut,
-          isExpanded: true,
-          dropdownColor: const Color(0xFF252525),
-          decoration: const InputDecoration(
-            labelText: 'Window shortcut',
-            floatingLabelBehavior: FloatingLabelBehavior.always,
-            labelStyle: TextStyle(color: Colors.white70, fontSize: 14),
-            enabledBorder: OutlineInputBorder(
-              borderSide: BorderSide(color: Colors.white24),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderSide: BorderSide(color: Colors.cyanAccent),
-            ),
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          ),
-          items: [
-            for (final preset in SignalGeneratorShortcut.presets)
-              DropdownMenuItem<String>(
-                value: preset.id,
-                child: Text(preset.label),
-              ),
-          ],
-          onChanged: (value) {
-            if (value == null) return;
-            final shortcut = SignalGeneratorShortcut.byId(value);
-            setState(() => _signalGeneratorShortcut = shortcut.id);
-            widget.onSignalGeneratorShortcutChanged?.call(shortcut.id);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCalculatorShortcutDropdown() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Calculator',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          key: ValueKey('calculator-shortcut-$_calculatorShortcut'),
-          initialValue: _calculatorShortcut,
-          isExpanded: true,
-          dropdownColor: const Color(0xFF252525),
-          decoration: const InputDecoration(
-            labelText: 'Window shortcut',
-            floatingLabelBehavior: FloatingLabelBehavior.always,
-            labelStyle: TextStyle(color: Colors.white70, fontSize: 14),
-            enabledBorder: OutlineInputBorder(
-              borderSide: BorderSide(color: Colors.white24),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderSide: BorderSide(color: Colors.cyanAccent),
-            ),
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          ),
-          items: [
-            for (final preset in CalculatorShortcut.presets)
-              DropdownMenuItem<String>(
-                value: preset.id,
-                child: Text(preset.label),
-              ),
-          ],
-          onChanged: (value) {
-            if (value == null) return;
-            final shortcut = CalculatorShortcut.byId(value);
-            setState(() => _calculatorShortcut = shortcut.id);
-            widget.onCalculatorShortcutChanged?.call(shortcut.id);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildScreenshotShortcutDropdown() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Screenshot Hotkey',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          key: ValueKey('screenshot-shortcut-$_screenshotShortcut'),
-          initialValue: _screenshotShortcut,
-          isExpanded: true,
-          dropdownColor: const Color(0xFF252525),
-          decoration: const InputDecoration(
-            labelText: 'Shortcut',
-            floatingLabelBehavior: FloatingLabelBehavior.always,
-            labelStyle: TextStyle(color: Colors.white70, fontSize: 14),
-            enabledBorder: OutlineInputBorder(
-              borderSide: BorderSide(color: Colors.white24),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderSide: BorderSide(color: Colors.cyanAccent),
-            ),
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          ),
-          items: [
-            for (final preset in ScreenshotShortcut.presets)
-              DropdownMenuItem<String>(
-                value: preset.id,
-                child: Text(preset.label),
-              ),
-          ],
-          onChanged: (value) {
-            if (value == null) return;
-            final shortcut = ScreenshotShortcut.byId(value);
-            setState(() => _screenshotShortcut = shortcut.id);
-            widget.onScreenshotShortcutChanged?.call(shortcut.id);
-          },
-        ),
-      ],
     );
   }
 

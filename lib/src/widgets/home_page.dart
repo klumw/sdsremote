@@ -101,6 +101,7 @@ import 'osci_device_params_panel.dart';
 import 'digital_control_panel.dart';
 import 'digital_chart.dart';
 import 'display_adjust_panel.dart';
+import 'keyboard_shortcut_dialog.dart';
 import 'osci_settings_panel.dart';
 import 'osci_profiles_panel.dart';
 import 'waveform_ai_panel.dart';
@@ -108,12 +109,12 @@ import '../data_logger/data_logger_models.dart';
 import 'data_logger_panel.dart';
 import '../data_logger/data_logger_session_controller.dart';
 import '../data_logger/data_logger_report.dart';
-import '../calculator/calculator_shortcut.dart';
 import '../calculator/calculator_window_launcher.dart';
 import '../calculator/calculator_window_protocol.dart';
 import '../screenshot/clipboard_image_service.dart';
 import '../screenshot/screenshot_destination.dart';
-import '../screenshot/screenshot_shortcut.dart';
+import '../shortcuts/keyboard_shortcut.dart';
+import '../shortcuts/shortcut_action.dart';
 import '../bode/bode_csv_writer.dart';
 import '../bode/bode_models.dart';
 import '../bode/bode_plot_service.dart';
@@ -127,7 +128,6 @@ import '../signal_generator/jds6600_serial_transport.dart';
 import '../signal_generator/models.dart';
 import '../signal_generator/signal_generator_detector.dart';
 import '../signal_generator/signal_generator_service.dart';
-import '../signal_generator/signal_generator_shortcut.dart';
 import '../signal_generator/siggen_window_coordinator.dart';
 import '../signal_generator/siggen_window_launcher.dart';
 import 'bode_plot_panel.dart';
@@ -245,19 +245,21 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Device family the current [_sigGenService] was built for.
   String? _sigGenDeviceType;
 
-  // Signal generator OS window (configurable, default Ctrl+J).
-  SignalGeneratorShortcut _signalGeneratorShortcut =
-      SignalGeneratorShortcut.defaultShortcut;
+  // Signal generator OS window (configurable, default Ctrl+Shift+J).
+  KeyboardShortcut _signalGeneratorShortcut =
+      ShortcutAction.signalGenerator.defaultShortcut;
 
   /// Owns the signal generator's OS child window and command bridge.
   late final SigGenWindowCoordinator _sigGenWindowCoordinator;
 
   // Engineering calculator OS window (configurable, default Ctrl+R).
   CalculatorWindowLauncher? _calculatorWindowLauncher;
-  CalculatorShortcut _calculatorShortcut = CalculatorShortcut.defaultShortcut;
+  KeyboardShortcut _calculatorShortcut =
+      ShortcutAction.calculator.defaultShortcut;
 
   // Screenshot hotkey (configurable, default Ctrl+Shift+S) and its target.
-  ScreenshotShortcut _screenshotShortcut = ScreenshotShortcut.defaultShortcut;
+  KeyboardShortcut _screenshotShortcut =
+      ShortcutAction.screenshot.defaultShortcut;
   ScreenshotDestination _screenshotDestination =
       ScreenshotDestination.defaultDestination;
 
@@ -476,6 +478,11 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   // UI State
   bool _showSettings = false;
+
+  /// Whether the central keyboard shortcut dialog is open. The global
+  /// shortcut handler is muted while it is, so recorded keys are not also
+  /// executed by the application.
+  bool _keyboardShortcutDialogOpen = false;
   ActivePanel _activePanel = ActivePanel.none;
   ActivePanel _previousPanel = ActivePanel.none;
   Offset _settingsOffset = const Offset(
@@ -1144,6 +1151,7 @@ class _OsciHomePageState extends State<OsciHomePage>
   ///
   /// The shortcut is intentionally not exposed as a toolbar button.
   bool _onGlobalKeyEvent(KeyEvent event) {
+    if (_keyboardShortcutDialogOpen) return false;
     if (_handleCalculatorShortcut(event)) return true;
     if (_handleSignalGeneratorShortcut(event)) return true;
     return _handleScreenshotShortcut(event);

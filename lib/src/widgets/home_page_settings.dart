@@ -28,30 +28,7 @@ extension _HomeSettings on _OsciHomePageState {
           unawaited(_sigGenWindowCoordinator.openOrFocus());
         }
       },
-      signalGeneratorShortcut: _signalGeneratorShortcut.id,
-      onSignalGeneratorShortcutChanged: (value) async {
-        final shortcut = SignalGeneratorShortcut.byId(value);
-        if (shortcut.id == _signalGeneratorShortcut.id) return;
-        _setState(() => _signalGeneratorShortcut = shortcut);
-        await AppPreferences.setString(
-          'signal_generator_shortcut',
-          shortcut.id,
-        );
-      },
-      calculatorShortcut: _calculatorShortcut.id,
-      onCalculatorShortcutChanged: (value) async {
-        final shortcut = CalculatorShortcut.byId(value);
-        if (shortcut.id == _calculatorShortcut.id) return;
-        _setState(() => _calculatorShortcut = shortcut);
-        await AppPreferences.setString('calculator_shortcut', shortcut.id);
-      },
-      screenshotShortcut: _screenshotShortcut.id,
-      onScreenshotShortcutChanged: (value) async {
-        final shortcut = ScreenshotShortcut.byId(value);
-        if (shortcut.id == _screenshotShortcut.id) return;
-        _setState(() => _screenshotShortcut = shortcut);
-        await AppPreferences.setString('screenshot_shortcut', shortcut.id);
-      },
+      onOpenShortcuts: _openKeyboardShortcutsDialog,
       screenshotDestination: _screenshotDestination.id,
       onScreenshotDestinationChanged: (value) async {
         final destination = ScreenshotDestination.fromPreference(value);
@@ -135,6 +112,49 @@ extension _HomeSettings on _OsciHomePageState {
       },
     );
   }
+
+  /// Opens the central keyboard shortcut dialog and applies changes
+  /// immediately.
+  Future<void> _openKeyboardShortcutsDialog() async {
+    if (_keyboardShortcutDialogOpen) return;
+    _keyboardShortcutDialogOpen = true;
+    try {
+      await showKeyboardShortcutDialog(
+        context,
+        shortcuts: {
+          ShortcutAction.signalGenerator: _signalGeneratorShortcut,
+          ShortcutAction.calculator: _calculatorShortcut,
+          ShortcutAction.screenshot: _screenshotShortcut,
+        },
+        onShortcutChanged: _applyShortcut,
+      );
+    } finally {
+      _keyboardShortcutDialogOpen = false;
+    }
+  }
+
+  /// Applies and persists a shortcut selected in the central dialog.
+  void _applyShortcut(ShortcutAction action, KeyboardShortcut shortcut) {
+    if (!mounted) return;
+    if (_shortcutFor(action).id == shortcut.id) return;
+    _setState(() {
+      switch (action) {
+        case ShortcutAction.signalGenerator:
+          _signalGeneratorShortcut = shortcut;
+        case ShortcutAction.calculator:
+          _calculatorShortcut = shortcut;
+        case ShortcutAction.screenshot:
+          _screenshotShortcut = shortcut;
+      }
+    });
+    unawaited(AppPreferences.setString(action.preferenceKey, shortcut.id));
+  }
+
+  KeyboardShortcut _shortcutFor(ShortcutAction action) => switch (action) {
+    ShortcutAction.signalGenerator => _signalGeneratorShortcut,
+    ShortcutAction.calculator => _calculatorShortcut,
+    ShortcutAction.screenshot => _screenshotShortcut,
+  };
 
   /// Opens the floating display adjustment panel at [globalPosition].
   void _openDisplayAdjustPanel(Offset globalPosition) {

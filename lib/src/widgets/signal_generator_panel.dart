@@ -2,7 +2,7 @@
 ///
 /// Pure presentation: all state, validation and device access live in
 /// [SignalGeneratorPanelController]. No menu button is provided; the window is
-/// opened with the configurable shortcut (default Ctrl+J) from the main
+/// opened with the configurable shortcut (default Ctrl+Shift+J) from the main
 /// application.
 library;
 

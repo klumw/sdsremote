@@ -17,6 +17,7 @@ void main() {
                 isUsb: false,
                 signalGenerator: 'none',
                 onSignalGeneratorChanged: (value) => selected = value,
+                onOpenShortcuts: () {},
                 providerNames: const ['Test Provider'],
                 selectedProvider: 'Test Provider',
                 aiApiToken: '',

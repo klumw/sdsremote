@@ -20,7 +20,10 @@ extension _HomeScreenshots on _OsciHomePageState {
       'screenshot_destination',
     );
     if (!mounted) return;
-    final shortcut = ScreenshotShortcut.fromPreference(storedShortcut);
+    final shortcut = KeyboardShortcut.fromPreference(
+      storedShortcut,
+      fallback: ShortcutAction.screenshot.defaultShortcut,
+    );
     final destination = ScreenshotDestination.fromPreference(storedDestination);
     _setState(() {
       _screenshotShortcut = shortcut;
