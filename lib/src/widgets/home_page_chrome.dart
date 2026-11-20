@@ -41,7 +41,10 @@ extension _HomeChrome on _OsciHomePageState {
       signalGeneratorDetected: _sigGenDetected,
       hasUnreadUpdate: _hasUnreadUpdate,
       canSave:
-          _canSaveStandard || _canSaveDataLoggerReport || _canSaveBodeReport,
+          _canSaveStandard ||
+          _canSaveDataLoggerReport ||
+          _canSaveBodeReport ||
+          _canSaveDigitalReport,
       canExportWaveform: _canExportWaveform,
       loggerIcon: _buildDlButtonIcon(),
       onAcquireScreenshot: _acquireScreenshot,

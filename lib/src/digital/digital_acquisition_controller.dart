@@ -1,5 +1,8 @@
 import 'digital_converter.dart';
 import 'digital_models.dart';
+import 'protocols/i2s_protocol.dart';
+import 'protocols/protocol_detector.dart';
+import 'protocols/protocol_models.dart';
 
 /// Holds the current digital acquisition and its device state.
 ///
@@ -40,6 +43,28 @@ class DigitalAcquisitionController {
   );
   DigitalDisplaySettings display = const DigitalDisplaySettings();
 
+  /// Protocol detection engine for the current acquisition.
+  ///
+  /// The engine caches the per-channel signal features and keys that cache by
+  /// the identity of [traces], so a new acquisition invalidates it on the next
+  /// detection call.
+  final DigitalProtocolEngine protocolEngine = DigitalProtocolEngine(
+    detectors: <DigitalProtocolDetector>[const I2sProtocolDetector()],
+  );
+
+  /// User-facing decode configuration. The UI owns the manual assignment.
+  DigitalDecodeSettings decodeSettings = const DigitalDecodeSettings();
+
+  /// Latest detection candidate for the current acquisition.
+  ProtocolDetection? protocolDetection;
+
+  /// Latest explicit decode result for the current acquisition.
+  ProtocolDecodeResult? protocolDecode;
+
+  /// Raw data of the latest acquisition, retained for full-resolution protocol
+  /// decoding. It is not used for rendering.
+  DigitalRawData? lastRaw;
+
   bool get hasAnyTrace => traces.any((trace) => trace != null);
 
   bool get allChannelsHidden => channelVisible.every((visible) => !visible);
@@ -48,6 +73,29 @@ class DigitalAcquisitionController {
 
   bool get hasCustomOffsets =>
       channelOffsets.any((offset) => offset.abs() > 1e-9);
+
+  /// Immutable view of the current traces and raw payloads for the protocol
+  /// engine.
+  DigitalCapture get protocolCapture => DigitalCapture(
+    traces: traces,
+    timebase: timebase,
+    sampleRate: sampleRate,
+    raw: lastRaw,
+  );
+
+  /// Assignment currently shown in the digital view.
+  ///
+  /// A manual assignment takes precedence over the detector result.
+  ProtocolAssignment? get activeProtocolAssignment =>
+      decodeSettings.assignment ?? protocolDetection?.assignment;
+
+  /// Decode result currently shown in the digital view, or `null` when the
+  /// decode strip is disabled or no validated decode is available.
+  ProtocolDecodeResult? get activeProtocolDecode {
+    if (!decodeSettings.enabled) return null;
+    if (decodeSettings.assignment != null) return protocolDecode;
+    return protocolDetection?.decode;
+  }
 
   bool isChannelSelected(int channel) =>
       channel >= 0 &&
@@ -83,6 +131,9 @@ class DigitalAcquisitionController {
       transferredPoints = raw.maxPointCount;
       acquiredAt = raw.acquiredAt;
       acquisitionGeneration++;
+      lastRaw = raw;
+      protocolDetection = null;
+      protocolDecode = null;
     }
 
     sampleRate = raw.sampleRate;
@@ -90,11 +141,14 @@ class DigitalAcquisitionController {
     if (raw.highThreshold != null) highThreshold = raw.highThreshold!;
   }
 
-  /// Clears the acquired data while keeping the device thresholds and the
-  /// local channel selection.
+  /// Clears the acquired data while keeping the device thresholds, the
+  /// local channel selection and the lane positions.
+  ///
+  /// The channel selection and the lane offsets are display preferences that
+  /// the home page persists and restores at startup, so a disconnect keeps
+  /// them.
   void clear() {
     digitalEnabled = false;
-    channelOffsets = List<double>.filled(16, 0.0);
     traces = List<DigitalTrace?>.filled(16, null);
     timebase = null;
     tdDiv = 0.0;
@@ -104,6 +158,10 @@ class DigitalAcquisitionController {
     transferredPoints = 0;
     acquiredAt = null;
     lastError = null;
+    lastRaw = null;
+    protocolDetection = null;
+    protocolDecode = null;
+    protocolEngine.invalidate();
   }
 
   void setChannelVisible(int channel, bool visible) {
@@ -168,8 +226,74 @@ class DigitalAcquisitionController {
     channelOffsets = List<double>.filled(16, 0.0);
   }
 
+  /// Replaces the lane offsets, for example when restoring them from the
+  /// preferences at startup. Invalid entries fall back to zero; input with a
+  /// different length is ignored.
+  void setChannelOffsets(List<double> offsets) {
+    if (offsets.length != channelOffsets.length) return;
+    final updated = <double>[
+      for (final offset in offsets) offset.isFinite ? offset : 0.0,
+    ];
+    channelOffsets = List<double>.unmodifiable(updated);
+  }
+
   /// Sets the time-zoom (local display only; the SCPI state is unchanged).
   void setDisplay(DigitalDisplaySettings settings) {
     display = settings;
+  }
+
+  /// Runs the protocol detectors on the current acquisition.
+  ///
+  /// The caller owns widget state notification after this call.
+  List<ProtocolDetection> detectProtocols({
+    Set<DigitalProtocol>? protocols,
+    double minConfidence = 0.0,
+  }) {
+    final detections = protocolEngine.detect(
+      protocolCapture,
+      protocols: protocols,
+      minConfidence: minConfidence,
+    );
+    protocolDetection = detections.isEmpty ? null : detections.first;
+    return detections;
+  }
+
+  /// Decodes an explicit protocol assignment and keeps the result.
+  ///
+  /// The caller owns widget state notification after this call.
+  ProtocolDecodeResult? decodeProtocol(ProtocolAssignment assignment) {
+    final result = protocolEngine.decode(protocolCapture, assignment);
+    protocolDecode = result;
+    return result;
+  }
+
+  /// Runs the manual decode or the automatic detection for the current
+  /// settings and acquisition.
+  ///
+  /// The caller owns widget state notification after this call.
+  void refreshProtocolView() {
+    final manual = decodeSettings.assignment;
+    if (manual != null) {
+      protocolDecode = protocolEngine.decode(protocolCapture, manual);
+      return;
+    }
+    protocolDecode = null;
+    if (!decodeSettings.autoDetect) return;
+    final detections = protocolEngine.detect(
+      protocolCapture,
+      protocols: <DigitalProtocol>{decodeSettings.protocol},
+      minConfidence: 0.3,
+    );
+    protocolDetection = detections.isEmpty ? null : detections.first;
+  }
+
+  /// Replaces the decode settings. The caller owns widget state notification.
+  ///
+  /// Auto detection and a manual assignment are mutually exclusive; if both
+  /// arrive (for example from an old persisted value), auto detection wins.
+  void setDecodeSettings(DigitalDecodeSettings settings) {
+    decodeSettings = settings.autoDetect && settings.assignment != null
+        ? settings.copyWith(clearAssignment: true)
+        : settings;
   }
 }

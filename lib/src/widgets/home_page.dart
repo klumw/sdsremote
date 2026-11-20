@@ -55,7 +55,9 @@ import '../waveform/clock_detection.dart';
 import '../digital/digital_acquisition.dart';
 import '../digital/digital_acquisition_controller.dart';
 import '../digital/digital_models.dart';
+import '../digital/digital_report.dart';
 import '../digital/digital_waveform_painter.dart';
+import '../digital/protocols/protocol_models.dart';
 import '../waveform/analysis/waveform_analysis_models.dart';
 import '../waveform/analysis/waveform_analysis_service.dart';
 import '../waveform/analysis/digital_measurements.dart';
@@ -282,6 +284,9 @@ class _OsciHomePageState extends State<OsciHomePage>
   late final SpectrumController _spectrumController;
 
   final GlobalKey _spectrumKey = GlobalKey();
+
+  /// Boundary around the digital chart, captured for the PDF report.
+  final GlobalKey _digitalChartKey = GlobalKey();
 
   /// Performs waveform report/export file operations.
   final ReportExportController _reportExportController =
@@ -960,6 +965,15 @@ class _OsciHomePageState extends State<OsciHomePage>
                                 _setDigitalCustomThreshold,
                             onBusEnabledChanged: _setDigitalBusEnabled,
                             onBusFormatChanged: _setDigitalBusFormat,
+                            decodeSettings: _digitalController.decodeSettings,
+                            protocolDetection:
+                                _digitalController.protocolDetection,
+                            decodeResult: _digitalController.protocolDecode,
+                            onDecodeSettingsChanged:
+                                _onDigitalDecodeSettingsChanged,
+                            onDetectNow: _detectDigitalProtocolNow,
+                            onUseDetectedAssignment:
+                                _useDetectedDigitalAssignment,
                           )
                         else if (_waveformAcquired &&
                             _activePanel == ActivePanel.none &&

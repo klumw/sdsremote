@@ -25,8 +25,17 @@ extension _HomeSaveExport on _OsciHomePageState {
           _savedBodeStatus == BodeStatus.cancelled) &&
       (_savedBodePoints?.any((point) => point.valid) ?? false);
 
+  /// Whether a PDF report of the current digital capture can be saved.
+  bool get _canSaveDigitalReport =>
+      _activePanel == ActivePanel.none &&
+      _digitalAcquired &&
+      !_digitalController.isAcquiringDigital &&
+      _digitalController.hasAnyTrace;
+
   Future<void> _saveCurrentView() async {
-    if (_canSaveBodeReport) {
+    if (_canSaveDigitalReport) {
+      await _saveDigitalReport();
+    } else if (_canSaveBodeReport) {
       await _saveBodeReport();
     } else if (_canSaveDataLoggerReport) {
       await _saveDataLoggerReport();
@@ -38,6 +47,129 @@ extension _HomeSaveExport on _OsciHomePageState {
         _waveformCh4 != null) {
       await _saveWaveform();
     }
+  }
+
+  /// Captures the digital chart and writes the digital PDF report.
+  ///
+  /// The report contains the chart screenshot, the per-channel measurements,
+  /// the lane layout, the markers, the acquisition metadata and, when a
+  /// protocol is decoded, its configuration, decoded elements and deviations.
+  Future<void> _saveDigitalReport() async {
+    try {
+      final prefix = await _askForFilenamePrefixIfNeeded();
+      if (prefix == null) return; // user cancelled
+      final baseName = prefix.isNotEmpty ? prefix : 'digital_report';
+
+      final boundary =
+          _digitalChartKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
+      if (boundary == null) {
+        throw Exception('Digital chart not rendered yet');
+      }
+      final uiImage = await boundary.toImage(pixelRatio: 2.0);
+      final byteData = await uiImage.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
+      if (byteData == null) {
+        throw Exception('Failed to capture digital chart');
+      }
+      final image = img.Image.fromBytes(
+        width: uiImage.width,
+        height: uiImage.height,
+        bytes: byteData.buffer,
+        numChannels: 4,
+      );
+      // The chart background is dark; brighten it so the printed report stays
+      // readable on paper (same treatment as the Bode and logger reports).
+      for (final pixel in image) {
+        pixel.r = (pixel.r * 2.5).clamp(0, 255).toInt();
+        pixel.g = (pixel.g * 2.5).clamp(0, 255).toInt();
+        pixel.b = (pixel.b * 2.5).clamp(0, 255).toInt();
+      }
+
+      final pdfBytes = await DigitalReport.generatePdf(
+        chartImageBytes: img.encodePng(image),
+        data: _buildDigitalReportData(
+          reportName: prefix.isEmpty ? null : prefix,
+        ),
+      );
+
+      final dir = await AppPaths.getOrCreateDigitalReportsDir();
+      final file = await AppPaths.getUniqueFilePath(dir, baseName, 'pdf');
+      await file.writeAsBytes(pdfBytes);
+      _showInfoSnackBar('Saved ${file.uri.pathSegments.last}');
+    } catch (e) {
+      _showErrorSnackBar('Save failed: $e');
+    }
+  }
+
+  /// Collects the current digital capture, measurements and decode for the
+  /// report.
+  DigitalReportData _buildDigitalReportData({required String? reportName}) {
+    final controller = _digitalController;
+    final features = controller.hasAnyTrace
+        ? controller.protocolEngine.featuresFor(controller.protocolCapture)
+        : null;
+
+    final channels = <DigitalReportChannel>[];
+    for (var channel = 0; channel < 16; channel++) {
+      final trace = controller.traces[channel];
+      if (trace == null) continue;
+      final feature = features != null && channel < features.length
+          ? features[channel]
+          : null;
+      channels.add(
+        DigitalReportChannel(
+          channel: channel,
+          label: _digitalChannelLabels[channel],
+          visible: controller.channelVisible[channel],
+          frequencyHz: feature?.medianFrequencyHz,
+          periodSeconds: feature?.medianPeriodSeconds,
+          dutyPercent: feature?.dutyPercent,
+          jitterPercent: feature?.periodJitterPercent,
+          highFractionPercent: feature == null
+              ? null
+              : feature.idleHighFraction * 100,
+          edgeCount: feature?.edgeCount,
+          pointCount: trace.pointCount,
+        ),
+      );
+    }
+
+    final markers = <DigitalReportMarker>[
+      for (var index = 0; index < _digitalMarkers.length; index++)
+        DigitalReportMarker(
+          timeSeconds: _digitalMarkers[index],
+          label: index < _digitalMarkerLabels.length
+              ? _digitalMarkerLabels[index]
+              : null,
+          deltaSeconds: index == 0
+              ? null
+              : _digitalMarkers[index] - _digitalMarkers[index - 1],
+        ),
+    ];
+
+    return DigitalReportData(
+      deviceName: _deviceName ?? _deviceModel ?? _ipAddress,
+      reportName: reportName,
+      timestamp: DateTime.now(),
+      digitalEnabled: controller.digitalEnabled,
+      sampleRate: controller.sampleRate,
+      recordPoints: controller.recordPoints,
+      transferredPoints: controller.transferredPoints,
+      tdDiv: controller.tdDiv,
+      trdl: controller.trdl,
+      timebase: controller.timebase,
+      acquiredAt: controller.acquiredAt,
+      lowThreshold: controller.lowThreshold,
+      highThreshold: controller.highThreshold,
+      channels: channels,
+      markers: markers,
+      decodeSettings: controller.decodeSettings,
+      assignment: controller.activeProtocolAssignment,
+      decode: controller.activeProtocolDecode,
+      detection: controller.protocolDetection,
+    );
   }
 
   /// Captures the Bode plot as a PNG image, generates a PDF report, and

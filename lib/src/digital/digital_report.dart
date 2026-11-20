@@ -1,0 +1,771 @@
+/// PDF measurement report for an acquired digital (MSO) capture.
+///
+/// Contains the chart image, the per-channel signal measurements, the lane
+/// layout, the time markers, the acquisition metadata and, when a protocol is
+/// decoded, the protocol configuration, its decoded elements, the detection
+/// evidence and any protocol deviations.
+///
+/// The class is pure computation and returns the PDF bytes without touching
+/// the file system, mirroring `WaveformReport`, `BodeReport` and
+/// `DataLoggerReport`.
+library;
+
+import 'dart:typed_data';
+
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+import 'digital_models.dart';
+import 'protocols/i2s_protocol.dart';
+import 'protocols/protocol_models.dart';
+
+/// One digital channel row of the report.
+class DigitalReportChannel {
+  const DigitalReportChannel({
+    required this.channel,
+    required this.label,
+    required this.visible,
+    required this.frequencyHz,
+    required this.periodSeconds,
+    required this.dutyPercent,
+    required this.jitterPercent,
+    required this.highFractionPercent,
+    required this.edgeCount,
+    required this.pointCount,
+  });
+
+  /// Digital channel index (0 = D0).
+  final int channel;
+
+  /// Optional user-assigned lane name.
+  final String? label;
+
+  /// Whether the channel lane is currently shown in the chart.
+  final bool visible;
+
+  final double? frequencyHz;
+  final double? periodSeconds;
+  final double? dutyPercent;
+  final double? jitterPercent;
+  final double? highFractionPercent;
+  final int? edgeCount;
+  final int? pointCount;
+}
+
+/// One time marker of the digital chart.
+class DigitalReportMarker {
+  const DigitalReportMarker({
+    required this.timeSeconds,
+    required this.label,
+    required this.deltaSeconds,
+  });
+
+  final double timeSeconds;
+  final String? label;
+
+  /// Distance to the previous marker, when a previous marker exists.
+  final double? deltaSeconds;
+}
+
+/// Everything the digital report shows.
+class DigitalReportData {
+  const DigitalReportData({
+    required this.deviceName,
+    required this.timestamp,
+    required this.digitalEnabled,
+    required this.sampleRate,
+    required this.recordPoints,
+    required this.transferredPoints,
+    required this.tdDiv,
+    required this.trdl,
+    required this.timebase,
+    required this.acquiredAt,
+    required this.lowThreshold,
+    required this.highThreshold,
+    required this.channels,
+    required this.markers,
+    required this.decodeSettings,
+    required this.assignment,
+    required this.decode,
+    required this.detection,
+    this.reportName,
+  });
+
+  final String deviceName;
+  final DateTime timestamp;
+  final bool digitalEnabled;
+  final double sampleRate;
+  final int recordPoints;
+  final int transferredPoints;
+
+  /// Time base in seconds per division.
+  final double tdDiv;
+
+  /// Trigger delay in seconds.
+  final double trdl;
+
+  final DigitalTimebase? timebase;
+  final DateTime? acquiredAt;
+  final DigitalGroupThreshold? lowThreshold;
+  final DigitalGroupThreshold? highThreshold;
+  final List<DigitalReportChannel> channels;
+  final List<DigitalReportMarker> markers;
+  final DigitalDecodeSettings decodeSettings;
+
+  /// Assignment currently shown in the chart, when a decode exists.
+  final ProtocolAssignment? assignment;
+
+  /// Active decode result, or `null` when no protocol is decoded.
+  final ProtocolDecodeResult? decode;
+
+  /// Detector candidate of the current acquisition, when auto detection ran.
+  final ProtocolDetection? detection;
+
+  final String? reportName;
+
+  /// Whether the decode comes from the automatic detector.
+  bool get isAutoDetected => decodeSettings.autoDetect;
+}
+
+/// Builds the PDF bytes of the digital measurement report.
+class DigitalReport {
+  DigitalReport._();
+
+  /// Maximum number of decoded elements listed in the table.
+  ///
+  /// Longer captures are summarized; the complete decode remains available in
+  /// the application.
+  static const int maxDecodedRows = 500;
+
+  static Future<Uint8List> generatePdf({
+    required Uint8List chartImageBytes,
+    required DigitalReportData data,
+  }) async {
+    final pdf = pw.Document();
+    final chartImage = pw.MemoryImage(chartImageBytes);
+    final deviations = data.decode == null
+        ? const <String>[]
+        : analyzeDigitalProtocolDeviations(
+            decode: data.decode!,
+            detection: data.detection,
+            autoDetect: data.isAutoDetected,
+          );
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
+        build: (context) => [
+          pw.Center(
+            child: pw.Text(
+              'Digital Measurement Report',
+              style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
+            ),
+          ),
+          if (data.reportName != null &&
+              data.reportName!.trim().isNotEmpty) ...[
+            pw.SizedBox(height: 8),
+            pw.Text(
+              'Report Name: ${data.reportName!.trim()}',
+              style: const pw.TextStyle(fontSize: 12),
+            ),
+          ],
+          pw.SizedBox(height: 8),
+          pw.Text(
+            'Date: ${_fmtTimestamp(data.timestamp)}',
+            style: const pw.TextStyle(fontSize: 12),
+          ),
+          if (data.deviceName.isNotEmpty)
+            pw.Text(
+              'Device: ${data.deviceName}',
+              style: const pw.TextStyle(fontSize: 12),
+            ),
+          pw.SizedBox(height: 20),
+
+          // ---- Chart image ----
+          pw.Center(
+            child: pw.Container(
+              width: double.infinity,
+              constraints: const pw.BoxConstraints(maxHeight: 400),
+              child: pw.Image(chartImage, fit: pw.BoxFit.contain),
+            ),
+          ),
+          pw.SizedBox(height: 24),
+
+          // ---- Acquisition ----
+          ..._sectionHeader('Digital Acquisition'),
+          pw.TableHelper.fromTextArray(
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+            headerAlignment: pw.Alignment.centerLeft,
+            cellAlignment: pw.Alignment.centerLeft,
+            columnWidths: {
+              0: const pw.FlexColumnWidth(2),
+              1: const pw.FlexColumnWidth(1.6),
+            },
+            headers: ['Parameter', 'Value'],
+            data: _acquisitionRows(data),
+          ),
+          pw.SizedBox(height: 24),
+
+          // ---- Channels ----
+          ..._sectionHeader('Channel Measurements'),
+          if (data.channels.isEmpty)
+            pw.Text('No digital channel data available.')
+          else
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(
+                fontSize: 8,
+                fontWeight: pw.FontWeight.bold,
+              ),
+              cellStyle: const pw.TextStyle(fontSize: 8),
+              headerAlignment: pw.Alignment.centerLeft,
+              cellAlignment: pw.Alignment.centerLeft,
+              columnWidths: {
+                0: const pw.FlexColumnWidth(0.5),
+                1: const pw.FlexColumnWidth(1.0),
+                2: const pw.FlexColumnWidth(0.55),
+                3: const pw.FlexColumnWidth(1.1),
+                4: const pw.FlexColumnWidth(1.1),
+                5: const pw.FlexColumnWidth(0.8),
+                6: const pw.FlexColumnWidth(0.8),
+                7: const pw.FlexColumnWidth(0.65),
+                8: const pw.FlexColumnWidth(0.8),
+                9: const pw.FlexColumnWidth(0.8),
+              },
+              headers: [
+                'Line',
+                'Name',
+                'View',
+                'Frequency',
+                'Period',
+                'Duty',
+                'Jitter',
+                'Edges',
+                'High',
+                'Points',
+              ],
+              data: [
+                for (final channel in data.channels)
+                  [
+                    'D${channel.channel}',
+                    _text(channel.label) ?? 'N/A',
+                    channel.visible ? 'yes' : 'no',
+                    _fmtFrequency(channel.frequencyHz),
+                    _fmtTime(channel.periodSeconds),
+                    _fmtPercent(channel.dutyPercent),
+                    _fmtPercent(channel.jitterPercent),
+                    channel.edgeCount == null ? 'N/A' : '${channel.edgeCount}',
+                    _fmtPercent(channel.highFractionPercent),
+                    channel.pointCount == null
+                        ? 'N/A'
+                        : '${channel.pointCount}',
+                  ],
+              ],
+            ),
+          pw.SizedBox(height: 24),
+
+          // ---- Markers ----
+          ..._sectionHeader('Time Markers'),
+          if (data.markers.isEmpty)
+            pw.Text('No time markers placed.')
+          else
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              headerAlignment: pw.Alignment.centerLeft,
+              cellAlignment: pw.Alignment.centerLeft,
+              columnWidths: {
+                0: const pw.FlexColumnWidth(0.5),
+                1: const pw.FlexColumnWidth(1.4),
+                2: const pw.FlexColumnWidth(2.0),
+                3: const pw.FlexColumnWidth(1.2),
+              },
+              headers: ['#', 'Time', 'Label', 'Delta'],
+              data: [
+                for (var index = 0; index < data.markers.length; index++)
+                  [
+                    '${index + 1}',
+                    _fmtTime(data.markers[index].timeSeconds),
+                    _text(data.markers[index].label) ?? 'N/A',
+                    _fmtTime(data.markers[index].deltaSeconds),
+                  ],
+              ],
+            ),
+          pw.SizedBox(height: 24),
+
+          // ---- Protocol decode ----
+          ..._protocolSection(data, deviations),
+        ],
+      ),
+    );
+
+    return pdf.save();
+  }
+
+  static List<pw.Widget> _sectionHeader(String text) => [
+    pw.Header(
+      text: text,
+      level: 1,
+      textStyle: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+    ),
+    pw.SizedBox(height: 12),
+  ];
+
+  static List<List<String>> _acquisitionRows(DigitalReportData data) {
+    final rows = <List<String>>[
+      ['Digital state', data.digitalEnabled ? 'ON' : 'OFF'],
+      ['Sample rate', _fmtSi(data.sampleRate, 'Sa/s')],
+      ['Record', data.recordPoints > 0 ? '${data.recordPoints} pts' : 'N/A'],
+      [
+        'Transferred',
+        data.transferredPoints > 0 ? '${data.transferredPoints} pts' : 'N/A',
+      ],
+      ['Time base', _fmtSi(data.tdDiv, 's/div')],
+      ['Trigger delay', _fmtSi(data.trdl, 's')],
+      if (data.timebase != null) ...[
+        ['Sample interval', _fmtTime(data.timebase!.sampleInterval)],
+        ['Captured span', _fmtTime(_capturedSpan(data.timebase!))],
+      ],
+      [
+        'Acquired',
+        data.acquiredAt == null ? 'N/A' : _fmtTimestamp(data.acquiredAt!),
+      ],
+      ['L8 threshold', _fmtThreshold(data.lowThreshold)],
+      ['H8 threshold', _fmtThreshold(data.highThreshold)],
+      if (data.channels.isNotEmpty)
+        [
+          'Channels with data',
+          data.channels.map((channel) => 'D${channel.channel}').join(', '),
+        ],
+    ];
+    return rows;
+  }
+
+  static double _capturedSpan(DigitalTimebase timebase) {
+    final points = timebase.pointCount;
+    return points > 1 ? (points - 1) * timebase.sampleInterval : 0;
+  }
+
+  static String _fmtThreshold(DigitalGroupThreshold? threshold) {
+    if (threshold == null) return 'N/A';
+    final family = threshold.family;
+    if (family == DigitalLogicFamily.custom) {
+      return '${family.label} '
+          '(${threshold.customVolts.toStringAsFixed(3)} V)';
+    }
+    return family.label;
+  }
+
+  static List<pw.Widget> _protocolSection(
+    DigitalReportData data,
+    List<String> deviations,
+  ) {
+    final decode = data.decode;
+    final widgets = <pw.Widget>[..._sectionHeader('Protocol Decode')];
+    if (decode == null) {
+      widgets.add(pw.Text('No protocol is decoded for this acquisition.'));
+      return widgets;
+    }
+
+    widgets.add(
+      pw.TableHelper.fromTextArray(
+        headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+        headerAlignment: pw.Alignment.centerLeft,
+        cellAlignment: pw.Alignment.centerLeft,
+        columnWidths: {
+          0: const pw.FlexColumnWidth(1.6),
+          1: const pw.FlexColumnWidth(2.0),
+        },
+        headers: ['Protocol Setting', 'Value'],
+        data: _protocolConfigurationRows(data, decode),
+      ),
+    );
+    widgets.add(pw.SizedBox(height: 12));
+
+    widgets.add(
+      pw.TableHelper.fromTextArray(
+        headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+        headerAlignment: pw.Alignment.centerLeft,
+        cellAlignment: pw.Alignment.centerLeft,
+        columnWidths: {
+          0: const pw.FlexColumnWidth(1.6),
+          1: const pw.FlexColumnWidth(2.0),
+        },
+        headers: ['Decode Result', 'Value'],
+        data: _protocolResultRows(data, decode),
+      ),
+    );
+
+    final detection = data.detection;
+    if (data.isAutoDetected &&
+        detection != null &&
+        detection.evidence.isNotEmpty) {
+      widgets.add(pw.SizedBox(height: 16));
+      widgets.add(
+        pw.Header(
+          text: 'Detection Evidence',
+          level: 2,
+          textStyle: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+        ),
+      );
+      widgets.add(pw.SizedBox(height: 8));
+      for (final line in detection.evidence) {
+        widgets.add(
+          pw.Bullet(
+            text: _asciiSafe(line),
+            style: const pw.TextStyle(fontSize: 9),
+          ),
+        );
+      }
+    }
+
+    widgets.add(pw.SizedBox(height: 16));
+    widgets.add(
+      pw.Header(
+        text: 'Protocol Deviations',
+        level: 2,
+        textStyle: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+      ),
+    );
+    widgets.add(pw.SizedBox(height: 8));
+    if (deviations.isEmpty) {
+      widgets.add(pw.Text('No protocol deviations detected.'));
+    } else {
+      for (final deviation in deviations) {
+        widgets.add(
+          pw.Bullet(
+            text: _asciiSafe(deviation),
+            style: const pw.TextStyle(fontSize: 9),
+          ),
+        );
+      }
+    }
+
+    widgets.add(pw.SizedBox(height: 16));
+    widgets.add(
+      pw.Header(
+        text: 'Decoded Elements',
+        level: 2,
+        textStyle: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+      ),
+    );
+    widgets.add(pw.SizedBox(height: 8));
+    final items = decode.items;
+    if (items.isEmpty) {
+      widgets.add(pw.Text('No decoded elements available.'));
+      return widgets;
+    }
+    final shown = items.length > maxDecodedRows
+        ? items.sublist(0, maxDecodedRows)
+        : items;
+    widgets.add(
+      pw.TableHelper.fromTextArray(
+        headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+        cellStyle: const pw.TextStyle(fontSize: 8),
+        headerAlignment: pw.Alignment.centerLeft,
+        cellAlignment: pw.Alignment.centerLeft,
+        columnWidths: {
+          0: const pw.FlexColumnWidth(0.4),
+          1: const pw.FlexColumnWidth(1.3),
+          2: const pw.FlexColumnWidth(1.8),
+          3: const pw.FlexColumnWidth(1.3),
+          4: const pw.FlexColumnWidth(0.6),
+          5: const pw.FlexColumnWidth(0.8),
+        },
+        headers: ['#', 'Start', 'Label', 'Value', 'Bits', 'Slot'],
+        data: [
+          for (var index = 0; index < shown.length; index++)
+            [
+              '${index + 1}',
+              _fmtTime(shown[index].startSeconds),
+              _asciiSafe(shown[index].label),
+              _fmtValue(shown[index].value),
+              shown[index].bitCount == null
+                  ? 'N/A'
+                  : '${shown[index].bitCount}',
+              _text(shown[index].metadata['slot']) ?? 'N/A',
+            ],
+        ],
+      ),
+    );
+    if (items.length > maxDecodedRows) {
+      widgets.add(pw.SizedBox(height: 6));
+      widgets.add(
+        pw.Text(
+          'Showing the first $maxDecodedRows of ${items.length} decoded '
+          'elements.',
+          style: const pw.TextStyle(fontSize: 9),
+        ),
+      );
+    }
+    return widgets;
+  }
+
+  static List<List<String>> _protocolConfigurationRows(
+    DigitalReportData data,
+    ProtocolDecodeResult decode,
+  ) {
+    // The decode result carries the effective assignment: manual role-only
+    // assignments have their slot geometry and word length derived by the
+    // decoder, and the report must show the values that were actually used.
+    final assignment = decode.assignment;
+    final detection = data.detection;
+    final rows = <List<String>>[
+      ['Protocol', assignment.protocol.label],
+      [
+        'Mode',
+        data.isAutoDetected
+            ? 'Auto detect'
+                  '${detection != null ? ' (${(detection.confidence * 100).toStringAsFixed(1)} %)' : ''}'
+            : 'Manual',
+      ],
+    ];
+    for (final entry in _orderedChannels(assignment).entries) {
+      rows.add([entry.key.label, 'D${entry.value}']);
+    }
+    rows.addAll(_settingRows(assignment));
+    return rows;
+  }
+
+  static Map<ProtocolRole, int> _orderedChannels(
+    ProtocolAssignment assignment,
+  ) {
+    final ordered = <ProtocolRole, int>{};
+    for (final role in ProtocolRole.values) {
+      final channel = assignment.channels[role];
+      if (channel != null) ordered[role] = channel;
+    }
+    return ordered;
+  }
+
+  static List<List<String>> _settingRows(ProtocolAssignment assignment) {
+    final settings = assignment.settings;
+    if (assignment.protocol == DigitalProtocol.i2s) {
+      final decoder = I2sDecoderSettings.fromAssignment(assignment);
+      return <List<String>>[
+        ['Format', decoder.format.label],
+        ['Word length', '${decoder.wordLength} bit'],
+        ['Slot width', '${decoder.slotBits} bit'],
+        ['Frame width', '${decoder.frameBits} bit'],
+        ['Sample edge', decoder.sampleOnRisingEdge ? 'Rising' : 'Falling'],
+        [
+          'WS polarity',
+          decoder.wordSelectHighIsLeft ? 'High = left' : 'Low = left',
+        ],
+        ['Bit order', decoder.msbFirst ? 'MSB first' : 'LSB first'],
+        ['Slots', decoder.slotMode.label],
+      ];
+    }
+    final rows = <List<String>>[];
+    final keys = settings.keys.toList()..sort();
+    for (final key in keys) {
+      rows.add([key, _text(settings[key]) ?? 'N/A']);
+    }
+    return rows;
+  }
+
+  static List<List<String>> _protocolResultRows(
+    DigitalReportData data,
+    ProtocolDecodeResult decode,
+  ) {
+    final rows = <List<String>>[
+      ['Frame rate', _fmtFrequency(decode.framesPerSecond)],
+      ['Decoded elements', '${decode.items.length}'],
+      ['Frames', '${decode.frameCount}'],
+      [
+        'Word length',
+        decode.wordLength == null ? 'N/A' : '${decode.wordLength} bit',
+      ],
+    ];
+    final detection = data.detection;
+    if (data.isAutoDetected && detection != null) {
+      rows.add([
+        'Detection confidence',
+        '${(detection.confidence * 100).toStringAsFixed(1)} %',
+      ]);
+    }
+    return rows;
+  }
+
+  static String _fmtValue(int? value) {
+    if (value == null) return 'N/A';
+    final hex = value.toRadixString(16).toUpperCase();
+    return '0x${hex.length.isOdd ? '0$hex' : hex}';
+  }
+
+  static String? _text(Object? value) {
+    if (value == null) return null;
+    final text = value is double && value.isFinite
+        ? _trimNumber(value)
+        : value.toString();
+    return text.trim().isEmpty ? null : _asciiSafe(text);
+  }
+
+  static String _trimNumber(double value) {
+    final text = value.toStringAsFixed(6);
+    return text.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
+  }
+
+  static String _fmtTimestamp(DateTime value) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${value.year}-${two(value.month)}-${two(value.day)} '
+        '${two(value.hour)}:${two(value.minute)}:${two(value.second)}';
+  }
+
+  static String _fmtPercent(double? value) => value == null || !value.isFinite
+      ? 'N/A'
+      : '${value.toStringAsFixed(2)} %';
+
+  static String _fmtFrequency(double? value) {
+    if (value == null || !value.isFinite || value <= 0) return 'N/A';
+    if (value >= 1e6) return '${(value / 1e6).toStringAsFixed(4)} MHz';
+    if (value >= 1e3) return '${(value / 1e3).toStringAsFixed(4)} kHz';
+    return '${value.toStringAsFixed(2)} Hz';
+  }
+
+  static String _fmtTime(double? value) {
+    if (value == null || !value.isFinite) return 'N/A';
+    final abs = value.abs();
+    if (abs >= 1) return '${value.toStringAsFixed(4)} s';
+    if (abs >= 1e-3) return '${(value * 1e3).toStringAsFixed(3)} ms';
+    if (abs >= 1e-6) return '${(value * 1e6).toStringAsFixed(3)} us';
+    if (abs >= 1e-9) return '${(value * 1e9).toStringAsFixed(3)} ns';
+    return '${(value * 1e12).toStringAsFixed(0)} ps';
+  }
+
+  /// ASCII-safe SI formatting (the PDF's Helvetica has no Unicode support).
+  static String _fmtSi(double value, String unit) {
+    if (!value.isFinite) return 'N/A';
+    if (value == 0) return '0 $unit';
+    final abs = value.abs();
+    final (factor, prefix) = switch (abs) {
+      >= 1e9 => (1e9, 'G'),
+      >= 1e6 => (1e6, 'M'),
+      >= 1e3 => (1e3, 'k'),
+      >= 1 => (1.0, ''),
+      >= 1e-3 => (1e-3, 'm'),
+      >= 1e-6 => (1e-6, 'u'),
+      >= 1e-9 => (1e-9, 'n'),
+      _ => (1e-12, 'p'),
+    };
+    return '${_trimNumber(value / factor)} $prefix$unit';
+  }
+
+  static String _asciiSafe(String text) {
+    const replacements = <String, String>{
+      'µ': 'u',
+      'μ': 'u',
+      'Ω': 'Ohm',
+      '°': 'deg',
+      '±': '+/-',
+      '×': 'x',
+      '≤': '<=',
+      '≥': '>=',
+      '≈': '~',
+      '→': '->',
+      '–': '-',
+      'N/A': '-',
+      '’': "'",
+      '‘': "'",
+      '“': '"',
+      '”': '"',
+      '…': '...',
+      '·': '.',
+    };
+    var result = text;
+    for (final entry in replacements.entries) {
+      result = result.replaceAll(entry.key, entry.value);
+    }
+    return result.replaceAll(RegExp(r'[^\x00-\x7F]'), '?');
+  }
+}
+
+/// Protocol deviations of a decode result.
+///
+/// Combines the decoder's own warnings with structural checks on the decoded
+/// element timeline: gaps that indicate missing elements, slot-sequence
+/// breaks, and a low automatic-detection confidence.
+List<String> analyzeDigitalProtocolDeviations({
+  required ProtocolDecodeResult decode,
+  ProtocolDetection? detection,
+  bool autoDetect = false,
+}) {
+  final deviations = <String>[];
+  void addIfNew(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isNotEmpty && !deviations.contains(trimmed)) {
+      deviations.add(trimmed);
+    }
+  }
+
+  for (final warning in decode.warnings) {
+    addIfNew(warning);
+  }
+
+  final items = decode.items;
+  if (items.length >= 2) {
+    final durations = <double>[
+      for (final item in items)
+        if (item.durationSeconds.isFinite && item.durationSeconds > 0)
+          item.durationSeconds,
+    ]..sort();
+    if (durations.isNotEmpty) {
+      final median = durations[durations.length ~/ 2];
+      var gapCount = 0;
+      var missing = 0;
+      double largestGap = 0;
+      double largestGapAt = 0;
+      for (var index = 1; index < items.length; index++) {
+        final gap = items[index].startSeconds - items[index - 1].endSeconds;
+        if (gap <= median * 0.5) continue;
+        gapCount++;
+        final estimate = (gap / median).round();
+        if (estimate > 0) missing += estimate;
+        if (gap > largestGap) {
+          largestGap = gap;
+          largestGapAt = items[index - 1].endSeconds;
+        }
+      }
+      if (gapCount > 0) {
+        addIfNew(
+          '$gapCount gap(s) in the decoded timeline, about $missing missing '
+          'element(s); largest gap ${DigitalReport._fmtTime(largestGap)} at '
+          '${DigitalReport._fmtTime(largestGapAt)}.',
+        );
+      }
+    }
+  }
+
+  if (decode.assignment.protocol == DigitalProtocol.i2s &&
+      I2sSlotMode.fromName(decode.assignment.settings['slotMode']) ==
+          I2sSlotMode.both) {
+    final slots = <String>[
+      for (final item in items) item.metadata['slot']?.toString() ?? '',
+    ];
+    if (slots.every((slot) => slot == 'left' || slot == 'right')) {
+      var breaks = 0;
+      for (var index = 1; index < slots.length; index++) {
+        if (slots[index] == slots[index - 1]) breaks++;
+      }
+      if (breaks > 0) {
+        addIfNew(
+          '$breaks slot-sequence break(s): consecutive decoded elements '
+          'carry the same L/R slot.',
+        );
+      }
+    }
+  }
+
+  if (autoDetect && detection != null) {
+    for (final warning in detection.warnings) {
+      addIfNew(warning);
+    }
+    if (detection.confidence < 0.6) {
+      addIfNew(
+        'Low detection confidence '
+        '(${(detection.confidence * 100).toStringAsFixed(1)} %).',
+      );
+    }
+  }
+
+  return List<String>.unmodifiable(deviations);
+}

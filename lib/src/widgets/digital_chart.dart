@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../digital/digital_models.dart';
 import '../digital/digital_waveform_painter.dart';
+import '../digital/protocols/protocol_models.dart';
 import '../waveform/waveform_models.dart' show ZoomState;
 
 /// Digital chart with vertical drag-to-reposition, mouse wheel zoom and
@@ -45,6 +46,7 @@ class DigitalChart extends StatefulWidget {
     required this.onZoomChanged,
     required this.onPanXChanged,
     required this.onChannelRowChanged,
+    this.decodeResult,
   });
 
   final List<DigitalTrace?> traces;
@@ -60,6 +62,7 @@ class DigitalChart extends StatefulWidget {
   final List<String?> markerLabels;
   final double markerDistanceFraction;
   final List<String?> channelLabels;
+  final ProtocolDecodeResult? decodeResult;
   final void Function(int markerIndex, double time) onMarkerMoved;
   final ValueChanged<int> onMarkerDeleted;
   final ValueChanged<double> onMarkerDistanceMoved;
@@ -171,14 +174,16 @@ class _DigitalChartState extends State<DigitalChart> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
-        final laneAreaHeight = widget.display.busEnabled
-            ? math.max(
-                0.0,
-                size.height -
-                    digitalMarkerBandHeight -
-                    DigitalWaveformPainter.busStripHeightFor(widget.traces),
-              )
-            : math.max(0.0, size.height - digitalMarkerBandHeight);
+        final laneAreaHeight = math.max(
+          0.0,
+          size.height -
+              digitalMarkerBandHeight -
+              DigitalWaveformPainter.bottomStripHeightFor(
+                traces: widget.traces,
+                display: widget.display,
+                decode: widget.decodeResult,
+              ),
+        );
         final laneHeight = digitalLaneHeight(laneAreaHeight);
         return Listener(
           onPointerSignal: _onPointerSignal,
@@ -351,6 +356,7 @@ class _DigitalChartState extends State<DigitalChart> {
                           // Copy so in-place label edits invalidate the
                           // painter's shouldRepaint comparison.
                           channelLabels: List<String?>.of(widget.channelLabels),
+                          decodeResult: widget.decodeResult,
                         ),
                         child: const SizedBox.expand(),
                       ),
@@ -376,6 +382,7 @@ class _DigitalChartState extends State<DigitalChart> {
                           markerDistanceFraction: widget.markerDistanceFraction,
                           hoverChannel: _hoverChannel,
                           hoverX: _hoverX,
+                          decodeResult: widget.decodeResult,
                         ),
                       ),
                     ),

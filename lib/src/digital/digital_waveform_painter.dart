@@ -8,6 +8,7 @@ import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../waveform/waveform_measurements.dart' show formatTime;
 import '../waveform/waveform_models.dart' show ZoomState;
 import 'digital_models.dart';
+import 'protocols/protocol_models.dart';
 
 /// Number of digital lanes in the chart.
 const int digitalLaneCount = 16;
@@ -83,6 +84,7 @@ class DigitalWaveformPainter extends CustomPainter {
     required this.display,
     required this.digitalEnabled,
     required this.channelLabels,
+    this.decodeResult,
   });
 
   final List<DigitalTrace?> traces;
@@ -97,6 +99,9 @@ class DigitalWaveformPainter extends CustomPainter {
 
   /// Optional custom names shown next to the D0–D15 lane labels.
   final List<String?> channelLabels;
+
+  /// Optional validated decode result shown in the strip below the lanes.
+  final ProtocolDecodeResult? decodeResult;
 
   /// Number of horizontal time divisions in the chart.
   static const int hDivisions = 14;
@@ -113,6 +118,22 @@ class DigitalWaveformPainter extends CustomPainter {
   static double busStripHeightFor(List<DigitalTrace?> traces) =>
       math.max(1, digitalBusGroupsWithData(traces).length) * busRowHeight;
 
+  /// Height of one protocol decode row.
+  static const double decodeRowHeight = 36.0;
+
+  /// Height of the decode strip for [result].
+  static double decodeStripHeightFor(ProtocolDecodeResult? result) =>
+      result != null && result.items.isNotEmpty ? decodeRowHeight : 0.0;
+
+  /// Total height of the bottom strips: the decode row first, then bus rows.
+  static double bottomStripHeightFor({
+    required List<DigitalTrace?> traces,
+    required DigitalDisplaySettings display,
+    ProtocolDecodeResult? decode,
+  }) =>
+      decodeStripHeightFor(decode) +
+      (display.busEnabled ? busStripHeightFor(traces) : 0.0);
+
   /// Height of one bus value badge inside a row.
   static const double _busBadgeHeight = 32.0;
 
@@ -124,6 +145,12 @@ class DigitalWaveformPainter extends CustomPainter {
 
   /// Colour of the transition markers between two bus values.
   static const Color _busTransitionColor = Color(0xFFD01A1A);
+
+  /// Fallback outline colour of a decode badge.
+  static const Color _decodeOutlineColor = Color(0xFF66BB6A);
+
+  /// Colour of the decode text.
+  static const Color _decodeTextColor = Color(0xFFE0E0E0);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -139,25 +166,47 @@ class DigitalWaveformPainter extends CustomPainter {
       size.height,
     );
     final double laneTop = digitalMarkerBandHeight;
-    final double laneAreaHeight = display.busEnabled
-        ? math.max(0.0, size.height - laneTop - busStripHeightFor(traces))
-        : math.max(0.0, size.height - laneTop);
+    final double decodeHeight = decodeStripHeightFor(decodeResult);
+    final double bottomHeight = bottomStripHeightFor(
+      traces: traces,
+      display: display,
+      decode: decodeResult,
+    );
+    final double laneAreaHeight = math.max(
+      0.0,
+      size.height - laneTop - bottomHeight,
+    );
     final double laneBottom = laneTop + laneAreaHeight;
+    final double busTop = laneBottom + decodeHeight;
     _drawGrid(canvas, size, plotRect, laneTop, laneAreaHeight);
     _drawLabels(canvas, size, laneTop, laneAreaHeight);
-    if (display.busEnabled) {
-      _drawBusSeparator(canvas, size, laneBottom);
+    if (decodeHeight > 0 || display.busEnabled) {
+      _drawStripSeparator(canvas, size, laneBottom);
+    }
+    if (decodeHeight > 0 && display.busEnabled) {
+      _drawStripSeparator(canvas, size, busTop);
     }
 
-    if (!digitalEnabled) return;
+    if (!digitalEnabled) {
+      if (decodeHeight > 0) {
+        _drawDecodeEmpty(canvas, size, laneBottom);
+      }
+      if (display.busEnabled) {
+        _drawBusEmpty(canvas, size, busTop);
+      }
+      return;
+    }
     final tb = timebase;
     if (tb == null ||
         tb.pointCount <= 1 ||
         tb.sampleInterval <= 0 ||
         tdDiv <= 0 ||
         plotRect.width <= 0) {
+      if (decodeHeight > 0) {
+        _drawDecodeEmpty(canvas, size, laneBottom);
+      }
       if (display.busEnabled) {
-        _drawBusEmpty(canvas, size, laneBottom);
+        _drawBusEmpty(canvas, size, busTop);
       }
       return;
     }
@@ -200,8 +249,18 @@ class DigitalWaveformPainter extends CustomPainter {
     }
     canvas.restore();
 
+    if (decodeHeight > 0) {
+      _drawDecodeStrip(
+        canvas,
+        size,
+        laneBottom,
+        decodeResult!,
+        visibleTMin,
+        visibleTMax,
+      );
+    }
     if (display.busEnabled) {
-      _drawBusStrip(canvas, size, laneBottom, tb, visibleTMin, visibleTMax);
+      _drawBusStrip(canvas, size, busTop, tb, visibleTMin, visibleTMax);
     }
   }
 
@@ -323,10 +382,10 @@ class DigitalWaveformPainter extends CustomPainter {
   }
 
   /// Draws the separator between the lane area and the bus value strip.
-  void _drawBusSeparator(Canvas canvas, Size size, double laneBottom) {
+  void _drawStripSeparator(Canvas canvas, Size size, double top) {
     canvas.drawLine(
-      Offset(0, laneBottom),
-      Offset(size.width, laneBottom),
+      Offset(0, top),
+      Offset(size.width, top),
       Paint()
         ..color = Colors.white.withAlpha(48)
         ..strokeWidth = 1.0,
@@ -351,6 +410,164 @@ class DigitalWaveformPainter extends CustomPainter {
         centerY - painter.height / 2,
       ),
     );
+  }
+
+  /// Draws a muted hint when a decode result exists but no timing is available.
+  void _drawDecodeEmpty(Canvas canvas, Size size, double rowTop) {
+    final String protocolLabel =
+        decodeResult?.assignment.protocol.label ?? 'Decode';
+    final rowLabel = TextPainter(
+      text: TextSpan(
+        text: protocolLabel,
+        style: const TextStyle(
+          color: _decodeTextColor,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    rowLabel.paint(
+      canvas,
+      Offset(8, rowTop + (decodeRowHeight - rowLabel.height) / 2),
+    );
+
+    final hint = TextPainter(
+      text: const TextSpan(
+        text: '—',
+        style: TextStyle(color: Colors.white38, fontSize: 11),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final double plotWidth = math.max(0.0, size.width - labelGutter);
+    hint.paint(
+      canvas,
+      Offset(
+        labelGutter + (plotWidth - hint.width) / 2,
+        rowTop + (decodeRowHeight - hint.height) / 2,
+      ),
+    );
+  }
+
+  /// Draws decoded protocol items as badges aligned to their time spans.
+  ///
+  /// The row sits directly below the lanes, so each value lines up with the
+  /// signal that carried it. Items are sorted by time and looked up with a
+  /// binary search, keeping the paint cost independent of the record depth.
+  void _drawDecodeStrip(
+    Canvas canvas,
+    Size size,
+    double rowTop,
+    ProtocolDecodeResult result,
+    double visibleTMin,
+    double visibleTMax,
+  ) {
+    final double plotLeft = labelGutter;
+    final double plotWidth = math.max(0.0, size.width - plotLeft);
+    final double span = visibleTMax - visibleTMin;
+    if (plotWidth <= 0 || span <= 0 || result.items.isEmpty) return;
+
+    final rowLabel = TextPainter(
+      text: TextSpan(
+        text: result.assignment.protocol.label,
+        style: const TextStyle(
+          color: _decodeTextColor,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    rowLabel.paint(
+      canvas,
+      Offset(8, rowTop + (decodeRowHeight - rowLabel.height) / 2),
+    );
+
+    final double plotRight = plotLeft + plotWidth;
+    final double badgeHeight = decodeRowHeight - 10.0;
+    final double top = rowTop + (decodeRowHeight - badgeHeight) / 2;
+    final double bottom = top + badgeHeight;
+    final double centerY = (top + bottom) / 2;
+    const double radius = 4.0;
+    final Paint outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    final Paint fill = Paint();
+
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTWH(plotLeft, rowTop, plotWidth, decodeRowHeight),
+    );
+    final int firstIndex = _firstDecodeItemEndingAfter(
+      result.items,
+      visibleTMin,
+    );
+    for (var index = firstIndex; index < result.items.length; index++) {
+      final DecodedItem item = result.items[index];
+      if (item.startSeconds > visibleTMax) break;
+      final double x0 =
+          plotLeft + (item.startSeconds - visibleTMin) / span * plotWidth;
+      final double x1 =
+          plotLeft + (item.endSeconds - visibleTMin) / span * plotWidth;
+      final double left = math.max(plotLeft, x0);
+      final double right = math.min(plotRight, x1);
+      if (right - left < 0.75) continue;
+
+      final Color color = _decodeItemColor(item);
+      final RRect box = RRect.fromRectAndRadius(
+        Rect.fromLTRB(left + 1.0, top, right - 1.0, bottom),
+        const Radius.circular(radius),
+      );
+      fill.color = color.withAlpha(28);
+      outline.color = color.withAlpha(220);
+      canvas.drawRRect(box, fill);
+      canvas.drawRRect(box, outline);
+
+      final double labelWidth = right - left - 6.0;
+      if (labelWidth < 12.0) continue;
+      final TextPainter label = TextPainter(
+        text: TextSpan(
+          text: item.label,
+          style: const TextStyle(
+            color: _decodeTextColor,
+            fontSize: 9.5,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        ellipsis: '…',
+      )..layout(maxWidth: labelWidth);
+      label.paint(
+        canvas,
+        Offset(
+          left + 3.0 + (labelWidth - label.width) / 2,
+          centerY - label.height / 2,
+        ),
+      );
+    }
+    canvas.restore();
+  }
+
+  static Color _decodeItemColor(DecodedItem item) {
+    final Object? slot = item.metadata['slot'];
+    if (slot == 'left') return const Color(0xFF26A69A);
+    if (slot == 'right') return const Color(0xFFFFB74D);
+    return _decodeOutlineColor;
+  }
+
+  static int _firstDecodeItemEndingAfter(List<DecodedItem> items, double time) {
+    var low = 0;
+    var high = items.length;
+    while (low < high) {
+      final int middle = (low + high) >> 1;
+      if (items[middle].endSeconds < time) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low;
   }
 
   /// Draws one row per active bus group: the low bus (D0–D7) on top and the
@@ -761,6 +978,7 @@ class DigitalWaveformPainter extends CustomPainter {
         oldDelegate.zoom.panX != zoom.panX ||
         oldDelegate.display != display ||
         oldDelegate.digitalEnabled != digitalEnabled ||
+        !identical(oldDelegate.decodeResult, decodeResult) ||
         !listEquals(oldDelegate.channelLabels, channelLabels);
   }
 }
@@ -788,6 +1006,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     required this.markerDistanceFraction,
     required this.hoverChannel,
     required this.hoverX,
+    this.decodeResult,
   });
 
   final List<DigitalTrace?> traces;
@@ -804,6 +1023,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   final double markerDistanceFraction;
   final int? hoverChannel;
   final double? hoverX;
+  final ProtocolDecodeResult? decodeResult;
 
   static const Color _color = Color(0xFFB8C0C8);
   static const Color _markerColor = Color(0xFFFFC107);
@@ -817,14 +1037,16 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
     final double laneTop = digitalMarkerBandHeight;
-    final double laneAreaHeight = display.busEnabled
-        ? math.max(
-            0.0,
-            size.height -
-                laneTop -
-                DigitalWaveformPainter.busStripHeightFor(traces),
-          )
-        : math.max(0.0, size.height - laneTop);
+    final double laneAreaHeight = math.max(
+      0.0,
+      size.height -
+          laneTop -
+          DigitalWaveformPainter.bottomStripHeightFor(
+            traces: traces,
+            display: display,
+            decode: decodeResult,
+          ),
+    );
     final Rect plotRect = Rect.fromLTWH(
       DigitalWaveformPainter.labelGutter,
       0,
@@ -870,9 +1092,9 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
     final double visibleSpan = range.max - range.min;
     if (visibleSpan <= 0) return;
-    final int? hoverSample = tb.sampleForTime(
-      range.min + (x - plotRect.left) / plotRect.width * visibleSpan,
-    );
+    final double hoverTime =
+        range.min + (x - plotRect.left) / plotRect.width * visibleSpan;
+    final int? hoverSample = tb.sampleForTime(hoverTime);
     if (hoverSample == null) return;
     final int sample = hoverSample.clamp(0, tb.pointCount - 1);
     final DigitalPulseMeasurement? pulse = digitalPulseMeasurementAt(
@@ -952,9 +1174,12 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     if (period > 0) {
       final double frequency = 1.0 / period;
       final double dutyPercent = highDuration / period * 100.0;
+      final DecodedItem? decoded = _decodeItemAt(decodeResult, hoverTime);
+      final String decodeSuffix = decoded == null ? '' : ' · ${decoded.label}';
       final TextPainter info = _measurementLabel(
         'f = ${formatMeasurementValue(frequency, 'Hz', fractionDigits: 2)}'
-        ' · duty = ${dutyPercent.toStringAsFixed(1)} %',
+        ' · duty = ${dutyPercent.toStringAsFixed(1)} %'
+        '$decodeSuffix',
       );
       // Below the duration labels by default; near the bottom edge (and when
       // there is more room there) above them instead.
@@ -1213,7 +1438,27 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         !listEquals(oldDelegate.markerTimes, markerTimes) ||
         !listEquals(oldDelegate.markerLabels, markerLabels) ||
         oldDelegate.markerDistanceFraction != markerDistanceFraction ||
+        !identical(oldDelegate.decodeResult, decodeResult) ||
         oldDelegate.hoverChannel != hoverChannel ||
         oldDelegate.hoverX != hoverX;
   }
+}
+
+/// Decoded item whose time span contains [time], or `null`.
+DecodedItem? _decodeItemAt(ProtocolDecodeResult? result, double time) {
+  if (result == null || result.items.isEmpty) return null;
+  final items = result.items;
+  var low = 0;
+  var high = items.length;
+  while (low < high) {
+    final int middle = (low + high) >> 1;
+    if (items[middle].endSeconds < time) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  if (low >= items.length) return null;
+  final item = items[low];
+  return time >= item.startSeconds && time <= item.endSeconds ? item : null;
 }

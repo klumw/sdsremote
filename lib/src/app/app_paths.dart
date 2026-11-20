@@ -58,6 +58,10 @@ class AppPaths {
   static Directory get waveformReportsDirectory =>
       Directory('${defaultSaveDirectory.path}${_sep}waveform${_sep}reports');
 
+  /// `  <app working dir>/digital/reports  `
+  static Directory get digitalReportsDirectory =>
+      Directory('${defaultSaveDirectory.path}${_sep}digital${_sep}reports');
+
   /// `  <app working dir>/waveform/exports  `
   static Directory get waveformExportsDirectory =>
       Directory('${defaultSaveDirectory.path}${_sep}waveform${_sep}exports');
@@ -154,6 +158,9 @@ class AppPaths {
 
   static Future<Directory> getOrCreateWaveformReportsDir() =>
       ensureDirectoryExists(waveformReportsDirectory);
+
+  static Future<Directory> getOrCreateDigitalReportsDir() =>
+      ensureDirectoryExists(digitalReportsDirectory);
 
   static Future<Directory> getOrCreateWaveformExportsDir() =>
       ensureDirectoryExists(waveformExportsDirectory);

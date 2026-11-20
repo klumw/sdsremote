@@ -56,6 +56,8 @@ extension _HomeDigitalView on _OsciHomePageState {
   Future<void> _acquireDigital() async {
     _dismissTimelapsePlayback();
     await _acquisitionOrchestrator.acquireDigital();
+    if (!mounted) return;
+    _refreshDigitalProtocolView();
   }
 
   Widget _buildDigitalView() {
@@ -71,28 +73,32 @@ extension _HomeDigitalView on _OsciHomePageState {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: DigitalChart(
-                    traces: controller.traces,
-                    channelVisible: controller.channelVisible,
-                    channelOffsets: controller.channelOffsets,
-                    timebase: controller.timebase,
-                    tdDiv: controller.tdDiv,
-                    trdl: controller.trdl,
-                    zoom: _zoomState,
-                    display: controller.display,
-                    digitalEnabled: controller.digitalEnabled,
-                    markers: _digitalMarkers,
-                    markerLabels: _digitalMarkerLabels,
-                    markerDistanceFraction: _digitalMarkerDistanceFraction,
-                    channelLabels: _digitalChannelLabels,
-                    onMarkerMoved: _moveDigitalMarker,
-                    onMarkerDeleted: _deleteDigitalMarker,
-                    onMarkerDistanceMoved: _setDigitalMarkerDistanceFraction,
-                    onMarkerLabelChanged: _setDigitalMarkerLabel,
-                    onChannelLabelChanged: _setDigitalChannelLabel,
-                    onZoomChanged: _onZoomFactorChanged,
-                    onPanXChanged: _onPanXChanged,
-                    onChannelRowChanged: _setDigitalChannelRow,
+                  child: RepaintBoundary(
+                    key: _digitalChartKey,
+                    child: DigitalChart(
+                      traces: controller.traces,
+                      channelVisible: controller.channelVisible,
+                      channelOffsets: controller.channelOffsets,
+                      timebase: controller.timebase,
+                      tdDiv: controller.tdDiv,
+                      trdl: controller.trdl,
+                      zoom: _zoomState,
+                      display: controller.display,
+                      digitalEnabled: controller.digitalEnabled,
+                      markers: _digitalMarkers,
+                      markerLabels: _digitalMarkerLabels,
+                      markerDistanceFraction: _digitalMarkerDistanceFraction,
+                      channelLabels: _digitalChannelLabels,
+                      decodeResult: controller.activeProtocolDecode,
+                      onMarkerMoved: _moveDigitalMarker,
+                      onMarkerDeleted: _deleteDigitalMarker,
+                      onMarkerDistanceMoved: _setDigitalMarkerDistanceFraction,
+                      onMarkerLabelChanged: _setDigitalMarkerLabel,
+                      onChannelLabelChanged: _setDigitalChannelLabel,
+                      onZoomChanged: _onZoomFactorChanged,
+                      onPanXChanged: _onPanXChanged,
+                      onChannelRowChanged: _setDigitalChannelRow,
+                    ),
                   ),
                 ),
                 if (!controller.digitalEnabled &&
@@ -205,6 +211,20 @@ extension _HomeDigitalView on _OsciHomePageState {
                       _formatDigitalClock(controller.acquiredAt),
                       tooltip: 'Acquired',
                     ),
+                    if (controller.activeProtocolDecode != null) ...[
+                      const SizedBox(width: 8),
+                      _digitalStatusChip(
+                        _formatDigitalDecodeChip(
+                          controller.activeProtocolDecode!,
+                          controller.protocolDetection,
+                        ),
+                        color: Colors.greenAccent,
+                        tooltip: _digitalDecodeTooltip(
+                          controller.activeProtocolDecode!,
+                          controller.protocolDetection,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -475,6 +495,7 @@ extension _HomeDigitalView on _OsciHomePageState {
     }
     if (visible) {
       await _acquisitionOrchestrator.acquireDigitalChannels([channel]);
+      if (mounted) _refreshDigitalProtocolView();
     }
   }
 
@@ -510,6 +531,7 @@ extension _HomeDigitalView on _OsciHomePageState {
       await _acquisitionOrchestrator.acquireDigitalChannels([
         for (var channel = first; channel <= last; channel++) channel,
       ]);
+      if (mounted) _refreshDigitalProtocolView();
     }
   }
 
@@ -662,6 +684,7 @@ extension _HomeDigitalView on _OsciHomePageState {
 
   void _setDigitalChannelRow(int channel, int targetRow) {
     _setState(() => _digitalController.moveChannelToRow(channel, targetRow));
+    unawaited(_persistDigitalChannelOffsets());
   }
 
   /// Full digital reset: channel positions, active data lines, marker data
@@ -675,6 +698,7 @@ extension _HomeDigitalView on _OsciHomePageState {
       _digitalChannelLabels.fillRange(0, 16, null);
     });
     unawaited(_persistDigitalChannelVisibility());
+    unawaited(_persistDigitalChannelOffsets());
     unawaited(_persistDigitalAnnotations());
   }
 
@@ -724,6 +748,84 @@ extension _HomeDigitalView on _OsciHomePageState {
     } catch (e) {
       AppLogger().warning('Failed to read digital threshold: $e');
     }
+  }
+
+  /// Re-runs the manual decode or the automatic detection for the current
+  /// acquisition and refreshes the view.
+  void _refreshDigitalProtocolView() {
+    if (!mounted || !_digitalController.hasAnyTrace) return;
+    _digitalController.refreshProtocolView();
+    _setState(() {});
+  }
+
+  /// Applies decode settings, persists them and refreshes the decode view.
+  void _onDigitalDecodeSettingsChanged(DigitalDecodeSettings settings) {
+    _setState(() => _digitalController.setDecodeSettings(settings));
+    unawaited(_persistDigitalDecodeSettings());
+    _refreshDigitalProtocolView();
+  }
+
+  /// Runs the detector again without changing the manual configuration.
+  void _detectDigitalProtocolNow() {
+    _digitalController.detectProtocols(
+      protocols: <DigitalProtocol>{_digitalController.decodeSettings.protocol},
+      minConfidence: 0.0,
+    );
+    _setState(() {});
+  }
+
+  /// Copies the detected assignment into the manual configuration.
+  void _useDetectedDigitalAssignment() {
+    final detection = _digitalController.protocolDetection;
+    if (detection == null) return;
+    _onDigitalDecodeSettingsChanged(
+      _digitalController.decodeSettings.copyWith(
+        autoDetect: false,
+        assignment: detection.assignment,
+      ),
+    );
+  }
+
+  String _formatDigitalDecodeChip(
+    ProtocolDecodeResult decode,
+    ProtocolDetection? detection,
+  ) {
+    final parts = <String>[decode.assignment.protocol.label];
+    if (decode.framesPerSecond != null) {
+      parts.add(_formatDigitalDecodeFrequency(decode.framesPerSecond!));
+    }
+    if (decode.wordLength != null) {
+      parts.add('${decode.wordLength} bit');
+    }
+    if (detection != null && identical(decode, detection.decode)) {
+      parts.add('${(detection.confidence * 100).round()} %');
+    }
+    return parts.join(' · ');
+  }
+
+  String _formatDigitalDecodeFrequency(double hertz) {
+    if (!hertz.isFinite || hertz <= 0) return '—';
+    if (hertz >= 1e6) return '${(hertz / 1e6).toStringAsFixed(2)} MHz';
+    if (hertz >= 1e3) return '${(hertz / 1e3).toStringAsFixed(2)} kHz';
+    return '${hertz.toStringAsFixed(1)} Hz';
+  }
+
+  String _digitalDecodeTooltip(
+    ProtocolDecodeResult decode,
+    ProtocolDetection? detection,
+  ) {
+    final lines = <String>[
+      'Protocol: ${decode.assignment.protocol.label}',
+      for (final entry in decode.assignment.channels.entries)
+        '${entry.key.label}: D${entry.value}',
+      if (decode.framesPerSecond != null)
+        'Frame rate: ${_formatDigitalDecodeFrequency(decode.framesPerSecond!)}',
+      if (decode.wordLength != null) 'Word length: ${decode.wordLength} bit',
+      if (detection != null && identical(decode, detection.decode))
+        'Confidence: ${(detection.confidence * 100).round()} %',
+      ...?detection?.evidence,
+    ];
+    return lines.join('\n');
   }
 
   String _formatDigitalRate(double value) {

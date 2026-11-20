@@ -94,10 +94,14 @@ extension _HomeInitConfig on _OsciHomePageState {
     final digitalChannelVisibility = await AppPreferences.getString(
       'digital_channel_visibility',
     );
+    final digitalChannelOffsets = await AppPreferences.getString(
+      'digital_channel_offsets',
+    );
     final digitalMarkers = await AppPreferences.getString('digital_markers');
     final digitalChannelLabels = await AppPreferences.getString(
       'digital_channel_labels',
     );
+    final digitalDecode = await AppPreferences.getString('digital_decode');
     final screenSettings = await ScreenSettingsStore.load();
     _setState(() {
       _ipAddress = ip ?? '192.168.1.100';
@@ -115,7 +119,9 @@ extension _HomeInitConfig on _OsciHomePageState {
       _sigGenPort = sigGenPort;
       _screenSettings = screenSettings;
       _restoreDigitalChannelVisibility(digitalChannelVisibility);
+      _restoreDigitalChannelOffsets(digitalChannelOffsets);
       _restoreDigitalAnnotations(digitalMarkers, digitalChannelLabels);
+      _restoreDigitalDecodeSettings(digitalDecode);
     });
     await _spectrumController.loadSettings();
   }
@@ -129,6 +135,8 @@ extension _HomeInitConfig on _OsciHomePageState {
       'llm_model': _llmModel,
       'siggen_device': _signalGenerator,
       'digital_channel_visibility': _digitalChannelVisibilityPreference(),
+      'digital_channel_offsets': _digitalChannelOffsetsPreference(),
+      'digital_decode': jsonEncode(_digitalController.decodeSettings.toJson()),
       ..._spectrumPreferenceEntries(),
     });
   }
@@ -152,6 +160,36 @@ extension _HomeInitConfig on _OsciHomePageState {
       'digital_channel_visibility',
       _digitalChannelVisibilityPreference(),
     );
+  }
+
+  /// JSON list of the D0–D15 lane offsets, in lane-height units.
+  String _digitalChannelOffsetsPreference() =>
+      jsonEncode(_digitalController.channelOffsets);
+
+  /// Persists the lane positions so they survive an application restart.
+  Future<void> _persistDigitalChannelOffsets() async {
+    await AppPreferences.setString(
+      'digital_channel_offsets',
+      _digitalChannelOffsetsPreference(),
+    );
+  }
+
+  /// Restores the persisted D0–D15 lane positions from [stored]. A value with
+  /// the wrong shape is ignored.
+  void _restoreDigitalChannelOffsets(String? stored) {
+    if (stored == null || stored.isEmpty) return;
+    try {
+      final dynamic decoded = jsonDecode(stored);
+      if (decoded is! List || decoded.length != 16) return;
+      final offsets = <double>[];
+      for (final dynamic value in decoded) {
+        if (value is! num || !value.isFinite) return;
+        offsets.add(value.toDouble());
+      }
+      _digitalController.setChannelOffsets(offsets);
+    } catch (_) {
+      // Ignore malformed persisted state.
+    }
   }
 
   String _digitalMarkersPreference() => jsonEncode([
@@ -213,6 +251,25 @@ extension _HomeInitConfig on _OsciHomePageState {
       } catch (_) {
         // Ignore malformed persisted state.
       }
+    }
+  }
+
+  /// Persists the protocol decode configuration.
+  Future<void> _persistDigitalDecodeSettings() async {
+    await AppPreferences.setString(
+      'digital_decode',
+      jsonEncode(_digitalController.decodeSettings.toJson()),
+    );
+  }
+
+  /// Restores the protocol decode configuration. Malformed state is ignored.
+  void _restoreDigitalDecodeSettings(String? stored) {
+    if (stored == null || stored.isEmpty) return;
+    try {
+      final settings = DigitalDecodeSettings.tryFromJson(jsonDecode(stored));
+      if (settings != null) _digitalController.setDecodeSettings(settings);
+    } catch (_) {
+      // Ignore malformed persisted state.
     }
   }
 

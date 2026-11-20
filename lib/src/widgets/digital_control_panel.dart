@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../digital/digital_models.dart';
+import '../digital/protocols/i2s_protocol.dart';
+import '../digital/protocols/protocol_models.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
 
 /// Right-hand control panel for the digital (MSO) view.
@@ -32,6 +34,12 @@ class DigitalControlPanel extends StatefulWidget {
     required this.onCustomThresholdChanged,
     required this.onBusEnabledChanged,
     required this.onBusFormatChanged,
+    this.decodeSettings = const DigitalDecodeSettings(),
+    this.protocolDetection,
+    this.decodeResult,
+    this.onDecodeSettingsChanged,
+    this.onDetectNow,
+    this.onUseDetectedAssignment,
   });
 
   final bool isOnline;
@@ -59,6 +67,25 @@ class DigitalControlPanel extends StatefulWidget {
   final ValueChanged<bool> onBusEnabledChanged;
   final ValueChanged<DigitalBusFormat> onBusFormatChanged;
 
+  /// User-facing protocol decode configuration.
+  final DigitalDecodeSettings decodeSettings;
+
+  /// Latest detector candidate for the current acquisition.
+  final ProtocolDetection? protocolDetection;
+
+  /// Manual decode result when [DigitalDecodeSettings.assignment] is set.
+  final ProtocolDecodeResult? decodeResult;
+
+  /// Applies a new decode configuration. When `null`, the decode controls are
+  /// read-only.
+  final ValueChanged<DigitalDecodeSettings>? onDecodeSettingsChanged;
+
+  /// Runs the detector again.
+  final VoidCallback? onDetectNow;
+
+  /// Copies the detected assignment into the manual configuration.
+  final VoidCallback? onUseDetectedAssignment;
+
   @override
   State<DigitalControlPanel> createState() => _DigitalControlPanelState();
 }
@@ -68,6 +95,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   late final TextEditingController _highController;
   late final FocusNode _lowFocus;
   late final FocusNode _highFocus;
+  bool _decodeDetailsExpanded = false;
 
   /// Channel selection and the group buttons work independently of the
   /// scope's digital mode; only the thresholds need the digital subsystem.
@@ -141,6 +169,8 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               _buildChannels(),
               const SizedBox(height: 16),
               _buildBusOptions(),
+              const SizedBox(height: 16),
+              _buildDecodeSection(),
               const SizedBox(height: 16),
               _buildHorizontalOptions(),
               const SizedBox(height: 16),
@@ -437,6 +467,505 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         ),
       ],
     );
+  }
+
+  Widget _buildDecodeSection() {
+    final settings = widget.decodeSettings;
+    final detection = widget.protocolDetection;
+    final manual = settings.autoDetect ? null : settings.assignment;
+    final assignment = manual ?? detection?.assignment;
+    final decode = manual != null ? widget.decodeResult : detection?.decode;
+    final canConfigure =
+        widget.isOnline &&
+        !widget.isAcquiring &&
+        widget.onDecodeSettingsChanged != null;
+    final canDetect =
+        canConfigure && widget.channelHasData.any((hasData) => hasData);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.account_tree_outlined,
+              size: 16,
+              color: Colors.white70,
+            ),
+            const SizedBox(width: 6),
+            const Expanded(
+              child: Text(
+                'Decode',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            Switch(
+              key: const ValueKey('digital-decode-switch'),
+              value: settings.enabled,
+              activeThumbColor: Colors.cyanAccent,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: canConfigure
+                  ? (value) => widget.onDecodeSettingsChanged!(
+                      settings.copyWith(enabled: value),
+                    )
+                  : null,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Auto detect',
+                style: TextStyle(color: Colors.white54, fontSize: 11),
+              ),
+            ),
+            Switch(
+              key: const ValueKey('digital-decode-auto'),
+              value: settings.autoDetect,
+              activeThumbColor: Colors.cyanAccent,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: canConfigure
+                  ? (value) {
+                      final detected = detection?.assignment;
+                      widget.onDecodeSettingsChanged!(
+                        value
+                            ? settings.copyWith(
+                                autoDetect: true,
+                                clearAssignment: true,
+                              )
+                            : settings.copyWith(
+                                autoDetect: false,
+                                assignment: settings.assignment ?? detected,
+                              ),
+                      );
+                    }
+                  : null,
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _buildDecodeStatus(detection, decode, assignment),
+        if (!settings.autoDetect) ...[
+          const SizedBox(height: 8),
+          _buildDecodeRoleRow(
+            'BCLK',
+            ProtocolRole.bitClock,
+            assignment,
+            canConfigure,
+          ),
+          _buildDecodeRoleRow(
+            'WS',
+            ProtocolRole.frameSync,
+            assignment,
+            canConfigure,
+          ),
+          _buildDecodeRoleRow(
+            'SD',
+            ProtocolRole.data,
+            assignment,
+            canConfigure,
+          ),
+          const SizedBox(height: 6),
+          _buildDecodeWordLength(assignment, canConfigure),
+          const SizedBox(height: 4),
+          _buildDecodeSlotMode(assignment, canConfigure),
+          const SizedBox(height: 4),
+          _buildDecodeFormat(assignment, canConfigure),
+          const SizedBox(height: 4),
+          _buildDecodeSampleEdge(assignment, canConfigure),
+          const SizedBox(height: 4),
+          _buildDecodeWordSelectPolarity(assignment, canConfigure),
+        ],
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 4,
+          children: [
+            TextButton(
+              key: const ValueKey('digital-decode-detect'),
+              onPressed: canDetect && widget.onDetectNow != null
+                  ? widget.onDetectNow
+                  : null,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 30),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Detect now', style: TextStyle(fontSize: 10)),
+            ),
+            if (!settings.autoDetect && detection != null)
+              TextButton(
+                key: const ValueKey('digital-decode-use-detection'),
+                onPressed:
+                    canConfigure && widget.onUseDetectedAssignment != null
+                    ? widget.onUseDetectedAssignment
+                    : null,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Use detection',
+                  style: TextStyle(fontSize: 10),
+                ),
+              ),
+          ],
+        ),
+        if (detection != null || decode != null) ...[
+          InkWell(
+            key: const ValueKey('digital-decode-details'),
+            onTap: () => setState(
+              () => _decodeDetailsExpanded = !_decodeDetailsExpanded,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _decodeDetailsExpanded
+                      ? Icons.expand_less
+                      : Icons.expand_more,
+                  size: 14,
+                  color: Colors.white54,
+                ),
+                const SizedBox(width: 4),
+                const Text(
+                  'Details',
+                  style: TextStyle(color: Colors.white54, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+          if (_decodeDetailsExpanded) ...[
+            const SizedBox(height: 4),
+            // Detection evidence only describes the displayed decode when the
+            // decode comes from that detection. A manual decode would
+            // otherwise show stale evidence from an earlier acquisition.
+            if (detection != null &&
+                (decode == null || identical(decode, detection.decode))) ...[
+              for (final line in detection.evidence)
+                _decodeDetailText(line, Colors.white54),
+              for (final line in detection.warnings)
+                _decodeDetailText(line, Colors.orangeAccent),
+            ],
+            for (final line in decode?.warnings ?? const <String>[])
+              _decodeDetailText(line, Colors.orangeAccent),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildDecodeStatus(
+    ProtocolDetection? detection,
+    ProtocolDecodeResult? decode,
+    ProtocolAssignment? assignment,
+  ) {
+    if (decode != null) {
+      final bool auto = widget.decodeSettings.autoDetect;
+      final parts = <String>[
+        decode.assignment.protocol.label,
+        if (decode.framesPerSecond != null)
+          _formatDecodeFrequency(decode.framesPerSecond!),
+        if (decode.wordLength != null) '${decode.wordLength} bit',
+        '${decode.items.length} words',
+        if (auto && detection != null)
+          '${(detection.confidence * 100).round()} %',
+      ];
+      return _decodeStatusBox(parts.join(' · '), Colors.greenAccent);
+    }
+    if (assignment != null && assignment.channels.length >= 3) {
+      return _decodeStatusBox(
+        'Decode not available for this selection',
+        Colors.orangeAccent,
+      );
+    }
+    if (detection != null) {
+      return _decodeStatusBox(
+        '${detection.assignment.protocol.label} · '
+        '${(detection.confidence * 100).round()} %',
+        Colors.white70,
+      );
+    }
+    return _decodeStatusBox(
+      widget.decodeSettings.autoDetect
+          ? 'No protocol detected'
+          : 'Select BCLK, WS and SD',
+      Colors.white38,
+    );
+  }
+
+  Widget _decodeStatusBox(String text, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    decoration: BoxDecoration(
+      color: const Color(0xFF0F223D),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(text, style: TextStyle(color: color, fontSize: 10)),
+  );
+
+  Widget _buildDecodeRoleRow(
+    String label,
+    ProtocolRole role,
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final int? selected = assignment?.channels[role];
+    final channels = <int>[
+      for (var channel = 0; channel < 16; channel++)
+        if (widget.channelHasData[channel]) channel,
+    ];
+    if (selected != null && !channels.contains(selected)) {
+      channels.add(selected);
+    }
+    channels.sort();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 40,
+            child: Text(
+              label,
+              style: const TextStyle(color: Colors.white54, fontSize: 10),
+            ),
+          ),
+          Expanded(
+            child: DropdownButton<int?>(
+              key: ValueKey('digital-decode-role-${role.name}'),
+              value: channels.contains(selected) ? selected : null,
+              isExpanded: true,
+              dropdownColor: AppColors.panelBackground,
+              style: const TextStyle(color: Colors.white70, fontSize: 11),
+              underline: Container(height: 1, color: Colors.white24),
+              hint: const Text(
+                '—',
+                style: TextStyle(color: Colors.white38, fontSize: 11),
+              ),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('—')),
+                for (final channel in channels)
+                  DropdownMenuItem<int?>(
+                    value: channel,
+                    child: Text('D$channel'),
+                  ),
+              ],
+              onChanged: enabled
+                  ? (channel) => _updateDecodeAssignment(role, channel)
+                  : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDecodeWordLength(ProtocolAssignment? assignment, bool enabled) {
+    final Object? raw = assignment?.settings['wordLength'];
+    final int? configured = raw is num ? raw.toInt() : null;
+    final options = <int?>[null, 16, 24, 32];
+    return _buildDecodeDropdownRow<int?>(
+      label: 'Word',
+      value: options.contains(configured) ? configured : null,
+      items: [
+        const DropdownMenuItem<int?>(value: null, child: Text('Auto')),
+        for (final bits in <int>[16, 24, 32])
+          DropdownMenuItem<int?>(value: bits, child: Text('$bits bit')),
+      ],
+      onChanged: enabled
+          ? (value) => _updateDecodeSetting('wordLength', value)
+          : null,
+    );
+  }
+
+  Widget _buildDecodeSlotMode(ProtocolAssignment? assignment, bool enabled) {
+    final mode = I2sSlotMode.fromName(assignment?.settings['slotMode']);
+    return _buildDecodeDropdownRow<I2sSlotMode>(
+      label: 'Slots',
+      value: mode,
+      items: [
+        for (final value in I2sSlotMode.values)
+          DropdownMenuItem<I2sSlotMode>(value: value, child: Text(value.label)),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('slotMode', value.name);
+              }
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeFormat(ProtocolAssignment? assignment, bool enabled) {
+    final format = I2sFormat.fromName(assignment?.settings['format']);
+    return _buildDecodeDropdownRow<I2sFormat>(
+      label: 'Format',
+      value: format,
+      items: [
+        for (final value in I2sFormat.values)
+          DropdownMenuItem<I2sFormat>(value: value, child: Text(value.label)),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('format', value.name);
+              }
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeSampleEdge(ProtocolAssignment? assignment, bool enabled) {
+    final edge = assignment?.settings['sampleEdge'] == 'falling'
+        ? 'falling'
+        : 'rising';
+    return _buildDecodeDropdownRow<String>(
+      label: 'Edge',
+      value: edge,
+      items: const [
+        DropdownMenuItem<String>(value: 'rising', child: Text('Rising')),
+        DropdownMenuItem<String>(value: 'falling', child: Text('Falling')),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('sampleEdge', value);
+              }
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeWordSelectPolarity(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final highIsLeft = assignment?.settings['wsHighIsLeft'] == true;
+    return _buildDecodeDropdownRow<bool>(
+      label: 'WS',
+      value: highIsLeft,
+      items: const [
+        DropdownMenuItem<bool>(value: false, child: Text('Low = left')),
+        DropdownMenuItem<bool>(value: true, child: Text('High = left')),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('wsHighIsLeft', value);
+              }
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeDropdownRow<T>({
+    required String label,
+    required T value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?>? onChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 40,
+            child: Text(
+              label,
+              style: const TextStyle(color: Colors.white54, fontSize: 10),
+            ),
+          ),
+          Expanded(
+            child: DropdownButton<T>(
+              isExpanded: true,
+              value: value,
+              dropdownColor: AppColors.panelBackground,
+              style: const TextStyle(color: Colors.white70, fontSize: 11),
+              underline: Container(height: 1, color: Colors.white24),
+              items: items,
+              onChanged: onChanged,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _decodeDetailText(String text, Color color) => Padding(
+    padding: const EdgeInsets.only(bottom: 2),
+    child: Text(
+      '• $text',
+      style: TextStyle(color: color, fontSize: 9, height: 1.25),
+    ),
+  );
+
+  void _updateDecodeAssignment(ProtocolRole role, int? channel) {
+    final callback = widget.onDecodeSettingsChanged;
+    if (callback == null) return;
+    final settings = widget.decodeSettings;
+    final base =
+        settings.assignment ??
+        widget.protocolDetection?.assignment ??
+        const ProtocolAssignment(
+          protocol: DigitalProtocol.i2s,
+          channels: <ProtocolRole, int>{},
+        );
+    final channels = Map<ProtocolRole, int>.of(base.channels);
+    if (channel == null) {
+      channels.remove(role);
+    } else {
+      channels[role] = channel;
+    }
+    // Geometry and word length were derived from the previous bus. Drop them
+    // so the decoder re-derives them from the newly selected channels.
+    final values = Map<String, Object?>.of(base.settings)
+      ..remove('slotBits')
+      ..remove('frameBits')
+      ..remove('sampleEdge')
+      ..remove('wordLength');
+    callback(
+      settings.copyWith(
+        autoDetect: false,
+        assignment: base.copyWith(channels: channels, settings: values),
+      ),
+    );
+  }
+
+  void _updateDecodeSetting(String key, Object? value) {
+    final callback = widget.onDecodeSettingsChanged;
+    if (callback == null) return;
+    final settings = widget.decodeSettings;
+    final base =
+        settings.assignment ??
+        widget.protocolDetection?.assignment ??
+        const ProtocolAssignment(
+          protocol: DigitalProtocol.i2s,
+          channels: <ProtocolRole, int>{},
+        );
+    final values = Map<String, Object?>.of(base.settings);
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+    callback(
+      settings.copyWith(
+        autoDetect: false,
+        assignment: base.copyWith(settings: values),
+      ),
+    );
+  }
+
+  String _formatDecodeFrequency(double hertz) {
+    if (!hertz.isFinite || hertz <= 0) return '—';
+    if (hertz >= 1e6) return '${(hertz / 1e6).toStringAsFixed(2)} MHz';
+    if (hertz >= 1e3) return '${(hertz / 1e3).toStringAsFixed(2)} kHz';
+    return '${hertz.toStringAsFixed(1)} Hz';
   }
 
   Widget _buildThresholds() {
