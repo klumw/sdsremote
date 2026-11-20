@@ -236,6 +236,8 @@ extension _HomeDigitalView on _OsciHomePageState {
             _buildDigitalCompactRowsSwitch(),
             const SizedBox(width: 12),
             _buildDigitalRefreshButton(),
+            const SizedBox(width: 10),
+            _buildDigitalAiButton(),
           ],
         ),
         if (controller.isAcquiringDigital) ...[
@@ -248,6 +250,57 @@ extension _HomeDigitalView on _OsciHomePageState {
           ),
         ],
       ],
+    );
+  }
+
+  /// AI assistant button of the Digital Panel.
+  ///
+  /// Uses the same frame colors and unavailable states as the Control Panel
+  /// assistant button: translucent black background, cyan border while the
+  /// assistant is available and a dimmed border before the AI is configured.
+  Widget _buildDigitalAiButton() {
+    final controller = _digitalPanelChatController;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final configured =
+            _aiSettings?.isConfigured == true && controller.isAvailable;
+        final open = controller.isOpen;
+        final Color accent = open
+            ? Colors.cyanAccent
+            : (configured ? Colors.white70 : Colors.white24);
+        return Tooltip(
+          message: configured
+              ? (open
+                    ? 'Collapse AI Digital Assistant'
+                    : 'AI Digital Assistant')
+              : 'Configure AI settings first',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: const ValueKey('digital-ai-button'),
+              onTap: configured ? controller.toggleOpen : null,
+              borderRadius: BorderRadius.circular(4),
+              child: Ink(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: configured ? Colors.cyanAccent : Colors.white24,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [Icon(Icons.auto_awesome, size: 16, color: accent)],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

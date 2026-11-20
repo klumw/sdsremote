@@ -145,6 +145,11 @@ import '../macro/macro_templates.dart';
 import '../voice/voice_input_binding.dart';
 import '../voice/voice_input_service.dart';
 import '../ai/tools/vxi11_tool.dart' show onScpiCommandSent;
+import '../ai/digital_panel_chat_controller.dart';
+import '../ai/tools/analyzer_data_tool.dart';
+import '../ai/tools/analyzer_measure_tool.dart';
+import '../digital/digital_edge_analysis.dart';
+import 'digital_panel_chat_overlay.dart';
 
 part 'home_page_voice_news.dart';
 part 'home_page_child_windows.dart';
@@ -170,6 +175,7 @@ part 'home_page_ai_service.dart';
 part 'home_page_ai_signal_generator.dart';
 part 'home_page_ai_waveform_analysis.dart';
 part 'home_page_ai_digital.dart';
+part 'home_page_digital_ai.dart';
 part 'home_page_ai_audio.dart';
 part 'home_page_ai_faults.dart';
 part 'home_page_scpi_events.dart';
@@ -411,6 +417,15 @@ class _OsciHomePageState extends State<OsciHomePage>
   final MacroEditorLayout _macroEditorLayout = MacroEditorLayout();
   final ControlPanelChatController _controlPanelChatController =
       ControlPanelChatController();
+
+  /// Owns the Digital Panel's AI conversation. It lives as long as the home
+  /// page, so closing and reopening the digital chat keeps its history.
+  final DigitalPanelChatController _digitalPanelChatController =
+      DigitalPanelChatController();
+
+  /// Debounces a fresh digital acquisition after the Digital Panel assistant
+  /// changed an instrument setting.
+  Timer? _digitalAiRefreshTimer;
 
   /// Owns the Macro Editor's step-by-step debug session and breakpoints.
   late final MacroDebugController _macroDebugController;
@@ -785,6 +800,13 @@ class _OsciHomePageState extends State<OsciHomePage>
     _controlPanelChatController.attachScreenshotRefresh(
       _refreshScreenshotForAi,
     );
+    _digitalPanelChatController.attachOscilloscopeStatus(
+      _readOscilloscopeStatus,
+    );
+    _digitalPanelChatController.attachCommandListener(_onDigitalPanelAiCommand);
+    _digitalPanelChatController.attachAnalyzerData(_analyzerDataForAi);
+    _digitalPanelChatController.attachAnalyzerMeasure(_analyzerMeasureForAi);
+    unawaited(_loadDigitalPanelHelpManual());
     _voiceInputService.status.addListener(_onVoiceStatusChanged);
     windowManager.addListener(this);
     windowManager.setPreventClose(true);
@@ -847,6 +869,9 @@ class _OsciHomePageState extends State<OsciHomePage>
     _aiChatService.dispose();
     _macroChatController.dispose();
     _controlPanelChatController.dispose();
+    _digitalAiRefreshTimer?.cancel();
+    _digitalAiRefreshTimer = null;
+    _digitalPanelChatController.dispose();
     _waveformChatController.dispose();
     _macroPrintController.dispose();
     _voiceInputService.status.removeListener(_onVoiceStatusChanged);
@@ -903,6 +928,21 @@ class _OsciHomePageState extends State<OsciHomePage>
     // flutter_controller_ = nullptr (engine shutdown) → PostQuitMessage(0)
     // — the proper, fast shutdown path.
     _stopBodeIfRunning();
+    // Stop the generator detector and close its serial port before the window
+    // is destroyed. The detector probes the port every few seconds and the
+    // connected service polls it every second; if the process exits while a
+    // write is still queued in the USB-serial adapter, the kernel blocks
+    // closing the tty (tty_wait_until_sent) and the process stays alive for
+    // tens of seconds after the window is gone.
+    await _sigGenDetector?.stopAndWait();
+    final sigGen = _sigGenService;
+    if (sigGen != null) {
+      try {
+        await sigGen.disconnect().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // Never block the close on a misbehaving serial port.
+      }
+    }
     // Remember the window geometry and the digital annotations for the next
     // launch.
     await WindowStateStore.save();
@@ -1044,6 +1084,16 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onClose: _closeWaveformAi,
                             voiceInput: _voiceInputService,
                           ),
+                        ),
+                      ),
+                    if (_digitalAcquired && _activePanel == ActivePanel.none)
+                      Positioned.fill(
+                        child: DigitalPanelChatOverlay(
+                          controller: _digitalPanelChatController,
+                          aiSettings: _aiSettings,
+                          vxi11Host: _ipAddress,
+                          instrumentDeviceContext: _sdsDeviceContext,
+                          voiceInput: _voiceInputService,
                         ),
                       ),
                   ],

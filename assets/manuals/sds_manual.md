@@ -68,12 +68,12 @@ The oscilloscope is a mains-powered measuring instrument. Its inputs are not iso
 1. Connect the oscilloscope to the network or USB and select the connection in [Settings](#32-connection-mode).
 2. Wait until the status bar shows `ONLINE`.
 3. Set the probe attenuation on the oscilloscope to match the probe.
-4. Open the [Control Panel](#9-control-panel) for interactive operation or [Acquire Waveform](#8-waveform-analysis) for measurements.
+4. Open the [Control Panel](#10-control-panel) for interactive operation or [Acquire Waveform](#8-waveform-analysis) for measurements.
 
 **Workflow Recommendations**
 
 * Start by connecting to the oscilloscope using the **Settings** panel. Verify the status bar shows `ONLINE` before proceeding.
-* Use the **[Control Panel](#9-control-panel)** for interactive operation — it provides immediate visual feedback through the screen capture.
+* Use the **[Control Panel](#10-control-panel)** for interactive operation — it provides immediate visual feedback through the screen capture.
 * Use **[Acquire Waveform](#8-waveform-analysis)** when you need precise measurements,  
   cursor analysis, or [reference waveform](#86-reference-waveforms) comparison.
 * Use the **[Data Logger](#6-data-logger)** for long-term monitoring and trend analysis.
@@ -89,7 +89,7 @@ The oscilloscope is a mains-powered measuring instrument. Its inputs are not iso
 
 **File Storage**
 
-All user data (screenshots, waveforms, profiles, macros, reports) is stored under the application data directory; see [12. Application Directory](#12-application-directory) for the platform paths and subdirectories.
+All user data (screenshots, waveforms, profiles, macros, reports) is stored under the application data directory; see [13. Application Directory](#13-application-directory) for the platform paths and subdirectories.
 
 ### 1.3 Known Limitations
 
@@ -110,7 +110,7 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
 
 ### 2.1 Top Bar
 
-* **[Control](#9-control-panel)**  
+* **[Control](#10-control-panel)**  
 
   * Displays oscilloscope screen
   * Provides a virtual control interface
@@ -129,7 +129,7 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
   * Export PDF reports and, when **Save CSV data** is enabled, CSV data
 
 * **Bode**
-  * Opens the [Bode Plot](#10-bode-plot) panel when a supported signal generator is configured and detected
+  * Opens the [Bode Plot](#11-bode-plot) panel when a supported signal generator is configured and detected
   * Requires the oscilloscope to be online
 
 * **[Macro](#7-macro-recorder)**
@@ -207,7 +207,7 @@ Select the physical connection type used to communicate with the oscilloscope:
 
 *Available only in Network (VXI-11) connection mode.*
 
-Enter the IPv4 address of the oscilloscope. The address must be reachable from the host computer. The application first connects to the RPC portmapper on TCP port 111, asks it for the VXI-11 core-channel port, and then connects to that returned port. Both connections must be permitted by the network and any firewall (see [13. Troubleshooting](#13-troubleshooting-non-ai)).
+Enter the IPv4 address of the oscilloscope. The address must be reachable from the host computer. The application first connects to the RPC portmapper on TCP port 111, asks it for the VXI-11 core-channel port, and then connects to that returned port. Both connections must be permitted by the network and any firewall (see [14. Troubleshooting](#14-troubleshooting-non-ai)).
 
 **Example:** `192.168.1.100`
 
@@ -247,7 +247,7 @@ Both settings take effect immediately and persist across application restarts.
 
 ### 3.6 Signal Generator
 
-Select the signal generator used by the [Bode Plot](#10-bode-plot) and the [Signal Generator Window](#911-signal-generator-window):
+Select the signal generator used by the [Bode Plot](#11-bode-plot) and the [Signal Generator Window](#1011-signal-generator-window):
 
 * **No Signal Generator** — disables generator features (default).
 * **JDS6600** — JOY-IT/Juntek JDS6600 and JDS6600-Lite.
@@ -255,7 +255,7 @@ Select the signal generator used by the [Bode Plot](#10-bode-plot) and the [Sign
 
 The selection is restored on the next launch. When a generator is selected, the application scans the serial ports, identifies the generator and enables the **Bode** button and the Signal Generator Window (default Ctrl+J, configurable in [3.10 Signal Generator Shortcut](#310-signal-generator-shortcut)).  
 Changing the selection while the Signal Generator Window is open keeps that window open and pushes the new device state to it; the window reports the generator as disconnected until the new selection has been detected.
-The detected model supplies the frequency, amplitude and offset limits (see [10.2 Signal Generators and Model Limits](#102-signal-generators-and-model-limits)).
+The detected model supplies the frequency, amplitude and offset limits (see [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits)).
 
 The application loads the device profile for the selected generator at startup. The profile contains the supported SCPI commands and the operating knowledge used by the AI assistants. The configured profile and the identity detected from the device are reported separately.
 
@@ -386,10 +386,10 @@ For every other provider, use the exact model identifier from that provider's cu
 
 #### Opening and Closing
 
-Click the **AI Chat** button in the top toolbar to open or close the chat interface. The chat replaces the main content area ([Control Panel](#9-control-panel), Waveform, etc.) while open.  
+Click the **AI Chat** button in the top toolbar to open or close the chat interface. The chat replaces the main content area ([Control Panel](#10-control-panel), Waveform, etc.) while open.  
 Your conversation history is preserved while the panel remains open; closing and reopening the chat clears the history. The trash button in the chat header clears the transcript and the AI session, so the next question starts without the previous turns.
 
-The [Help panel](#23-help-panel), the [Control Panel](#910-ai-assistant), [Acquire Waveform](#812-ai-assistant-experimental), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#118-ai-assistant) have their own AI assistants that work directly in those views without replacing them.
+The [Help panel](#23-help-panel), the [Control Panel](#1010-ai-assistant), [Acquire Waveform](#812-ai-assistant-experimental), the [Digital Panel](#96-digital-panel-ai-assistant), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#128-ai-assistant) have their own AI assistants that work directly in those views without replacing them.
 
 #### Interface Layout
 
@@ -508,7 +508,7 @@ the AI directs you to the built-in Help system rather than attempting to answer 
 
 #### API Key Storage
 
-The **AI API Token** is stored in plain text in `preferences/preferences.json` in the application directory ([12. Application Directory](#12-application-directory)). It is **not encrypted**. Anyone who can read that file can read the token and use it against your provider account.
+The **AI API Token** is stored in plain text in `preferences/preferences.json` in the application directory ([13. Application Directory](#13-application-directory)). It is **not encrypted**. Anyone who can read that file can read the token and use it against your provider account.
 
 * Restrict the file to your user account. On Linux: `chmod 600 ~/.local/share/sdsremote/preferences/preferences.json`. On Windows: remove access for other users in the file's security properties.
 * Do not copy `preferences.json` into backups, bug reports, chat messages, screenshots or support requests. Redact the `ai_api_token` field if you must share the file.
@@ -586,7 +586,7 @@ Click the **Profiles** button in the top toolbar to open the Profiles panel. The
 
 ### 5.2 Saving a Profile
 
-1. Configure your oscilloscope as desired (using the physical device, [Control Panel](#9-control-panel), or [AI Chat](#42-ai-chat-interface)).
+1. Configure your oscilloscope as desired (using the physical device, [Control Panel](#10-control-panel), or [AI Chat](#42-ai-chat-interface)).
 2. Click the **Profiles** button in the top toolbar.
 3. Enter a descriptive name in the "Create New Profile" field.
 4. Click **Save**. The application reads the full configuration from the oscilloscope and saves it to the `profiles/` directory.
@@ -1011,9 +1011,9 @@ query(SIG, "SOUR1:FREQ?")
 
 The `SIG` selector sends the command to the signal generator connected with `connect(SIG, usb)` instead of the oscilloscope.
 
-These commands use the same SCPI driver as the [Signal Generator Window](#911-signal-generator-window) and the Bode Plot.
+These commands use the same SCPI driver as the [Signal Generator Window](#1011-signal-generator-window) and the Bode Plot.
 Only headers defined by that driver are accepted; an undefined header stops playback with a SCPI error (for example `-113`).
-The complete command reference is in [15. SCPI Commands Signal Generator](#15-scpi-commands-signal-generator).
+The complete command reference is in [16. SCPI Commands Signal Generator](#16-scpi-commands-signal-generator).
 
 `query(SIG, …)` returns the driver's response and can be used everywhere `query(…)` is allowed: as a statement, in assignments, in `print()`, and in conditions.
 Use `cmd(SIG, …)` for set commands and `query(SIG, …)` for queries.
@@ -1262,7 +1262,7 @@ The waveform display supports cursor measurements, zoom and pan controls, [refer
 ### 8.1 Acquiring Waveforms
 
 1. Ensure the oscilloscope is connected and online.
-2. Enable the channels you want to capture using the channel toggles in the [Control Panel](#9-control-panel) or the [Wave Tools](#83-wave-tools-panel) sidebar (see [8.2 Channel Selection](#82-channel-selection)).
+2. Enable the channels you want to capture using the channel toggles in the [Control Panel](#10-control-panel) or the [Wave Tools](#83-wave-tools-panel) sidebar (see [8.2 Channel Selection](#82-channel-selection)).
 3. Click the **Waveform** button in the top toolbar. A progress indicator is shown during acquisition.
 4. After acquisition completes, the waveform chart is displayed in the main area with the **Wave Tools** panel on the right side.
 
@@ -1667,9 +1667,140 @@ Read-only queries, such as the current volts/div or a live measurement, are exec
 
 When a JDS6600 or FY6900 is configured and connected, the assistant can control the signal generator under the same routing rule as the AI Chat, except that the bare word **Generator** is not accepted ([4.3 Signal Generator Control](#signal-generator-control)). The generator keyword selects the generator but does not replace the confirmation step. Without a signal-generator keyword, a request such as “frequency on channel 1” refers to the oscilloscope.
 
+## 9. Digital Panel
+
+The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C and SPI traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
+
+### 9.1 Purpose and Compatibility
+
+The Digital Panel is the logic-analyzer view of SDS-Remote. It is used for:
+
+* **Timing analysis** — measure periods, pulse widths, duty cycle and the delay between edges on different data lines.
+* **Protocol analysis** — decode I2S, I2C and SPI traffic and inspect addresses, data words, acknowledgements and timing relationships.
+* **Mixed-signal verification** — check idle levels, edge counts and logic thresholds of the data lines and correlate them with the analog channels of the same acquisition.
+* **Documentation** — place up to four labelled time markers and use the decoded values for reports.
+
+**Compatibility**
+
+The Digital Panel only works with a **four-channel Siglent oscilloscope that provides the Siglent digital analyzer (MSO) subsystem** — in the tested configuration an SDS 1000X-E series instrument (SDS1104X-E, SDS1204X-E) with its 16 digital inputs D0–D15 and the Siglent logic-analyzer probe set. The application checks the subsystem when the oscilloscope goes online by querying `DI:SW?`:
+
+* Two-channel instruments never show the **Digital** button.
+* Four-channel instruments whose digital subsystem does not answer keep the button disabled with the tooltip **Digital mode is not available on this instrument**.
+* The analog channels remain available; the digital lines share the oscilloscope timebase and trigger, and the panel uses the scope's sample rate and record depth.
+
+Digital and analog acquisitions use the same SCPI connection (VXI-11 or USBTMC). After changing settings on the oscilloscope itself, press **Refresh** in the Digital Panel; the chart, the measurements and every decode refer to the last acquired record. The digital chart fills the main area and the **Digital** sidebar (300 px) is docked on the right. Opening another panel hides the sidebar; closing that panel returns to the digital view.
+
+### 9.2 Header and Status Information
+
+The header above the chart summarizes the acquisition:
+
+* **Status chips** — digital mode (ON/OFF), the scope sample rate, the record depth and, when it differs, the number of transferred points; the current timebase and the time of the last acquisition. The row scrolls horizontally when the window is narrow.
+* **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock or bus rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
+* **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
+* **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Disabled when there is nothing to reset.
+* **Compact** — draws the logic traces slimmer (35 % instead of 55 % of the lane height), so the rows are easier to tell apart.
+* **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
+* **AI Agent** — the sparkle button at the far right opens the [Digital Panel AI assistant](#96-digital-panel-ai-assistant). It is dimmed until an AI provider is configured.
+* **Overlays** — when digital mode is off, the chart offers **Enable digital mode**; when all lines are hidden it asks you to switch one on; when a capture returned no data it offers **Refresh**. Acquisition errors are shown in a red card at the bottom of the chart.
+
+### 9.3 Chart Controls
+
+* **Lane labels** — the gutter on the left lists D0–D15 in the channel color; hidden lines are dimmed. A custom label appears as a badge next to the lane.
+* **Wheel zoom** — the mouse wheel zooms the time axis between 1× and 4× (scroll up = zoom in, scroll down = zoom out). While zoomed, a horizontal pan slider appears below the chart and dragging the chart horizontally pans the visible time window.
+* **Lane drag** — dragging a data lane up or down moves that line to another row. The lane positions are restored on the next start.
+* **Hover measurement** — hovering a data lane marks the high and low phase of the period under the pointer with dashed guides and labels their durations; a summary line reports the frequency and the duty cycle. When a decode is active, the decoded value at that time is appended.
+* **Decode hover** — hovering a decode badge highlights it and shows the decoded value and the bit width in a tooltip.
+* **Channel labels** — right-click a D0–D15 label in the gutter to add, edit or delete a custom line name (up to 24 characters).
+* **Time markers** — the amber triangles above the lanes mark up to four time positions; drag a triangle or its vertical line to move a marker. With at least two markers, the chart draws a distance row between consecutive markers with the elapsed time; drag the row up or down to reposition it. Right-click a marker to add, edit or delete its label (up to 24 characters) or to delete the marker.
+* Marker positions and labels, line labels and lane positions are restored on the next start.
+
+### 9.4 Digital Sidebar
+
+The sidebar contains the instrument settings, in the same order as the controls. Its controls are disabled while the scope is offline or a digital transfer is running; while a macro plays, changes are suppressed.
+
+* **Digital** — master switch for the scope's digital mode (`DI:SW`). Switching it on writes the mode, enables the locally selected lines and reads a record; switching it off returns the scope to analog-only operation.
+* **Channels** — the groups **L8** (D0–D7) and **H8** (D8–D15). Each line chip toggles that line on the scope (`Dn:TRA`): a visible line is drawn in its channel color, and an orange warning marker means the line is enabled but the last record contains no data. **All on** / **All off** toggles the whole group. Selections made while digital mode is off are remembered and applied when digital mode is switched on; switching a line on while digital mode is on reads just that line.
+* **Bus** — the switch adds a bus strip below the lanes (under the decode strip when decoding is active); the format selector renders the combined value of each group as **Binary**, **Decimal** or **Hex**. The strip has one row per group with data, labelled **L** and **H** in the gutter, and aligns each value with the traces. This is an application-only display setting.
+* **Decode** — controls the protocol decoding described in [9.5 Protocol Decoding](#95-protocol-decoding):
+  * **Decode** — shows or hides the decode strip below the lanes.
+  * **Auto detect** — lets the detector determine the line assignment and timing settings for the selected protocol. Switch it off to assign the lines manually.
+  * **Protocol** — I2S, I2C or SPI.
+  * **Line assignment** — each protocol role has its own dropdown that lists the lines carrying data: BCLK, WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI. A line can only be assigned to one role.
+  * **Detect now** — runs the detector again on the current record without changing the manual assignment.
+  * **Use detection** — copies the detected assignment into the manual configuration.
+  * **Details** — expands the detector's evidence and any decode warnings.
+  * The protocol-specific settings and the decoded content are described in [9.5 Protocol Decoding](#95-protocol-decoding).
+* **Horizontal** — the two arrow buttons step the timebase through the 1-2-5 sequence from 1 ns/div to 100 s/div (down = smaller, up = larger); the current value is shown between them. A step writes `TDIV` and refreshes the record.
+* **Thresholds** — separate settings for **L8 · D0–D7** and **H8 · D8–D15**:
+  * **Logic family** — TTL, CMOS, LVCMOS 3.3 V, LVCMOS 2.5 V or Custom (`L8:TSM` / `H8:TSM`). The readback threshold is shown below the selector.
+  * **Custom threshold** — for the Custom family, enter the threshold in volts and press the check button or Enter (`L8:CUS` / `H8:CUS`). The value is validated and read back from the scope.
+  * Threshold controls require digital mode; line selection and the timebase do not.
+
+### 9.5 Protocol Decoding
+
+The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digital record; the oscilloscope itself is not asked to decode. The result is drawn as a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The decode settings are application-only, do not change the oscilloscope and are restored on the next start.
+
+**Detection and assignment**
+
+* Select the bus under test with the **Protocol** dropdown. I2S is preselected.
+* With **Auto detect** switched on, the detector examines the captured signals of the selected protocol, proposes the line assignment and derives the timing settings (for example the I2S slot geometry and word length or the SPI mode). The best candidate is shown with a **confidence** value and an **evidence** list covering properties such as clock frequency, chip-select activity and frame structure.
+* Switch **Auto detect** off to assign the protocol lines manually. Each role has its own dropdown that lists the lines carrying data, and a line can only be assigned to one role. **Use detection** copies the current detection into the manual configuration; **Detect now** re-runs the detector without changing the manual assignment.
+* The **Details** expander shows the detector's evidence and any decode warnings. Warnings also appear for records that are unsuitable for decoding, for example a constant data line, incomplete frames, a missing chip-select line, decimated timing or a truncated capture.
+
+**I2S**
+
+* Roles: **BCLK** (bit clock), **WS** (word select) and **SD** (serial data).
+* Decoded items are the sample words of each slot, labelled **L** or **R** and shown in hexadecimal.
+* Settings: word length (Auto, 16, 24 or 32 bit), slots (Both slots, Left only, Right only), format (Philips, PCM short, MSB/left justified, Right justified), MSB edge for PCM short (First edge, Second edge), sampling edge (Rising, Falling) and word-select polarity (Low = left, High = left).
+* The decode chip reports the format, the sample rate, the data width and the channel layout (`Stereo`, `Mono L`, `Mono R`).
+
+**I2C**
+
+* Roles: **SCL** (clock) and **SDA** (data).
+* Decoded items are the address and data bytes of each transfer: the address with its read/write direction (`R`/`W`), the data bytes in hexadecimal and the acknowledge bits. A missing acknowledge is marked with `!`.
+* Settings: address width (Auto, 7 bit, 10 bit).
+* The decode chip reports the bus rate and the address width. Warnings cover NACKs, incomplete bytes or addresses, transfers without a STOP condition and decimated timing.
+
+**SPI**
+
+* Roles: **SCLK** (clock), **CS** (chip select), **MOSI** and **MISO**.
+* Decoded items are the words shifted on MOSI and MISO, shown in hexadecimal on separate decode rows. Without a chip-select line the whole capture is decoded as one transfer.
+* Settings: word length (Auto, 8, 16, 24 or 32 bit), mode (Mode 0–3), bit order (MSB first, LSB first) and chip-select polarity (Active low, Active high).
+* The decode chip reports the clock rate and the data width. Warnings cover short chip-select frames, incomplete words, constant data lines and a truncated capture.
+
+**Reading the decode**
+
+* Badge widths follow the decoded item's time span; hover a badge to highlight it and show the value and bit width. Hovering a data lane also appends the decoded value at the pointer position to the period measurement.
+* The decode strip uses one row per protocol; SPI uses a separate row for MOSI and MISO.
+* Decoding runs on the transferred record, not only on the visible window. If the bus clock is too fast for the scope's sample rate, the decode can be incomplete or inaccurate; increase the sample rate or timebase and refresh.
+
+### 9.6 Digital Panel AI Assistant
+
+The **AI Agent** button at the far right of the Digital Panel header (sparkle icon, after **Refresh**) opens the Digital Panel AI assistant. The assistant works on the panel described in [9. Digital Panel](#9-digital-panel). The chat overlay is twice as wide as the digital control sidebar (600 px), is anchored at the right edge of the side panel and slides in from the right over the chart and the side panel; it slides out again with the same animation as the Control Panel assistant. The trash button clears the transcript and the AI session; the close button collapses the chat and keeps the conversation.
+
+The assistant is a protocol and timing specialist for logic-analyzer work. It answers questions about the current acquisition from the data lines and helps with protocol troubleshooting. For questions about the Digital Panel controls themselves, it consults the integrated Help agent, which answers from this manual.
+
+* **Line overview and labels** — which lines D0–D15 carry data, the user-assigned label of each line, edge counts, frequency, period, duty cycle and the logic thresholds.
+* **Signal relationships** — the level of the data and chip-select lines at every edge of a reference clock, including the distance to the nearest target edge.
+* **Protocol decode** — the I2S, I2C or SPI decode of the current acquisition with roles, settings, frame count, frame rate, decoded values and warnings.
+* **Timing measurements** — edge times, the offset between two edges on different lines, signed edge-delay statistics (mean, minimum, maximum, standard deviation, B-before-A/B-after-A) for signal-delay and runtime analysis, pulse widths and periods.
+
+It also helps with test setup: logic family and threshold, probe grounding, sample rate and timebase, and the expected idle levels of each protocol. Address a line by its Dn name, its label or its protocol role (SCLK, CS, MOSI, MISO, BCLK, WS, SD); a protocol role is resolved through the current decode assignment. When an edge measurement returns no edges, the assistant reports the line's transition count, the acquisition time range and the lines that carry activity so a wrong line name or an unsuitable time window is visible.
+
+Example questions:
+* “Check the I2C traffic on D0 and D1.”
+* “Why is the SPI data shifted by one bit?”
+* “Measure the BCLK-to-SDATA delay.”
+* “Is CS active during the whole transfer?”
+* “Which line carries the I2S word clock?”
+
+Every answer is based on the last digital acquisition. After a scope change the record is stale until **Refresh** is pressed; the assistant asks you to refresh or offers the change. If a clock or data line is constant while the chip select shows activity, the assistant treats the record as possibly incomplete and suggests re-acquiring with the trigger on the CS edge before blaming the line or probe.
+
+The assistant has access to the SCPI instrument agent. Read-only queries are executed immediately. **Every setting change — digital mode, line display, logic family or threshold, timebase, trigger, acquisition mode or autoset — is proposed first and requires an explicit confirmation in the chat.** After a confirmed change the assistant verifies the value and the Digital Panel refreshes the record. Application-only settings, such as the protocol assignment, line labels, lane positions, bus display and time markers, cannot be changed by the assistant; it points you to the corresponding control instead.
+
 ---
 
-## 9. Control Panel
+## 10. Control Panel
 
 The Control Panel provides a virtual representation of the oscilloscope's physical front panel,  
 allowing remote operation of the device.  
@@ -1679,7 +1810,7 @@ After each command, the screen is automatically refreshed.
 The panel is divided into two main areas: the **Screen Display** on the left and the **Control Sidebar** on the right.  
 When the device is offline, an "OFFLINE" overlay is shown over the control sidebar; the AI assistant button remains usable.
 
-### 9.1 Screen Display
+### 10.1 Screen Display
 
 The left portion shows the live oscilloscope screen as a captured image. Below the screen, a row of soft keys mirrors the physical soft keys on the oscilloscope:
 
@@ -1709,10 +1840,10 @@ The panel contains two sliders that only affect the display in SDS-Remote; the o
 | **Contrast** | 50 % to 200 % | 100 % |
 
 The screen updates immediately while a slider is moved.
-**Save** stores the settings in `screen.json` in the `preferences/` subdirectory of the application working directory (see [12. Application Directory](#12-application-directory)) and applies them the next time SDS-Remote starts.
+**Save** stores the settings in `screen.json` in the `preferences/` subdirectory of the application working directory (see [13. Application Directory](#13-application-directory)) and applies them the next time SDS-Remote starts.
 **Cancel**, the close button, the Escape key or a click outside the panel restores the values that were active when the panel was opened. **Reset** returns both sliders to their defaults. Drag the panel header to reposition it.
 
-### 9.2 Control Sidebar
+### 10.2 Control Sidebar
 
 The right side of the panel contains the virtual controls, organized into functional groups.  
 All buttons and knobs are disabled when the device is offline or when the application is busy processing a previous command.
@@ -1749,7 +1880,7 @@ A column of four buttons to the right of the menu grid:
 | **Run/Stop** | Toggles between running and stopped acquisition |
 | **Auto Setup** | Automatically configures the oscilloscope for the input signal (blue) |
 
-### 9.3 Vertical Controls (CH1 / CH2)
+### 10.3 Vertical Controls (CH1 / CH2)
 
 Each channel has an independent set of controls in the **Vertical** section:
 
@@ -1763,7 +1894,7 @@ Each channel has an independent set of controls in the **Vertical** section:
 Clicking a channel button while the **[Acquire Waveform](#8-waveform-analysis)** panel is also active toggles channel visibility in both the waveform chart and the Control Panel,  
 keeping them synchronized.
 
-### 9.4 Horizontal Controls
+### 10.4 Horizontal Controls
 
 The **Horizontal** section contains controls for the time base:
 
@@ -1773,7 +1904,7 @@ The **Horizontal** section contains controls for the time base:
 | **Roll Button** | Toggles Roll mode for slow timebase settings. |
 | **Position Knob** | Adjusts the horizontal trigger position. |
 
-### 9.5 Trigger Controls
+### 10.5 Trigger Controls
 
 The **Trigger** section provides four trigger mode buttons and a level knob:
 
@@ -1785,7 +1916,7 @@ The **Trigger** section provides four trigger mode buttons and a level knob:
 | **Single** | Arms a single acquisition on the next trigger event. |
 | **Level Knob** | Adjusts the trigger threshold level. |
 
-### 9.6 Knob Interaction
+### 10.6 Knob Interaction
 
 Virtual knobs support two interaction modes:
 
@@ -1793,7 +1924,7 @@ Virtual knobs support two interaction modes:
   The knob rotates visually to reflect the change.
 * **Tap** — Click a knob without dragging to set a specific value. This executes the knob specific tap function.
 
-### 9.7 Event Processing
+### 10.7 Event Processing
 
 To prevent command collisions, the Control Panel enforces a single-command-at-a-time lock:
 
@@ -1801,18 +1932,18 @@ To prevent command collisions, the Control Panel enforces a single-command-at-a-
 * The command is processed, the screen is refreshed, and a brief cooldown period elapses before controls are re-enabled.
 * This ensures reliable operation even during rapid interaction.
 
-### 9.8 Macro Recording Integration
+### 10.8 Macro Recording Integration
 
 While the **[Macro Recorder](#7-macro-recorder)** is recording, every button press and knob adjustment in the Control Panel is automatically captured as a SCPI command line in the macro script.  
 This allows you to build automation sequences by simply operating the virtual front panel normally.
 
-### 9.9 Saving Screenshots
+### 10.9 Saving Screenshots
 
 Press the **Save** button in the top toolbar while the Control Panel is active to save the current oscilloscope screen as a PDF report.  
 The report contains the screenshot, the capture time, the device (name, serial number, firmware, connection), the acquisition settings (timebase, trigger delay) and the channel settings (state, coupling, bandwidth limit, probe attenuation, V/div, offset).  
 The PDF is stored in the `screenshots/reports/` subdirectory of the application working directory.
 
-### 9.10 AI Assistant
+### 10.10 AI Assistant
 
 The Control Panel has its own AI assistant. The **AI Agent** button at the bottom-left of the control sidebar — at the same height as the automatic screenshot toggle — opens a chat overlay that covers the control sidebar. The close button in the overlay header collapses it again; the conversation is kept while the Control Panel remains open. The trash button in the overlay header clears the transcript and the AI session, so the next question starts without the previous turns.
 
@@ -1828,7 +1959,7 @@ The capture commands `record`, `update` and `snapshot` fetch a fresh screenshot 
 
 ---
 
-### 9.11 Signal Generator Window
+### 10.11 Signal Generator Window
 
 When **Settings → Signal Generator** is set to **JDS6600** or **FY6900** and the generator was detected,  
 press the configured shortcut (default **Ctrl+J**) to open the Signal Generator Window as a separate OS window.  
@@ -1910,18 +2041,18 @@ Device limits:
   is on can produce a short glitch and asks for confirmation.
 
 The arbitrary-waveform editor is not available over SCPI (see
-[15.5 Waveform Names](#155-waveform-names)).
+[16.5 Waveform Names](#165-waveform-names)).
 
 ---
 
-## 10. Bode Plot
+## 11. Bode Plot
 
 The **Bode Plot** measures the frequency response of a device under test (DUT).
 The configured signal generator sweeps the frequency.
 The oscilloscope measures the RMS voltages at the DUT input and output and, optionally, the phase.
 The application plots the gain in dB and the phase in degrees against a shared frequency axis.
 
-### 10.1 Prerequisites
+### 11.1 Prerequisites
 
 * The oscilloscope is connected and the status bar shows `ONLINE`.
 * A supported signal generator is selected in **Settings → Signal Generator** (see [3.6 Signal Generator](#36-signal-generator)):
@@ -1937,12 +2068,12 @@ The application plots the gain in dB and the phase in degrees against a shared f
 * The generator's serial port is accessible:
   * Linux: the user is a member of the `dialout` group.
   * Windows: the CH340 USB-serial driver is installed.
-* The desired frequency range and amplitude are within the limits of the detected model (see [10.2 Signal Generators and Model Limits](#102-signal-generators-and-model-limits)).  
+* The desired frequency range and amplitude are within the limits of the detected model (see [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits)).  
   The configuration form shows the active limits.
 
 > **Note:** The Bode button is unavailable while a macro is playing or a waveform acquisition is running.
 
-### 10.2 Signal Generators and Model Limits
+### 11.2 Signal Generators and Model Limits
 
 | Model | Sine | Square | Triangle / pulse / other |
 |:------|-----:|-------:|-------------------------:|
@@ -1965,9 +2096,9 @@ Generator-specific notes:
 
 * Arbitrary waveforms cannot be used for a Bode sweep.
 
-The phase and duty-cycle behavior of both generator families is described in [15.6 Family-Specific Behavior](#156-family-specific-behavior).
+The phase and duty-cycle behavior of both generator families is described in [16.6 Family-Specific Behavior](#166-family-specific-behavior).
 
-### 10.3 Opening the Bode Plot
+### 11.3 Opening the Bode Plot
 
 1. Connect the oscilloscope and wait for `ONLINE`.
 2. Select the generator in **Settings → Signal Generator** and save the configuration.
@@ -1976,7 +2107,7 @@ The phase and duty-cycle behavior of both generator families is described in [15
 
 The Bode panel is not available when no generator is configured or no generator is detected.
 
-### 10.4 Configuring a Sweep
+### 11.4 Configuring a Sweep
 
 | Field | Description |
 |:------|:------------|
@@ -2002,7 +2133,7 @@ The form shows the active model limits below the waveform field, for example:
 
 At the bottom of the form, a short note summarizes what a Bode frequency sweep is used for: it measures how a circuit responds across frequency (gain, bandwidth, resonance and phase) and helps to verify filters, amplifiers, speakers and control loops.
 
-### 10.5 Running a Sweep
+### 11.5 Running a Sweep
 
 1. Verify the wiring and the DUT.
 2. Configure the frequency range, waveform, amplitude, offset and channels.
@@ -2016,7 +2147,7 @@ Points with no usable measurement (Vin/Vout below 5 mV RMS, out-of-range values 
 
 **Amplitude sweep note:** Depending on the oscilloscope model and firmware, an amplitude sweep may be faulty. Check the measured input values in the plot and in the report.
 
-### 10.6 Reading the Results
+### 11.6 Reading the Results
 
 * The **gain plot** shows `20 · log10(Vout / Vin)` in dB.
 * The **phase plot** shows the phase in degrees. The oscilloscope measures the input relative to the output, so the displayed sign is corrected for the usual generator → DUT → scope wiring.
@@ -2034,13 +2165,13 @@ When valid gain points are available, the panel below the plots and the gain cha
 * Dashed markers with labels in the gain plot at the peak, −3 dB and 0 dB frequencies.
 * Notes explain values that cannot be determined (for example no −3 dB crossing or a gain that never reaches 0 dB).
 
-### 10.7 Reports and CSV
+### 11.7 Reports and CSV
 
 The **Save** action in the top toolbar captures the Bode Plot and writes a PDF report to `bode/reports/`.  
 The report contains the plot, the report name, the sweep configuration, a **Measurement Results** summary and a **Measurement Points** table with one row per measured point. Each row shows the point's values, whether it is valid and its diagnostic note; a frequency sweep includes the frequency, Vin/Vout RMS, gain and, when enabled, phase, while an amplitude sweep includes the generator amplitude, gain, Vin/Vout Vpp and Vrms, and Vpp/Vrms. In every numeric column the maximum value is shown in green and the minimum value in red; cells of invalid points stay uncoloured. Frequency sweeps additionally contain an **Analysis** table with peak, −3 dB, bandwidth, Q factor and 0 dB crossover. When **Save CSV data** is enabled in the Settings, the sweep points are additionally written as CSV to `bode/csv/`.  
 The generator identity (for example `FeelElec,FY6900-60M`) and the oscilloscope name are included.
 
-### 10.8 Troubleshooting
+### 11.8 Troubleshooting
 
 * **Bode button is missing** — the oscilloscope is offline, no generator is configured, the generator was not detected, or a macro is playing.
 * **START SWEEP is disabled** — the configuration is invalid; read the message below the fields.  
@@ -2049,11 +2180,11 @@ The generator identity (for example `FeelElec,FY6900-60M`) and the oscilloscope 
 * **No or unstable gain/phase** — increase the amplitude or settling time, reduce the frequency range, and verify that the oscilloscope inputs are not clipped.  
   Below about 5 mV RMS the point is omitted; below 1 mV Vin the gain is not valid.
 * **Generator output stays on** — if the application was interrupted, switch the outputs off in the Signal Generator Window (default Ctrl+J) or on the device.
-* **Serial (USB) port cannot be opened** — see the serial port prerequisites in [10.1 Prerequisites](#101-prerequisites).
+* **Serial (USB) port cannot be opened** — see the serial port prerequisites in [11.1 Prerequisites](#111-prerequisites).
 
 ---
 
-## 11. Engineering Calculator (Ctrl+R)
+## 12. Engineering Calculator (Ctrl+R)
 
 The Engineering Calculator is a separate window for electronics, measurement, audio, DSP, embedded and RF calculations.
 
@@ -2066,7 +2197,7 @@ The calculator is independent of the oscilloscope connection.
 All calculator functions work without AI.
 The **Component value codes** button (book icon) in the title bar opens reference charts for resistor and capacitor color codes, inductor value codes and inductor color-dot markings. The dialog has one tab per chart; scroll to zoom into a chart and drag to pan.
 
-### 11.1 Display and Keypad
+### 12.1 Display and Keypad
 
 **Entering a calculation**
 
@@ -2115,7 +2246,7 @@ Common keys:
 | `=` | Evaluate | — | — |
 | `⌫` | Delete the selection or the character before the cursor | — | — |
 
-### 11.2 Expression Syntax
+### 12.2 Expression Syntax
 
 Expressions are parsed by the calculator and never executed as code.
 Spaces are optional: `2mA*10kΩ` and `2 mA * 10 kΩ` produce the same result.
@@ -2147,7 +2278,7 @@ The selected angle mode applies to plain numbers:
 * In `RAD`, `sin(30)` returns `-0.9880316241`; use `sin(30°)` for an angle that is explicitly in degrees.
 * In `GRAD`, `sin(30)` returns `0.4539904997`.
 
-### 11.3 Units, Prefixes and Levels
+### 12.3 Units, Prefixes and Levels
 
 Values carry an SI dimension.
 Adding or comparing incompatible dimensions produces a dimension error; multiplication and division combine units.
@@ -2186,7 +2317,7 @@ Level arithmetic follows physical rules:
 20 dBm + 20 dBm    → dimension error (two absolute levels)
 ```
 
-### 11.4 Complex Numbers
+### 12.4 Complex Numbers
 
 Use `j` for the imaginary unit.
 `∠` enters a polar angle; the angle uses the current DEG/RAD/GRAD mode unless it carries a unit.
@@ -2204,7 +2335,7 @@ The functions `conj(z)`, `re(z)` and `im(z)` return the conjugate, real part and
 Complex trigonometric functions use radians.
 Impedance, reflection coefficient, VSWR, return loss and mismatch loss are also available through the formula library.
 
-### 11.5 Variables, Functions and Programs
+### 12.5 Variables, Functions and Programs
 
 #### Variables
 
@@ -2290,7 +2421,7 @@ Programs support these control forms:
 
 Loop and call limits prevent runaway programs.
 
-### 11.6 Formula Library
+### 12.6 Formula Library
 
 The **Formulas** tab provides a searchable library grouped into these categories:
 
@@ -2323,7 +2454,7 @@ The **Unit** button opens the same unit picker as the program editor.
 It inserts the selected unit or Greek symbol at the caret of the last active input field.
 Formula results are recorded in the history with the formula name.
 
-### 11.7 History, Favorites and Persistence
+### 12.7 History, Favorites and Persistence
 
 Every successful evaluation records its expression, normalized form, result, unit, timestamp, variables used and formula name when applicable.
 
@@ -2358,7 +2489,7 @@ Named workspaces are stored next to it:
 * Linux: `~/.local/share/sdsremote/calculator/<name>.json`
 * Windows: `%LocalAppData%\sdsremote\calculator\<name>.json`
 
-### 11.8 AI Assistant
+### 12.8 AI Assistant
 
 The **AI Agent** button in the title bar opens the **Calculator AI** panel.
 
@@ -2403,7 +2534,7 @@ The panel header also provides **Insert calculator variable** for inserting a va
 While a response is running, the send button becomes a stop button.
 Closing the panel keeps the transcript for the current calculator window; closing the calculator window discards it.
 
-### 11.9 Keyboard Shortcuts
+### 12.9 Keyboard Shortcuts
 
 | Shortcut | Action |
 |:---------|:-------|
@@ -2413,7 +2544,7 @@ Closing the panel keeps the transcript for the current calculator window; closin
 | `Ctrl` + `R` (configurable) | Open or focus the calculator window from the main application |
 | `Ctrl` + `C` / `Ctrl` + `V` | Copy / paste text in the expression field |
 
-### 11.10 Limits and Conventions
+### 12.10 Limits and Conventions
 
 * Absolute temperatures are stored internally in kelvin.
   `°C` and `°F` conversions use their affine offsets.
@@ -2430,7 +2561,7 @@ Closing the panel keeps the transcript for the current calculator window; closin
 * Results use IEEE-754 double precision.
   Very large or undefined results are reported as overflow or domain errors instead of `NaN` or infinity.
 
-### 11.11 Sensor Calibration
+### 12.11 Sensor Calibration
 
 The linear-scale button in the calculator title bar opens **Sensor Calibration**.
 The dialog fits a straight line through measured sensor values and known reference values and turns that line into firmware constants.
@@ -2489,7 +2620,7 @@ float calibrate(float rawValue) {
 
 ---
 
-## 12. Application Directory
+## 13. Application Directory
 
 The application directory stores captured images, CSV exports, profiles and the calculator workspace.
 The directory is OS specific:
@@ -2516,7 +2647,7 @@ The directory is OS specific:
 
 ---
 
-## 13. Troubleshooting (Non-AI)
+## 14. Troubleshooting (Non-AI)
 
 ### Connection Issues
 
@@ -2547,7 +2678,7 @@ The directory is OS specific:
 
 ---
 
-## 14. Technical Details
+## 15. Technical Details
 
 ### Communication
 
@@ -2560,28 +2691,28 @@ The directory is OS specific:
 * **Screen Capture**: BMP (device) → PNG (application) → PDF report (Control Panel save)
 * **Waveform Data**: Binary → voltage/time values
 * **[Device Profiles](#5-device-profiles)**: SCPI XML → .lss files
-* **Other Export Formats**: PNG (Timelapse), CSV (Waveform — displayed points; [Data Logger](#6-data-logger) — recorded samples; Bode Plot — sweep points), PDF (Waveform, [Data Logger](#6-data-logger), Bode Plot, [Control Panel](#9-control-panel)), PWL/WAV/VCD (Waveform Export)
+* **Other Export Formats**: PNG (Timelapse), CSV (Waveform — displayed points; [Data Logger](#6-data-logger) — recorded samples; Bode Plot — sweep points), PDF (Waveform, [Data Logger](#6-data-logger), Bode Plot, [Control Panel](#10-control-panel)), PWL/WAV/VCD (Waveform Export)
 * **Macro Files**: Plain text `.m` files with one command per line
 
 ---
 
-## 15. SCPI Commands Signal Generator
+## 16. SCPI Commands Signal Generator
 
 Macros using `connect(SIG, usb)` share one SCPI layer.
 The JOY-IT/Juntek JDS6600 and the FeelElec FY6900 therefore accept the same command set.
-Only the waveform names and the phase and duty handling differ; see [15.5 Waveform Names](#155-waveform-names) and [15.6 Family-Specific Behavior](#156-family-specific-behavior).
+Only the waveform names and the phase and duty handling differ; see [16.5 Waveform Names](#165-waveform-names) and [16.6 Family-Specific Behavior](#166-family-specific-behavior).
 
 This is a SCPI emulation subset, not a complete implementation:
 
 * One command per line. Command chaining with `;` is rejected.
 * `<n>` is the channel number: `1` or `2`.
-* Header segments and units are case-insensitive; whole segments may be abbreviated with the aliases in [15.4 Units and Header Aliases](#154-units-and-header-aliases).
+* Header segments and units are case-insensitive; whole segments may be abbreviated with the aliases in [16.4 Units and Header Aliases](#164-units-and-header-aliases).
 * Commands are sent to the generator from a macro with the `SIG` selector — `cmd(SIG, "…")` for set commands and `query(SIG, "…")` for queries; see [7.5.2 SCPI Commands](#752-scpi-commands).
 
 > **Note:** The generator must be selected in **Settings → Signal Generator** (see [3.6 Signal Generator](#36-signal-generator)) and connected with `connect(SIG, usb)` before a command is accepted.  
 > An undefined header stops macro playback with a SCPI error.
 
-### 15.1 Common Commands
+### 16.1 Common Commands
 
 | SCPI cmd/query | Documentation | Example |
 |:---------------|:--------------|:--------|
@@ -2596,13 +2727,13 @@ This is a SCPI emulation subset, not a complete implementation:
 | `SYST:LOC` | Accepted without effect. | `SYST:LOC` |
 | `SYST:REM` | Accepted without effect. | `SYST:REM` |
 
-### 15.2 Source Commands
+### 16.2 Source Commands
 
 | SCPI cmd/query | Documentation | Example |
 |:---------------|:--------------|:--------|
-| `SOUR<n>:FUNC <shape>` | Sets the waveform; accepted shapes in [15.5 Waveform Names](#155-waveform-names). SCPI `ARB` is rejected with -113; use the Signal Generator window's arbitrary-waveform editor instead. | `SOUR1:FUNC SIN` |
+| `SOUR<n>:FUNC <shape>` | Sets the waveform; accepted shapes in [16.5 Waveform Names](#165-waveform-names). SCPI `ARB` is rejected with -113; use the Signal Generator window's arbitrary-waveform editor instead. | `SOUR1:FUNC SIN` |
 | `SOUR<n>:FUNC?` | Returns the waveform mnemonic. | `SIN` |
-| `SOUR<n>:FREQ <value>[unit]` | Sets the frequency, no unit means Hz. The value must be positive and within the model and waveform limit&#10;(see [10.2 Signal Generators and Model Limits](#102-signal-generators-and-model-limits)). | `SOUR1:FREQ 1KHZ` |
+| `SOUR<n>:FREQ <value>[unit]` | Sets the frequency, no unit means Hz. The value must be positive and within the model and waveform limit&#10;(see [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits)). | `SOUR1:FREQ 1KHZ` |
 | `SOUR<n>:FREQ?` | Returns the frequency in Hz with two decimals. | `1000.00` |
 | `SOUR<n>:VOLT <value>[unit]` | Sets the amplitude in Vpp; no unit means V. | `SOUR1:VOLT 3.3VPP` |
 | `SOUR<n>:VOLT?` | Returns the amplitude in Vpp with three decimals. | `3.300` |
@@ -2617,7 +2748,7 @@ This is a SCPI emulation subset, not a complete implementation:
 
 Set commands return no response.
 
-### 15.3 Output Commands
+### 16.3 Output Commands
 
 | SCPI cmd/query | Documentation | Example |
 |:---------------|:--------------|:--------|
@@ -2628,7 +2759,7 @@ Set commands return no response.
 | `OUTP:ALL <state>` | Switches both outputs together. | `OUTP:ALL OFF` |
 | `OUTP:ALL?` | Returns `1` only when both outputs are on, otherwise `0`. | `0` |
 
-### 15.4 Units and Header Aliases
+### 16.4 Units and Header Aliases
 
 Units are optional and case-insensitive; the default applies when the unit is omitted.  
 Units are accepted as a suffix of the value (`1KHZ`, `3.3VPP`) or separated by a space (`1 KHZ`).
@@ -2645,7 +2776,7 @@ A whole header segment may be replaced by one of these aliases: `SOURCE` = `SOUR
 `OUTPUT` = `OUTP`, `VOLTAGE` = `VOLT`, `OFFSET` = `OFFS`, `FUNCTION` = `FUNC`, `DCYCLE` = `DCYC`, `PHASE` = `PHAS`, `STATE` = `STAT`, `FREQUENCY` = `FREQ`.  
 `SQUARE` and `PULSE` are not header aliases — use `SQU` and `PULS`.
 
-### 15.5 Waveform Names
+### 16.5 Waveform Names
 
 | Generator | Waveform names |
 |:----------|:---------------|
@@ -2658,16 +2789,16 @@ A whole header segment may be replaced by one of these aliases: `SOURCE` = `SOUR
 * `ARB` is not available over SCPI on either family: `SOUR<n>:FUNC ARB` and `SOUR<n>:FUNC:ARB` return -113.  
   The Signal Generator window provides an application-only formula editor and Waveform Assistant for uploading arbitrary waveforms. After such an upload, `SOUR<n>:FUNC?` reports `ARB`, but selecting or uploading ARB over SCPI remains rejected.
 
-### 15.6 Family-Specific Behavior
+### 16.6 Family-Specific Behavior
 
 * **Phase** — the JDS6600 has one global CH2-vs-CH1 phase register, so `SOUR1:PHAS` and `SOUR2:PHAS` address the same value and both queries return it.  
   The FY6900 stores the phase per channel.
 * **Duty cycle** — on the JDS6600 the duty cycle applies to the pulse and square shape.  
   On the FY6900 the square shape is fixed at 50 %; a duty command switches the channel to Rectangle (`RECT`) so the value takes effect.
-* **Limits** — values are checked against the detected model and the active waveform; the limits are listed in [10.2 Signal Generators and Model Limits](#102-signal-generators-and-model-limits).  
+* **Limits** — values are checked against the detected model and the active waveform; the limits are listed in [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits).  
   Duty cycle is 0–100 % on the JDS6600 and 0.1–99.9 % on the FY6900; phase is 0–360° on both.
 
-### 15.7 Errors and Unsupported Commands
+### 16.7 Errors and Unsupported Commands
 
 | Error code | Meaning |
 |:-----------|:--------|
@@ -2690,7 +2821,7 @@ The following are not supported and return -113:
 ---
 
 
-## 16. Support and Feedback
+## 17. Support and Feedback
 
 ### Logging Directory
 
@@ -2704,7 +2835,7 @@ The log directory is at `/tmp/sds/logging/sds.log` (Linux) or `%TEMP%\sds\loggin
 
 ---
 
-## 17. License
+## 18. License
 
 This software is released under the terms and conditions of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html).
 

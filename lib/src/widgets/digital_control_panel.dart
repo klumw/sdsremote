@@ -44,6 +44,11 @@ class DigitalControlPanel extends StatefulWidget {
     this.onUseDetectedAssignment,
   });
 
+  /// Width of the digital control sidebar.
+  ///
+  /// The Digital Panel AI chat overlay is twice as wide as this sidebar.
+  static const double panelWidth = 300;
+
   final bool isOnline;
   final bool isAcquiring;
   final bool digitalEnabled;
@@ -158,7 +163,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('digital-panel'),
-      width: 300,
+      width: DigitalControlPanel.panelWidth,
       margin: const EdgeInsets.only(left: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -230,52 +235,54 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   Widget _buildHorizontalOptions() {
     final bool enabled =
         widget.isOnline && !widget.isAcquiring && widget.timebase > 0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Horizontal',
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
+    return _buildGroupPanel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Horizontal',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            _buildTimebaseArrowButton(
-              key: const ValueKey('digital-timebase-down'),
-              tooltip: 'Smaller time/div',
-              icon: Icons.keyboard_arrow_down,
-              enabled: enabled,
-              onPressed: widget.onTimebaseStepDown,
-            ),
-            const SizedBox(width: 30),
-            _buildTimebaseArrowButton(
-              key: const ValueKey('digital-timebase-up'),
-              tooltip: 'Larger time/div',
-              icon: Icons.keyboard_arrow_up,
-              enabled: enabled,
-              onPressed: widget.onTimebaseStepUp,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                widget.timebase > 0
-                    ? '${formatTime(widget.timebase)}/div'
-                    : '—',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 12,
-                  fontFeatures: [FontFeature.tabularFigures()],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _buildTimebaseArrowButton(
+                key: const ValueKey('digital-timebase-down'),
+                tooltip: 'Smaller time/div',
+                icon: Icons.keyboard_arrow_down,
+                enabled: enabled,
+                onPressed: widget.onTimebaseStepDown,
+              ),
+              const SizedBox(width: 30),
+              _buildTimebaseArrowButton(
+                key: const ValueKey('digital-timebase-up'),
+                tooltip: 'Larger time/div',
+                icon: Icons.keyboard_arrow_up,
+                enabled: enabled,
+                onPressed: widget.onTimebaseStepUp,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.timebase > 0
+                      ? '${formatTime(widget.timebase)}/div'
+                      : '—',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-      ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -330,17 +337,25 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
-  Widget _buildChannelGroup(String group, int first, int last) {
-    final allVisible = [
-      for (var i = first; i <= last; i++) widget.channelVisible[i],
-    ].every((visible) => visible);
+  /// Rounded dark panel that groups related controls, used by the channel,
+  /// decode and threshold groups.
+  Widget _buildGroupPanel(Widget child) {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: const Color(0xFF0F223D),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Column(
+      child: child,
+    );
+  }
+
+  Widget _buildChannelGroup(String group, int first, int last) {
+    final allVisible = [
+      for (var i = first; i <= last; i++) widget.channelVisible[i],
+    ].every((visible) => visible);
+    return _buildGroupPanel(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -426,54 +441,56 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
 
   Widget _buildBusOptions() {
     final enabled = widget.display.busEnabled;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.view_column, size: 16, color: Colors.white70),
-            const SizedBox(width: 6),
-            const Expanded(
-              child: Text(
-                'Bus',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
+    return _buildGroupPanel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.view_column, size: 16, color: Colors.white70),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Bus',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            Switch(
-              key: const ValueKey('digital-bus-switch'),
-              value: enabled,
-              activeThumbColor: Colors.cyanAccent,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: (value) => widget.onBusEnabledChanged(value),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        DropdownButton<DigitalBusFormat>(
-          key: const ValueKey('digital-bus-format'),
-          value: widget.display.busFormat,
-          isExpanded: true,
-          dropdownColor: AppColors.panelBackground,
-          style: TextStyle(
-            color: enabled ? Colors.white70 : Colors.white38,
-            fontSize: 12,
+              Switch(
+                key: const ValueKey('digital-bus-switch'),
+                value: enabled,
+                activeThumbColor: Colors.cyanAccent,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: (value) => widget.onBusEnabledChanged(value),
+              ),
+            ],
           ),
-          underline: Container(height: 1, color: Colors.white24),
-          items: [
-            for (final format in DigitalBusFormat.values)
-              DropdownMenuItem(value: format, child: Text(format.label)),
-          ],
-          onChanged: enabled
-              ? (format) {
-                  if (format != null) widget.onBusFormatChanged(format);
-                }
-              : null,
-        ),
-      ],
+          const SizedBox(height: 6),
+          DropdownButton<DigitalBusFormat>(
+            key: const ValueKey('digital-bus-format'),
+            value: widget.display.busFormat,
+            isExpanded: true,
+            dropdownColor: AppColors.panelBackground,
+            style: TextStyle(
+              color: enabled ? Colors.white70 : Colors.white38,
+              fontSize: 12,
+            ),
+            underline: Container(height: 1, color: Colors.white24),
+            items: [
+              for (final format in DigitalBusFormat.values)
+                DropdownMenuItem(value: format, child: Text(format.label)),
+            ],
+            onChanged: enabled
+                ? (format) {
+                    if (format != null) widget.onBusFormatChanged(format);
+                  }
+                : null,
+          ),
+        ],
+      ),
     );
   }
 
@@ -490,171 +507,174 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     final canDetect =
         canConfigure && widget.channelHasData.any((hasData) => hasData);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const Icon(
-              Icons.account_tree_outlined,
-              size: 16,
-              color: Colors.white70,
-            ),
-            const SizedBox(width: 6),
-            const Expanded(
-              child: Text(
-                'Decode',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
+    return _buildGroupPanel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.account_tree_outlined,
+                size: 16,
+                color: Colors.white70,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Decode',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            Switch(
-              key: const ValueKey('digital-decode-switch'),
-              value: settings.enabled,
-              activeThumbColor: Colors.cyanAccent,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: canConfigure
-                  ? (value) => widget.onDecodeSettingsChanged!(
-                      settings.copyWith(enabled: value),
-                    )
-                  : null,
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Auto detect',
-                style: TextStyle(color: Colors.white54, fontSize: 11),
+              Switch(
+                key: const ValueKey('digital-decode-switch'),
+                value: settings.enabled,
+                activeThumbColor: Colors.cyanAccent,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: canConfigure
+                    ? (value) => widget.onDecodeSettingsChanged!(
+                        settings.copyWith(enabled: value),
+                      )
+                    : null,
               ),
-            ),
-            Switch(
-              key: const ValueKey('digital-decode-auto'),
-              value: settings.autoDetect,
-              activeThumbColor: Colors.cyanAccent,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: canConfigure
-                  ? (value) {
-                      final detected = detection?.assignment;
-                      widget.onDecodeSettingsChanged!(
-                        value
-                            ? settings.copyWith(
-                                autoDetect: true,
-                                clearAssignment: true,
-                              )
-                            : settings.copyWith(
-                                autoDetect: false,
-                                assignment: settings.assignment ?? detected,
-                              ),
-                      );
-                    }
-                  : null,
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        _buildDecodeProtocolRow(
-          settings.assignment?.protocol ?? settings.protocol,
-          canConfigure,
-        ),
-        if (!settings.autoDetect) ...[
+            ],
+          ),
           const SizedBox(height: 8),
-          for (final role in protocolRoles(
-            assignment?.protocol ?? settings.protocol,
-          ))
-            _buildDecodeRoleRow(
-              protocolRoleShortLabel(role),
-              role,
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Auto detect',
+                  style: TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+              ),
+              Switch(
+                key: const ValueKey('digital-decode-auto'),
+                value: settings.autoDetect,
+                activeThumbColor: Colors.cyanAccent,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: canConfigure
+                    ? (value) {
+                        final detected = detection?.assignment;
+                        widget.onDecodeSettingsChanged!(
+                          value
+                              ? settings.copyWith(
+                                  autoDetect: true,
+                                  clearAssignment: true,
+                                )
+                              : settings.copyWith(
+                                  autoDetect: false,
+                                  assignment: settings.assignment ?? detected,
+                                ),
+                        );
+                      }
+                    : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _buildDecodeProtocolRow(
+            settings.assignment?.protocol ?? settings.protocol,
+            canConfigure,
+          ),
+          if (!settings.autoDetect) ...[
+            const SizedBox(height: 8),
+            for (final role in protocolRoles(
+              assignment?.protocol ?? settings.protocol,
+            ))
+              _buildDecodeRoleRow(
+                protocolRoleShortLabel(role),
+                role,
+                assignment,
+                canConfigure,
+              ),
+            const SizedBox(height: 6),
+            ..._buildDecodeSettingsRows(
               assignment,
               canConfigure,
+              assignment?.protocol ?? settings.protocol,
             ),
-          const SizedBox(height: 6),
-          ..._buildDecodeSettingsRows(
-            assignment,
-            canConfigure,
-            assignment?.protocol ?? settings.protocol,
-          ),
-        ],
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 4,
-          children: [
-            TextButton(
-              key: const ValueKey('digital-decode-detect'),
-              onPressed: canDetect && widget.onDetectNow != null
-                  ? widget.onDetectNow
-                  : null,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 30),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text('Detect now', style: TextStyle(fontSize: 10)),
-            ),
-            if (!settings.autoDetect && detection != null)
+          ],
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 4,
+            children: [
               TextButton(
-                key: const ValueKey('digital-decode-use-detection'),
-                onPressed:
-                    canConfigure && widget.onUseDetectedAssignment != null
-                    ? widget.onUseDetectedAssignment
+                key: const ValueKey('digital-decode-detect'),
+                onPressed: canDetect && widget.onDetectNow != null
+                    ? widget.onDetectNow
                     : null,
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   minimumSize: const Size(0, 30),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text(
-                  'Use detection',
-                  style: TextStyle(fontSize: 10),
-                ),
+                child: const Text('Detect now', style: TextStyle(fontSize: 10)),
               ),
-          ],
-        ),
-        if (detection != null || decode != null) ...[
-          InkWell(
-            key: const ValueKey('digital-decode-details'),
-            onTap: () => setState(
-              () => _decodeDetailsExpanded = !_decodeDetailsExpanded,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  _decodeDetailsExpanded
-                      ? Icons.expand_less
-                      : Icons.expand_more,
-                  size: 14,
-                  color: Colors.white54,
+              if (!settings.autoDetect && detection != null)
+                TextButton(
+                  key: const ValueKey('digital-decode-use-detection'),
+                  onPressed:
+                      canConfigure && widget.onUseDetectedAssignment != null
+                      ? widget.onUseDetectedAssignment
+                      : null,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Use detection',
+                    style: TextStyle(fontSize: 10),
+                  ),
                 ),
-                const SizedBox(width: 4),
-                const Text(
-                  'Details',
-                  style: TextStyle(color: Colors.white54, fontSize: 10),
-                ),
-              ],
-            ),
+            ],
           ),
-          if (_decodeDetailsExpanded) ...[
-            const SizedBox(height: 4),
-            // Detection evidence only describes the displayed decode when the
-            // decode comes from that detection. A manual decode would
-            // otherwise show stale evidence from an earlier acquisition.
-            if (detection != null &&
-                (decode == null || identical(decode, detection.decode))) ...[
-              for (final line in detection.evidence)
-                _decodeDetailText(line, Colors.white54),
-              for (final line in detection.warnings)
+          if (detection != null || decode != null) ...[
+            InkWell(
+              key: const ValueKey('digital-decode-details'),
+              onTap: () => setState(
+                () => _decodeDetailsExpanded = !_decodeDetailsExpanded,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _decodeDetailsExpanded
+                        ? Icons.expand_less
+                        : Icons.expand_more,
+                    size: 14,
+                    color: Colors.white54,
+                  ),
+                  const SizedBox(width: 4),
+                  const Text(
+                    'Details',
+                    style: TextStyle(color: Colors.white54, fontSize: 10),
+                  ),
+                ],
+              ),
+            ),
+            if (_decodeDetailsExpanded) ...[
+              const SizedBox(height: 4),
+              // Detection evidence only describes the displayed decode
+              // when the decode comes from that detection. A manual decode
+              // would otherwise show stale evidence from an earlier
+              // acquisition.
+              if (detection != null &&
+                  (decode == null || identical(decode, detection.decode))) ...[
+                for (final line in detection.evidence)
+                  _decodeDetailText(line, Colors.white54),
+                for (final line in detection.warnings)
+                  _decodeDetailText(line, Colors.orangeAccent),
+              ],
+              for (final line in decode?.warnings ?? const <String>[])
                 _decodeDetailText(line, Colors.orangeAccent),
             ],
-            for (final line in decode?.warnings ?? const <String>[])
-              _decodeDetailText(line, Colors.orangeAccent),
           ],
         ],
-      ],
+      ),
     );
   }
 
@@ -850,7 +870,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       child: Row(
         children: [
           SizedBox(
-            width: 40,
+            width: 52,
             child: Text(
               label,
               style: const TextStyle(color: Colors.white54, fontSize: 10),
@@ -1022,7 +1042,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       child: Row(
         children: [
           SizedBox(
-            width: 40,
+            width: 52,
             child: Text(
               label,
               style: const TextStyle(color: Colors.white54, fontSize: 10),
@@ -1183,13 +1203,8 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }) {
     final enabled = _canControlThresholds;
     final isCustom = threshold.family == DigitalLogicFamily.custom;
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F223D),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
+    return _buildGroupPanel(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(

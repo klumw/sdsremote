@@ -39,6 +39,10 @@ extension _HomeVoiceNews on _OsciHomePageState {
             _waveformAcquired &&
             _showWaveformAi &&
             _waveformChatController.isOpen,
+      'digital_panel_ai' =>
+        _activePanel == ActivePanel.none &&
+            _digitalAcquired &&
+            _digitalPanelChatController.isOpen,
       'macro_ai' =>
         _activePanel == ActivePanel.macroRecorder &&
             _showMacroEditor &&

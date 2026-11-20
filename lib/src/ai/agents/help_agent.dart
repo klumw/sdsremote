@@ -86,6 +86,17 @@ class HelpAgent {
     }
   }
 
+  /// Sends [prompt] and returns the complete answer as one string.
+  ///
+  /// Used when this agent backs a tool of another agent.
+  Future<String> send(String prompt) async {
+    final chunks = <String>[];
+    await for (final chunk in sendStream(prompt)) {
+      chunks.add(chunk);
+    }
+    return chunks.join().trim();
+  }
+
   /// Clears the conversation history but keeps the system prompt.
   void clearHistory() {
     _history = [_systemMessage];

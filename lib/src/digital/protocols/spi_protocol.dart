@@ -216,12 +216,26 @@ class SpiProtocolDecoder implements DigitalProtocolDecoder {
     // Manual assignments only provide the role mapping. Derive the mode and
     // the word length from the measured signals when they are not configured.
     if (assignment.settings['mode'] == null) {
-      final bool sampleOnRising = _inferSampleOnRising(
-        clock: clock,
-        dataLines: <DigitalEdgeList>[?mosi, ?miso],
-        transfers: transfers,
-        periodSamples: periodSamples,
-      );
+      // The master defines the SPI mode. When MOSI is assigned, derive the
+      // sampling edge from it first: MISO is driven by the slave, and a slave
+      // that runs a different mode shows the opposite launch edge.
+      final bool? fromMosi = mosi == null
+          ? null
+          : _inferSampleOnRising(
+              clock: clock,
+              dataLines: <DigitalEdgeList>[mosi],
+              transfers: transfers,
+              periodSamples: periodSamples,
+            );
+      final bool sampleOnRising =
+          fromMosi ??
+          _inferSampleOnRising(
+            clock: clock,
+            dataLines: <DigitalEdgeList>[?mosi, ?miso],
+            transfers: transfers,
+            periodSamples: periodSamples,
+          ) ??
+          true;
       final bool idleHigh = _clockIdleHigh(clock, transfers);
       settings = settings.copyWith(
         mode: SpiMode.forEdges(
@@ -642,12 +656,14 @@ class SpiProtocolDetector
 
     // Data changes on the edge opposite the sampling edge, so the strongest
     // data line selects the sampling edge.
-    final bool sampleOnRising = !active.first.alignment.launchesOnRisingEdge;
+    final _SpiDataCandidate modeSource = active.first;
+    final bool sampleOnRising = !modeSource.alignment.launchesOnRisingEdge;
+    // Every data line with a clear launch edge is decoded, even when it
+    // disagrees with the selected sampling edge: dropping it would hide the
+    // master's data when a slave runs a different mode.
     final selected = <_SpiDataCandidate>[
       for (final candidate in active)
-        if (candidate.alignment.launchesOnRisingEdge != sampleOnRising &&
-            candidate.alignment.launchAlignment >= 0.5)
-          candidate,
+        if (candidate.alignment.launchAlignment >= 0.5) candidate,
     ].take(2).toList();
     if (selected.isEmpty) return null;
     // MOSI and MISO are indistinguishable by timing; use channel order so the
@@ -671,6 +687,13 @@ class SpiProtocolDetector
       sampleOnRising: sampleOnRising,
       clockIdleHigh: idleHigh,
     );
+    // A data line that changes on the selected sampling edge contradicts the
+    // mode. That happens when the master and a slave run different modes.
+    final List<_SpiDataCandidate> conflicting = <_SpiDataCandidate>[
+      for (final candidate in selected)
+        if (candidate.alignment.launchesOnRisingEdge == sampleOnRising)
+          candidate,
+    ];
     final int typical = _typicalWordLength(sampleEdges, transfers);
     // SPI auto detection is byte-oriented. Frames of fewer than four bits are
     // almost always fragmented data lines, not real transfer boundaries.
@@ -759,8 +782,22 @@ class SpiProtocolDetector
         : 0;
     if (!fullResolution) confidence *= 0.85;
     if (samplesPerBit > 0 && samplesPerBit < 5) confidence *= 0.6;
+    if (conflicting.isNotEmpty) confidence *= 0.9;
 
     final warnings = <String>[...decode.warnings];
+    for (final candidate in conflicting) {
+      final SpiMode implied = SpiMode.forEdges(
+        sampleOnRising: !candidate.alignment.launchesOnRisingEdge,
+        clockIdleHigh: idleHigh,
+      );
+      warnings.add(
+        'D${candidate.channel} changes on the '
+        '${candidate.alignment.launchesOnRisingEdge ? 'rising' : 'falling'} '
+        'edge, which is the sampled edge of ${mode.label}; the line implies '
+        '${implied.label}. Check that the master and every slave use the same '
+        'SPI mode.',
+      );
+    }
     if (samplesPerBit > 0) {
       if (samplesPerBit < 5) {
         warnings.add(
@@ -787,7 +824,8 @@ class SpiProtocolDetector
           '(${(candidate.alignment.launchAlignment * 100).toStringAsFixed(1)} % '
           'launch alignment)').join(', ')}',
       'Mode: ${mode.label}, sample edge '
-          '${sampleOnRising ? 'rising' : 'falling'}',
+          '${sampleOnRising ? 'rising' : 'falling'}, '
+          'derived from D${modeSource.channel}',
       'Decoded ${decode.items.length} words in ${decode.frameCount} '
           'transfer(s), word length ${settings.wordLength} bit',
       if (selected.length > 1)
@@ -1076,8 +1114,8 @@ bool _inferChipSelectActiveLow({
 /// Sampling edge suggested by the data alignment.
 ///
 /// Data that launches on the rising edge is sampled on the falling edge and
-/// vice versa.
-bool _inferSampleOnRising({
+/// vice versa. Returns `null` when no data line has a usable launch edge.
+bool? _inferSampleOnRising({
   required DigitalEdgeList clock,
   required List<DigitalEdgeList> dataLines,
   required List<_SpiTransfer> transfers,
@@ -1101,7 +1139,7 @@ bool _inferSampleOnRising({
       launchOnFalling += alignment.score;
     }
   }
-  if (!hasActivity) return true;
+  if (!hasActivity) return null;
   return launchOnRising <= launchOnFalling;
 }
 

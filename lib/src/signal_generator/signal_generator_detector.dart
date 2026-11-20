@@ -44,6 +44,7 @@ class SignalGeneratorDetector extends ChangeNotifier {
   bool _busy = false;
   bool _disposed = false;
   Timer? _timer;
+  Future<void>? _runningCheck;
 
   bool get isDetected => _isDetected;
 
@@ -79,6 +80,12 @@ class SignalGeneratorDetector extends ChangeNotifier {
 
   Future<void> checkNow() async {
     if (_disposed || _paused || _busy) return;
+    final check = _runCheck();
+    _runningCheck = check;
+    await check;
+  }
+
+  Future<void> _runCheck() async {
     _busy = true;
     try {
       await _detect();
@@ -87,6 +94,28 @@ class SignalGeneratorDetector extends ChangeNotifier {
       if (!_disposed && !_paused) {
         _schedule(interval);
       }
+    }
+  }
+
+  /// Stops probing and waits for an in-flight port check to finish.
+  ///
+  /// A check opens the serial port on its own; if the application exits while
+  /// one is still running, the kernel can block releasing the tty. Waiting
+  /// here lets the port close while its owner is still alive.
+  Future<void> stopAndWait({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    setPaused(true);
+    // Make an in-flight probe finish now instead of waiting for its device
+    // timeout; closing its port here keeps the process from exiting while the
+    // port is still open.
+    service.abortProbe();
+    final running = _runningCheck;
+    if (running == null) return;
+    try {
+      await running.timeout(timeout);
+    } catch (_) {
+      // A stuck probe must not block application shutdown.
     }
   }
 

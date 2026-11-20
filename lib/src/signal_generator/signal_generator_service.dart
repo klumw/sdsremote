@@ -46,6 +46,7 @@ class SignalGeneratorService extends ChangeNotifier
   late final SiggenScpiInterpreter _scpi;
 
   SiggenDriver? _driver;
+  SiggenDriver? _probeDriver;
   String? _port;
   Jds6600DeviceInfo? _deviceInfo;
   Jds6600ChannelState _ch1 = const Jds6600ChannelState();
@@ -154,6 +155,20 @@ class SignalGeneratorService extends ChangeNotifier
     }
   }
 
+  /// Closes an in-flight [testConnection] probe immediately.
+  ///
+  /// Detection runs outside the service queue so it never disturbs a
+  /// connected port. During shutdown, waiting for a probe that is talking to
+  /// an unresponsive device would otherwise delay the close by seconds, and
+  /// exiting while the probe still holds the serial port can block the
+  /// process in the kernel's tty teardown.
+  void abortProbe() {
+    final driver = _probeDriver;
+    _probeDriver = null;
+    if (driver == null) return;
+    unawaited(driver.close().catchError((_) {}));
+  }
+
   /// Tests a port without disturbing a connection to a different port.
   Future<String> testConnection(String portName) async {
     if (isConnected && _port == portName) {
@@ -168,6 +183,7 @@ class SignalGeneratorService extends ChangeNotifier
     }
 
     final driver = _driverFactory(portName);
+    _probeDriver = driver;
     try {
       await driver.open();
       final info = await driver.readDeviceInfo();
@@ -175,6 +191,7 @@ class SignalGeneratorService extends ChangeNotifier
     } catch (e) {
       return 'FAILURE: $e';
     } finally {
+      if (identical(_probeDriver, driver)) _probeDriver = null;
       try {
         await driver.close();
       } catch (_) {}
