@@ -110,6 +110,9 @@ import '../data_logger/data_logger_report.dart';
 import '../calculator/calculator_shortcut.dart';
 import '../calculator/calculator_window_launcher.dart';
 import '../calculator/calculator_window_protocol.dart';
+import '../screenshot/clipboard_image_service.dart';
+import '../screenshot/screenshot_destination.dart';
+import '../screenshot/screenshot_shortcut.dart';
 import '../bode/bode_csv_writer.dart';
 import '../bode/bode_models.dart';
 import '../bode/bode_plot_service.dart';
@@ -160,6 +163,7 @@ part 'home_page_snapshots.dart';
 part 'home_page_reference.dart';
 part 'home_page_capture_tools.dart';
 part 'home_page_save_export.dart';
+part 'home_page_screenshots.dart';
 part 'home_page_init_config.dart';
 part 'home_page_ai_service.dart';
 part 'home_page_ai_signal_generator.dart';
@@ -244,6 +248,14 @@ class _OsciHomePageState extends State<OsciHomePage>
   // Engineering calculator OS window (configurable, default Ctrl+R).
   CalculatorWindowLauncher? _calculatorWindowLauncher;
   CalculatorShortcut _calculatorShortcut = CalculatorShortcut.defaultShortcut;
+
+  // Screenshot hotkey (configurable, default Ctrl+Shift+S) and its target.
+  ScreenshotShortcut _screenshotShortcut = ScreenshotShortcut.defaultShortcut;
+  ScreenshotDestination _screenshotDestination =
+      ScreenshotDestination.defaultDestination;
+
+  /// Prevents overlapping captures from racing on the same file name.
+  bool _screenshotCaptureInProgress = false;
 
   // AI
   String _aiProvider = '';
@@ -778,6 +790,7 @@ class _OsciHomePageState extends State<OsciHomePage>
     HardwareKeyboard.instance.addHandler(_onGlobalKeyEvent);
     unawaited(_loadCalculatorShortcut());
     unawaited(_loadSignalGeneratorShortcut());
+    unawaited(_loadScreenshotSettings());
     // Drop the cached instrument when a fatal USB error invalidates the
     // shared connection, so a replug can reconnect without an app restart.
     Vxi11Instrument.onUsbConnectionLost = _onUsbConnectionLost;
@@ -1075,11 +1088,13 @@ class _OsciHomePageState extends State<OsciHomePage>
   }
 
   /// Global shortcut: the configured combination opens or focuses the signal
-  /// generator window.
+  /// generator window, and the screenshot shortcut captures the visible
+  /// diagram panel.
   ///
   /// The shortcut is intentionally not exposed as a toolbar button.
   bool _onGlobalKeyEvent(KeyEvent event) {
     if (_handleCalculatorShortcut(event)) return true;
-    return _handleSignalGeneratorShortcut(event);
+    if (_handleSignalGeneratorShortcut(event)) return true;
+    return _handleScreenshotShortcut(event);
   }
 }

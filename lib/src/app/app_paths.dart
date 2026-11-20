@@ -8,6 +8,8 @@ import 'dart:io';
 ///
 /// File-type-specific subdirectories within the working directory:
 ///   screenshots/reports/ Control Panel screenshot PDF reports
+///   `screenshots/<panel>/` PNG screenshots of the diagram panels
+///                        (control, waveform, digital, logger, bode)
 ///   profiles/           Instrument profile (.lss) files
 ///   waveform/csv/       Waveform data CSV files (save & reference load)
 ///   waveform/reports/   Waveform PDF measurement reports
@@ -45,6 +47,17 @@ class AppPaths {
   /// `  <app working dir>/screenshots/reports  `
   static Directory get screenshotReportsDirectory =>
       Directory('${defaultSaveDirectory.path}${_sep}screenshots${_sep}reports');
+
+  /// `  <app working dir>/screenshots  `
+  static Directory get screenshotsDirectory =>
+      Directory('${defaultSaveDirectory.path}${_sep}screenshots');
+
+  /// `  <app working dir>/screenshots/<panel>  `
+  ///
+  /// [panel] is one of `control`, `waveform`, `digital`, `logger` or `bode`.
+  /// The screenshot hotkey stores numbered PNG files here.
+  static Directory panelScreenshotsDirectory(String panel) =>
+      Directory('${screenshotsDirectory.path}$_sep$panel');
 
   /// `  <app working dir>/profiles  `
   static Directory get profilesDirectory =>
@@ -149,6 +162,9 @@ class AppPaths {
 
   static Future<Directory> getOrCreateScreenshotReportsDir() =>
       ensureDirectoryExists(screenshotReportsDirectory);
+
+  static Future<Directory> getOrCreatePanelScreenshotsDir(String panel) =>
+      ensureDirectoryExists(panelScreenshotsDirectory(panel));
 
   static Future<Directory> getOrCreateProfilesDir() =>
       ensureDirectoryExists(profilesDirectory);

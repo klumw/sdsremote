@@ -1,5 +1,7 @@
 #include "my_application.h"
 
+#include <string.h>
+
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
@@ -8,6 +10,95 @@
 #include "flutter/generated_plugin_registrant.h"
 
 #include "desktop_multi_window/desktop_multi_window_plugin.h"
+
+// Method channel that copies raw RGBA image data to the system clipboard.
+// Flutter's services Clipboard API only supports text.
+static FlMethodChannel* g_clipboard_channel = nullptr;
+
+static void clipboard_method_call_cb(FlMethodChannel* channel,
+                                     FlMethodCall* method_call,
+                                     gpointer user_data) {
+  (void)channel;
+  (void)user_data;
+
+  if (g_strcmp0(fl_method_call_get_name(method_call), "setImage") != 0) {
+    fl_method_call_respond_not_implemented(method_call, nullptr);
+    return;
+  }
+
+  FlValue* args = fl_method_call_get_args(method_call);
+  if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    fl_method_call_respond_error(method_call, "invalid_arguments",
+                                 "Expected a map with width, height and bytes.",
+                                 nullptr, nullptr);
+    return;
+  }
+
+  FlValue* width_value = fl_value_lookup_string(args, "width");
+  FlValue* height_value = fl_value_lookup_string(args, "height");
+  FlValue* bytes_value = fl_value_lookup_string(args, "bytes");
+  if (width_value == nullptr ||
+      fl_value_get_type(width_value) != FL_VALUE_TYPE_INT ||
+      height_value == nullptr ||
+      fl_value_get_type(height_value) != FL_VALUE_TYPE_INT ||
+      bytes_value == nullptr ||
+      fl_value_get_type(bytes_value) != FL_VALUE_TYPE_UINT8_LIST) {
+    fl_method_call_respond_error(method_call, "invalid_arguments",
+                                 "width, height and bytes are required.",
+                                 nullptr, nullptr);
+    return;
+  }
+
+  const gint64 width = fl_value_get_int(width_value);
+  const gint64 height = fl_value_get_int(height_value);
+  const size_t length = fl_value_get_length(bytes_value);
+  if (width <= 0 || height <= 0 || width > 20000 || height > 20000 ||
+      length < (size_t)width * (size_t)height * 4) {
+    fl_method_call_respond_error(method_call, "invalid_arguments",
+                                 "Invalid image dimensions or data length.",
+                                 nullptr, nullptr);
+    return;
+  }
+
+  GdkPixbuf* pixbuf =
+      gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, (int)width, (int)height);
+  if (pixbuf == nullptr) {
+    fl_method_call_respond_error(method_call, "clipboard_error",
+                                 "Could not allocate the clipboard image.",
+                                 nullptr, nullptr);
+    return;
+  }
+
+  // Flutter sends RGBA rows without padding; GdkPixbuf may align rows.
+  const guchar* source = fl_value_get_uint8_list(bytes_value);
+  guchar* pixels = gdk_pixbuf_get_pixels(pixbuf);
+  const size_t rowstride = (size_t)gdk_pixbuf_get_rowstride(pixbuf);
+  const size_t source_stride = (size_t)width * 4;
+  for (gint64 y = 0; y < height; ++y) {
+    memcpy(pixels + (size_t)y * rowstride,
+           source + (size_t)y * source_stride, source_stride);
+  }
+
+  GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+  gtk_clipboard_set_image(clipboard, pixbuf);
+  g_object_unref(pixbuf);
+
+  fl_method_call_respond_success(method_call, nullptr, nullptr);
+}
+
+// Registers the clipboard channel on the main Flutter engine.
+static void register_clipboard_channel(FlView* view) {
+  FlEngine* engine = fl_view_get_engine(view);
+  if (engine == nullptr) {
+    return;
+  }
+  FlBinaryMessenger* messenger = fl_engine_get_binary_messenger(engine);
+  FlMethodCodec* codec = FL_METHOD_CODEC(fl_standard_method_codec_new());
+  g_clipboard_channel =
+      fl_method_channel_new(messenger, "sdsremote/clipboard", codec);
+  fl_method_channel_set_method_call_handler(
+      g_clipboard_channel, clipboard_method_call_cb, nullptr, nullptr);
+}
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -171,6 +262,7 @@ static void my_application_activate(GApplication* application) {
   g_main_window = window;
 
   FlView* view = fl_view_new(project);
+  register_clipboard_channel(view);
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
   // for transparent.

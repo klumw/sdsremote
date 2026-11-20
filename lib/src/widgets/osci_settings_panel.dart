@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../calculator/calculator_shortcut.dart';
+import '../screenshot/screenshot_destination.dart';
+import '../screenshot/screenshot_shortcut.dart';
 import '../signal_generator/signal_generator_shortcut.dart';
 
 /// Fixed width of the settings panel, shared with the centering code.
@@ -43,6 +45,10 @@ class SettingsPanel extends StatefulWidget {
   final ValueChanged<String>? onSignalGeneratorShortcutChanged;
   final String calculatorShortcut;
   final ValueChanged<String>? onCalculatorShortcutChanged;
+  final String screenshotShortcut;
+  final ValueChanged<String>? onScreenshotShortcutChanged;
+  final String screenshotDestination;
+  final ValueChanged<String>? onScreenshotDestinationChanged;
   final List<String> providerNames;
   final String selectedProvider;
   final String aiApiToken;
@@ -64,6 +70,10 @@ class SettingsPanel extends StatefulWidget {
     this.onSignalGeneratorShortcutChanged,
     this.calculatorShortcut = 'ctrl_r',
     this.onCalculatorShortcutChanged,
+    this.screenshotShortcut = 'ctrl_shift_s',
+    this.onScreenshotShortcutChanged,
+    this.screenshotDestination = 'file',
+    this.onScreenshotDestinationChanged,
     required this.providerNames,
     required this.selectedProvider,
     required this.aiApiToken,
@@ -88,6 +98,8 @@ class _SettingsPanelState extends State<SettingsPanel> {
   late String _signalGenerator;
   late String _signalGeneratorShortcut;
   late String _calculatorShortcut;
+  late String _screenshotShortcut;
+  late String _screenshotDestination;
 
   @override
   void initState() {
@@ -105,6 +117,12 @@ class _SettingsPanelState extends State<SettingsPanel> {
     ).id;
     _calculatorShortcut = CalculatorShortcut.fromPreference(
       widget.calculatorShortcut,
+    ).id;
+    _screenshotShortcut = ScreenshotShortcut.fromPreference(
+      widget.screenshotShortcut,
+    ).id;
+    _screenshotDestination = ScreenshotDestination.fromPreference(
+      widget.screenshotDestination,
     ).id;
   }
 
@@ -125,6 +143,16 @@ class _SettingsPanelState extends State<SettingsPanel> {
     if (oldWidget.calculatorShortcut != widget.calculatorShortcut) {
       _calculatorShortcut = CalculatorShortcut.fromPreference(
         widget.calculatorShortcut,
+      ).id;
+    }
+    if (oldWidget.screenshotShortcut != widget.screenshotShortcut) {
+      _screenshotShortcut = ScreenshotShortcut.fromPreference(
+        widget.screenshotShortcut,
+      ).id;
+    }
+    if (oldWidget.screenshotDestination != widget.screenshotDestination) {
+      _screenshotDestination = ScreenshotDestination.fromPreference(
+        widget.screenshotDestination,
       ).id;
     }
     if (oldWidget.ipAddress != widget.ipAddress) {
@@ -288,6 +316,17 @@ class _SettingsPanelState extends State<SettingsPanel> {
                         ),
                         const SizedBox(height: 16),
                         _buildCalculatorShortcutDropdown(),
+                        const SizedBox(height: 16),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: _buildScreenshotShortcutDropdown()),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: _buildScreenshotDestinationDropdown(),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 16),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -554,6 +593,106 @@ class _SettingsPanelState extends State<SettingsPanel> {
             final shortcut = CalculatorShortcut.byId(value);
             setState(() => _calculatorShortcut = shortcut.id);
             widget.onCalculatorShortcutChanged?.call(shortcut.id);
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildScreenshotShortcutDropdown() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Screenshot Hotkey',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          key: ValueKey('screenshot-shortcut-$_screenshotShortcut'),
+          initialValue: _screenshotShortcut,
+          isExpanded: true,
+          dropdownColor: const Color(0xFF252525),
+          decoration: const InputDecoration(
+            labelText: 'Shortcut',
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            labelStyle: TextStyle(color: Colors.white70, fontSize: 14),
+            enabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.white24),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.cyanAccent),
+            ),
+            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          ),
+          items: [
+            for (final preset in ScreenshotShortcut.presets)
+              DropdownMenuItem<String>(
+                value: preset.id,
+                child: Text(preset.label),
+              ),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            final shortcut = ScreenshotShortcut.byId(value);
+            setState(() => _screenshotShortcut = shortcut.id);
+            widget.onScreenshotShortcutChanged?.call(shortcut.id);
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildScreenshotDestinationDropdown() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Screenshot Target',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          key: ValueKey('screenshot-destination-$_screenshotDestination'),
+          initialValue: _screenshotDestination,
+          isExpanded: true,
+          dropdownColor: const Color(0xFF252525),
+          decoration: const InputDecoration(
+            labelText: 'Target',
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            labelStyle: TextStyle(color: Colors.white70, fontSize: 14),
+            enabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.white24),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.cyanAccent),
+            ),
+            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          ),
+          items: [
+            for (final destination in ScreenshotDestination.values)
+              DropdownMenuItem<String>(
+                value: destination.id,
+                child: Text(destination.label),
+              ),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            final destination = ScreenshotDestination.fromPreference(value);
+            setState(() => _screenshotDestination = destination.id);
+            widget.onScreenshotDestinationChanged?.call(destination.id);
           },
         ),
       ],

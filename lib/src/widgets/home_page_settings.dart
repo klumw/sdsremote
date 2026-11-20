@@ -45,6 +45,23 @@ extension _HomeSettings on _OsciHomePageState {
         _setState(() => _calculatorShortcut = shortcut);
         await AppPreferences.setString('calculator_shortcut', shortcut.id);
       },
+      screenshotShortcut: _screenshotShortcut.id,
+      onScreenshotShortcutChanged: (value) async {
+        final shortcut = ScreenshotShortcut.byId(value);
+        if (shortcut.id == _screenshotShortcut.id) return;
+        _setState(() => _screenshotShortcut = shortcut);
+        await AppPreferences.setString('screenshot_shortcut', shortcut.id);
+      },
+      screenshotDestination: _screenshotDestination.id,
+      onScreenshotDestinationChanged: (value) async {
+        final destination = ScreenshotDestination.fromPreference(value);
+        if (destination == _screenshotDestination) return;
+        _setState(() => _screenshotDestination = destination);
+        await AppPreferences.setString(
+          'screenshot_destination',
+          destination.id,
+        );
+      },
       providerNames: providerConfigs.map((c) => c.providerName).toList(),
       selectedProvider: _aiProvider,
       aiApiToken: _aiApiToken,

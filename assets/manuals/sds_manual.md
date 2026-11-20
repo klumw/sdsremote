@@ -313,6 +313,39 @@ The selection is restored on the next launch.
 There is no toolbar button: the window is available only through the configured shortcut while a generator is selected and detected.
 The shortcut is ignored while a macro is playing.
 
+### 3.11 Screenshot Hotkey
+
+The screenshot hotkey captures the diagram of the panel that is currently visible. It is **Ctrl+Shift+S** by default. In **Settings → Screenshot Hotkey → Shortcut** choose one of:
+
+| Shortcut | Notes |
+|:---------|:------|
+| `Ctrl` + `Shift` + `S` | Default |
+| `Ctrl` + `Alt` + `S` | Mnemonic alternative |
+| `Ctrl` + `Shift` + `P` | Alternative if Ctrl+Shift+S is reserved by the desktop |
+| `F11` | Keyboard-only alternative |
+
+**Settings → Screenshot Target** selects what happens to the capture:
+
+| Target | Behavior |
+|:-------|:---------|
+| Save to file | Writes a PNG file under `screenshots/<panel>/` in the application directory |
+| Copy to clipboard | Copies the image to the operating-system clipboard, ready to paste into an image editor or document |
+
+The captured content depends on the visible panel:
+
+| Panel | Captured content |
+|:------|:-----------------|
+| Control Panel | The oscilloscope screenshot only, not the control panel itself |
+| Acquire Waveform — Time domain | The waveform chart |
+| Acquire Waveform — Spectrum | The currently displayed spectrum plot |
+| Digital | The digital channel (data-line) chart |
+| Data Logger | The logging chart with its legend |
+| Bode Plot | The Bode plot diagram |
+
+Saved files are always named `screenshot.png`, `screenshot(1).png`, `screenshot(2).png` and so on; the application does not ask for a file name and never overwrites an existing file. The panel folders are `control`, `waveform`, `digital`, `logger` and `bode`, for example `screenshots/waveform/screenshot(1).png`.
+
+When no capturable diagram is visible — for example on the welcome screen or in another panel — the hotkey shows a short message and does nothing else. The shortcut and the target are restored on the next launch.
+
 ---
 
 ## 4. AI System
@@ -2468,6 +2501,7 @@ The directory is OS specific:
 | :-------- | :-------- |
 | `preferences` | Application settings, including the AI API token in plain text |
 | `screenshots/reports` | Control Panel screenshot PDF reports |
+| `screenshots/<panel>` | PNG screenshots taken with the screenshot hotkey (`control`, `waveform`, `digital`, `logger`, `bode`) |
 | `waveform/csv` | Waveform CSV data |
 | `waveform/reports` | Waveform PDF measurement reports |
 | `waveform/exports` | Waveform export files (PWL, WAV, VCD) |
