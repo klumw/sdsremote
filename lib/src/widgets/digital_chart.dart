@@ -79,7 +79,7 @@ class DigitalChart extends StatefulWidget {
 class _DigitalChartState extends State<DigitalChart> {
   /// Zoom range applied by the mouse wheel.
   static const double minZoom = 1.0;
-  static const double maxZoom = 4.0;
+  static const double maxZoom = 16.0;
 
   /// Scroll distance (logical pixels) that multiplies the zoom by 1.25.
   static const double _scrollNotch = 120.0;

@@ -47,6 +47,12 @@ Send commands and ask questions about oscilloscope functionality using natural-l
 
 ![AI chat interface](docs/sdsremote_ai.png)
 
+### Digital Analyzer
+
+4-channel oscilloscopes with a logic analyzer can utilize the Digital Analyzer panel. In addition to protocol decoding, the analyzer provides assistance with the measurement and troubleshooting of digital signals.
+
+![Digital Analyzer](docs/sdsremote_da.png)
+
 ### Device profile management
 
 Save and restore oscilloscope configurations using `.lss` profile files.

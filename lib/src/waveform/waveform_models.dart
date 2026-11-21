@@ -255,7 +255,8 @@ String formatOffsetDivisions(double div) {
 
 /// State for waveform zoom and pan.
 ///
-/// [zoomFactor] ranges from 1.0 (no zoom) to 4.0 (maximum magnification).
+/// [zoomFactor] is 1.0 when not zoomed; each view clamps it to its own
+/// maximum (4.0 in the analog waveform view, 16.0 in the Digital panel).
 /// [panX] and [panY] range from 0.0 to 1.0, with 0.5 being the center.
 class ZoomState {
   final double zoomFactor;

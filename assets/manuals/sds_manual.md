@@ -1714,7 +1714,7 @@ The header above the chart summarizes the acquisition:
 ### 9.3 Chart Controls
 
 * **Lane labels** — the gutter on the left lists D0–D15 in the channel color; hidden lines are dimmed. A custom label appears as a badge next to the lane.
-* **Wheel zoom** — the mouse wheel zooms the time axis between 1× and 4× (scroll up = zoom in, scroll down = zoom out). While zoomed, a horizontal pan slider appears below the chart and dragging the chart horizontally pans the visible time window.
+* **Wheel zoom** — the mouse wheel zooms the time axis between 1× and 16× (scroll up = zoom in, scroll down = zoom out). While zoomed, a horizontal pan slider appears below the chart and dragging the chart horizontally pans the visible time window.
 * **Lane drag** — dragging a data lane up or down moves that line to another row. The lane positions are restored on the next start.
 * **Hover measurement** — hovering a data lane marks the high and low phase of the period under the pointer with dashed guides and labels their durations; a summary line reports the frequency and the duty cycle. When a decode is active, the decoded value at that time is appended.
 * **Decode hover** — hovering a decode badge highlights it and shows the decoded value and the bit width in a tooltip.
@@ -1781,6 +1781,9 @@ The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digita
 * Badge widths follow the decoded item's time span; hover a badge to highlight it and show the value and bit width. Hovering a data lane also appends the decoded value at the pointer position to the period measurement.
 * The decode strip uses one row per protocol; SPI uses a separate row for MOSI and MISO.
 * Decoding runs on the transferred record, not only on the visible window. If the bus clock is too fast for the scope's sample rate, the decode can be incomplete or inaccurate; increase the sample rate or timebase and refresh.
+
+**Capturing a single protocol message**
+Connect a probe to the data/cs line (e.g., on Channel 1), set the trigger edge mode and level to match the signal start, and press "Trigger Single." When signal start is detected, the oscilloscope will switch to "Stop" mode; you can then capture the signal by clicking "Refresh" in the digital panel.
 
 ### 9.6 Digital Panel AI Assistant
 
