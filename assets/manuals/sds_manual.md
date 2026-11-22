@@ -617,6 +617,8 @@ Profile loading is supported in macro scripts via the `loadProfile` command (see
 When macro recording is active, loading a profile through the [Profiles panel](#51-profiles-panel) automatically appends a `loadProfile` command to the macro script,  
 making it easy to include profile restoration in automated workflows.
 
+---
+
 ## 6. Data Logger
 
 The **Data Logger** records oscilloscope measurement parameters over time, plots them on a real-time chart, and generates PDF reports.  
@@ -797,6 +799,8 @@ Probe dividers are displayed in the configuration dialog after the initial query
 The dividers of all channels with selected measurements are queried and shown.
 
 Gain (dB) always uses the CH1 and CH2 probe dividers, regardless of how many channels the instrument has.
+
+---
 
 ## 7. Macro Recorder
 
@@ -1267,6 +1271,8 @@ The chat stays open, including its complete history, when the editor is closed a
 The Waveform Acquisition feature captures waveform data from the connected oscilloscope and displays it as an interactive chart.  
 The waveform display supports cursor measurements, zoom and pan controls, [reference waveform](#86-reference-waveforms) overlays, and export of a PDF measurement report together with CSV data.
 
+---
+
 ### 8.1 Acquiring Waveforms
 
 1. Ensure the oscilloscope is connected and online.
@@ -1675,7 +1681,9 @@ Read-only queries, such as the current volts/div or a live measurement, are exec
 
 When a JDS6600 or FY6900 is configured and connected, the assistant can control the signal generator under the same routing rule as the AI Chat, except that the bare word **Generator** is not accepted ([4.3 Signal Generator Control](#signal-generator-control)). The generator keyword selects the generator but does not replace the confirmation step. Without a signal-generator keyword, a request such as “frequency on channel 1” refers to the oscilloscope.
 
-## 9. Digital Panel
+---
+
+## 9. Digital Panel (only 4-channel oscilloscopes with Siglent Logic Analyzer)
 
 The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C and SPI traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
 
@@ -2830,7 +2838,6 @@ The following are not supported and return -113:
 * Channel suffixes other than `1` or `2` (returns -114)
 
 ---
-
 
 ## 17. Support and Feedback
 

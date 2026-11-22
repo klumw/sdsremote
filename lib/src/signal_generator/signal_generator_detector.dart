@@ -152,6 +152,13 @@ class SignalGeneratorDetector extends ChangeNotifier {
     try {
       final ports = await _listPorts();
       for (final port in ports) {
+        // Only probe the supported CH340 bridges. Opening every serial port
+        // can block the UI isolate for tens of seconds on unrelated devices
+        // (for example a CDC-ACM debug probe that waits for the host), which
+        // also freezes window close handling. The remembered port above is
+        // always tried, so a generator with a different bridge still works
+        // after it has been found once.
+        if (!port.isCh340) continue;
         if (!candidates.contains(port.name)) candidates.add(port.name);
       }
     } catch (_) {
@@ -164,7 +171,7 @@ class SignalGeneratorDetector extends ChangeNotifier {
         final result = await service.testConnection(port);
         if (!result.startsWith('SUCCESS')) continue;
 
-        await service.connect(port);
+        await _connectAfterProbe(port);
         await service.refreshDeviceInfo();
         final identity = await service.executeScpi('*IDN?');
         if (identity != null && _matchesIdentity(identity)) {
@@ -186,6 +193,38 @@ class SignalGeneratorDetector extends ChangeNotifier {
 
   bool _matchesIdentity(String identity) =>
       identity.toUpperCase().contains(identityToken.toUpperCase());
+
+  /// Connects to a port that just answered the identity probe.
+  ///
+  /// Closing the probe port kills its reader isolate asynchronously; the tty
+  /// stays busy (TIOCEXCL) until that isolate exits, so an immediate reopen
+  /// can fail with EBUSY. Retry briefly while the detector is still active.
+  Future<void> _connectAfterProbe(String port) async {
+    const retryDelays = [
+      Duration.zero,
+      Duration(milliseconds: 100),
+      Duration(milliseconds: 150),
+      Duration(milliseconds: 250),
+      Duration(milliseconds: 250),
+      Duration(milliseconds: 250),
+    ];
+    Object? lastError;
+    for (final delay in retryDelays) {
+      if (delay > Duration.zero) {
+        await Future<void>.delayed(delay);
+      }
+      if (_disposed || _paused) {
+        throw StateError('Signal generator detection stopped');
+      }
+      try {
+        await service.connect(port);
+        return;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ?? StateError('Could not connect to $port');
+  }
 
   void _setDetected(bool detected, String? port, String? identity) {
     final changed =

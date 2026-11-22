@@ -201,7 +201,13 @@ void main() {
   test('detects an FY6900 via the identity token', () async {
     final detector = SignalGeneratorDetector(
       service: service,
-      listPorts: () async => const [SerialPortInfo(name: '/dev/ttyUSB0')],
+      listPorts: () async => const [
+        SerialPortInfo(
+          name: '/dev/ttyUSB0',
+          vendorId: 0x1A86,
+          productId: 0x7523,
+        ),
+      ],
       interval: const Duration(hours: 1),
       identityToken: 'FY6900',
     );

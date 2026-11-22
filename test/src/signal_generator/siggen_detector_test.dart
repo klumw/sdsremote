@@ -18,7 +18,13 @@ void main() {
     );
     detector = SignalGeneratorDetector(
       service: service,
-      listPorts: () async => const [SerialPortInfo(name: '/dev/ttyUSB0')],
+      listPorts: () async => const [
+        SerialPortInfo(
+          name: '/dev/ttyUSB0',
+          vendorId: 0x1A86,
+          productId: 0x7523,
+        ),
+      ],
       interval: const Duration(hours: 1),
     );
   });
@@ -57,5 +63,27 @@ void main() {
     detector.stop();
 
     expect(detector.isDetected, isFalse);
+  });
+
+  test('skips ports that are not CH340 adapters', () async {
+    detector.dispose();
+    detector = SignalGeneratorDetector(
+      service: service,
+      listPorts: () async => const [
+        // Espressif debug probe: opening it can block for many seconds.
+        SerialPortInfo(
+          name: '/dev/ttyACM0',
+          vendorId: 0x303A,
+          productId: 0x1001,
+        ),
+      ],
+      interval: const Duration(hours: 1),
+    );
+
+    await detector.checkNow();
+    detector.stop();
+
+    expect(detector.isDetected, isFalse);
+    expect(transport.sentCommands, isEmpty);
   });
 }

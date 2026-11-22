@@ -234,6 +234,10 @@ class _OsciHomePageState extends State<OsciHomePage>
   // Signal generator selection (Settings → Signal Generator).
   String _signalGenerator = 'none';
 
+  /// Guards the close handler against re-entry. `windowManager.close()` emits
+  /// another native close event after the interceptor is disabled.
+  bool _closing = false;
+
   /// Device profiles loaded from `assets/devices` at application start.
   DeviceProfileStore? _deviceProfileStore;
 
@@ -889,9 +893,26 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   @override
   void onWindowClose() async {
+    // window_manager emits a close event for every native close request. This
+    // handler calls windowManager.close() after disabling the interceptor,
+    // which emits a second close event. Without this guard the teardown runs
+    // twice and repeats dialogs and serial cleanup while the window is
+    // already being destroyed.
+    if (_closing) return;
+    _closing = true;
+
+    // Timing diagnostics: a close that stalls here leaves the window visible
+    // for seconds. The elapsed values are logged at DEBUG level.
+    final closeWatch = Stopwatch()..start();
+    final closeLog = AppLogger(agentName: 'Shutdown', toolName: 'close');
+    closeLog.debug('Close requested');
+
     // Close the signal-generator child window first; otherwise its engine can
     // keep the process alive after the main window is gone.
     await _sigGenWindowCoordinator.closeWindow();
+    closeLog.debug(
+      'Child windows closed after ${closeWatch.elapsedMilliseconds} ms',
+    );
 
     // If a macro has unsaved changes, prompt the user before closing.
     if (mounted && _isMacroModified) {
@@ -906,12 +927,16 @@ class _OsciHomePageState extends State<OsciHomePage>
           await _saveMacro();
           // If the save was cancelled (e.g. filename dialog dismissed),
           // abort the close.
-          if (_isMacroModified) return;
+          if (_isMacroModified) {
+            _closing = false;
+            return;
+          }
           break;
         case UnsavedMacroAction.discard:
           break;
         case null:
           // User cancelled — keep the app open.
+          _closing = false;
           return;
       }
     }
@@ -936,6 +961,7 @@ class _OsciHomePageState extends State<OsciHomePage>
     // flutter_controller_ = nullptr (engine shutdown) → PostQuitMessage(0)
     // — the proper, fast shutdown path.
     _stopBodeIfRunning();
+    closeLog.debug('Stopping the generator detector');
     // Stop the generator detector and close its serial port before the window
     // is destroyed. The detector probes the port every few seconds and the
     // connected service polls it every second; if the process exits while a
@@ -943,25 +969,42 @@ class _OsciHomePageState extends State<OsciHomePage>
     // closing the tty (tty_wait_until_sent) and the process stays alive for
     // tens of seconds after the window is gone.
     await _sigGenDetector?.stopAndWait();
+    closeLog.debug(
+      'Generator detector stopped after ${closeWatch.elapsedMilliseconds} ms',
+    );
     final sigGen = _sigGenService;
     if (sigGen != null) {
+      closeLog.debug('Disconnecting the generator');
       try {
         await sigGen.disconnect().timeout(const Duration(seconds: 2));
       } catch (_) {
         // Never block the close on a misbehaving serial port.
       }
     }
+    closeLog.debug(
+      'Generator disconnected after ${closeWatch.elapsedMilliseconds} ms',
+    );
     // Remember the window geometry and the digital annotations for the next
     // launch.
+    closeLog.debug('Saving the window state');
     await WindowStateStore.save();
+    closeLog.debug(
+      'Window state saved after ${closeWatch.elapsedMilliseconds} ms',
+    );
     try {
       await _persistDigitalAnnotations();
     } catch (_) {
       // Never block the close on a persistence failure.
     }
+    closeLog.debug(
+      'Annotations saved after ${closeWatch.elapsedMilliseconds} ms',
+    );
     // The generator outputs are deliberately left in their current state:
     // shutting them off here would also switch the channels off on the next
     // application start.
+    closeLog.debug(
+      'Closing the main window after ${closeWatch.elapsedMilliseconds} ms',
+    );
     await windowManager.setPreventClose(false);
     await windowManager.close();
   }
