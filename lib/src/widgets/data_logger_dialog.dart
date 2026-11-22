@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import '../data_logger/data_logger_models.dart';
 import '../data_logger/data_logger_statistics.dart';
 import 'animated_sync_icon.dart';
+import 'section_frame.dart';
 
 // =============================================================================
 // Data Logger Dialog
@@ -728,106 +729,110 @@ class _DataLoggerDialogState extends State<DataLoggerDialog> {
           const SizedBox(height: 16),
 
           // ---- Sampling Interval ----
-          _buildSectionTitle('Sampling Interval'),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: SliderTheme(
-                  data: SliderThemeData(
-                    trackHeight: 4,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 8,
+          SectionFrame(
+            title: 'Sampling Interval',
+            child: Row(
+              children: [
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderThemeData(
+                      trackHeight: 4,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 8,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 14,
+                      ),
+                      activeTrackColor: Colors.cyanAccent,
+                      inactiveTrackColor: Colors.white24,
+                      thumbColor: Colors.cyanAccent,
+                      valueIndicatorColor: const Color(0xFF172A45),
+                      valueIndicatorTextStyle: const TextStyle(
+                        color: Colors.white,
+                      ),
                     ),
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 14,
+                    child: Slider(
+                      value: _intervalSeconds,
+                      min: 10,
+                      max: 60,
+                      divisions: 5,
+                      label: '${_intervalSeconds.round()} s',
+                      onChanged: (v) {
+                        setState(() => _intervalSeconds = v);
+                        _emitConfig();
+                      },
                     ),
-                    activeTrackColor: Colors.cyanAccent,
-                    inactiveTrackColor: Colors.white24,
-                    thumbColor: Colors.cyanAccent,
-                    valueIndicatorColor: const Color(0xFF172A45),
-                    valueIndicatorTextStyle: const TextStyle(
-                      color: Colors.white,
-                    ),
-                  ),
-                  child: Slider(
-                    value: _intervalSeconds,
-                    min: 10,
-                    max: 60,
-                    divisions: 5,
-                    label: '${_intervalSeconds.round()} s',
-                    onChanged: (v) {
-                      setState(() => _intervalSeconds = v);
-                      _emitConfig();
-                    },
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 50,
-                child: Text(
-                  '${_intervalSeconds.round()} s',
-                  style: const TextStyle(
-                    color: Colors.cyanAccent,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ),
-            ],
+                SizedBox(
+                  width: 64,
+                  child: Text(
+                    '${_intervalSeconds.round()} s',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: Colors.cyanAccent,
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
 
           // ---- Recording Duration ----
-          _buildSectionTitle('Recording Duration'),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: SliderTheme(
-                  data: SliderThemeData(
-                    trackHeight: 4,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 8,
+          SectionFrame(
+            title: 'Recording Duration',
+            child: Row(
+              children: [
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderThemeData(
+                      trackHeight: 4,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 8,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 14,
+                      ),
+                      activeTrackColor: Colors.cyanAccent,
+                      inactiveTrackColor: Colors.white24,
+                      thumbColor: Colors.cyanAccent,
+                      valueIndicatorColor: const Color(0xFF172A45),
+                      valueIndicatorTextStyle: const TextStyle(
+                        color: Colors.white,
+                      ),
                     ),
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 14,
+                    child: Slider(
+                      value: _durationIndex.toDouble(),
+                      min: 0,
+                      max: (_durationPresetsMinutes.length - 1).toDouble(),
+                      divisions: _durationPresetsMinutes.length - 1,
+                      label: _formatDuration(
+                        _durationPresetsMinutes[_durationIndex],
+                      ),
+                      onChanged: (v) {
+                        setState(() => _durationIndex = v.round());
+                        _emitConfig();
+                      },
                     ),
-                    activeTrackColor: Colors.cyanAccent,
-                    inactiveTrackColor: Colors.white24,
-                    thumbColor: Colors.cyanAccent,
-                    valueIndicatorColor: const Color(0xFF172A45),
-                    valueIndicatorTextStyle: const TextStyle(
-                      color: Colors.white,
-                    ),
-                  ),
-                  child: Slider(
-                    value: _durationIndex.toDouble(),
-                    min: 0,
-                    max: (_durationPresetsMinutes.length - 1).toDouble(),
-                    divisions: _durationPresetsMinutes.length - 1,
-                    label: _formatDuration(
-                      _durationPresetsMinutes[_durationIndex],
-                    ),
-                    onChanged: (v) {
-                      setState(() => _durationIndex = v.round());
-                      _emitConfig();
-                    },
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 80,
-                child: Text(
-                  _formatDuration(_durationPresetsMinutes[_durationIndex]),
-                  style: const TextStyle(
-                    color: Colors.cyanAccent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ),
-            ],
+                SizedBox(
+                  width: 64,
+                  child: Text(
+                    _formatDuration(_durationPresetsMinutes[_durationIndex]),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: Colors.cyanAccent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
 
