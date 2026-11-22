@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/screen_settings.dart';
+import 'section_frame.dart';
 
 /// Fixed width of the floating display-adjustment panel.
 const double displayAdjustPanelWidth = 340;
 
 /// Approximate rendered height of the panel, used to keep it on screen.
-const double displayAdjustPanelApproximateHeight = 260;
+const double displayAdjustPanelApproximateHeight = 300;
 
 /// Floating panel for adjusting screenshot brightness and contrast.
 ///
@@ -180,7 +181,7 @@ class _DisplayAdjustPanelState extends State<DisplayAdjustPanel> {
                           valueLabel: _signedPercent(_brightness),
                           onChanged: (value) => _update(brightness: value),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 16),
                         _buildSlider(
                           label: 'Contrast',
                           value: _contrast,
@@ -263,42 +264,45 @@ class _DisplayAdjustPanelState extends State<DisplayAdjustPanel> {
     required String valueLabel,
     required ValueChanged<double> onChanged,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+    return SectionFrame(
+      title: label,
+      child: Row(
+        children: [
+          Expanded(
+            child: SliderTheme(
+              data: const SliderThemeData(
+                trackHeight: 4,
+                thumbShape: RoundSliderThumbShape(enabledThumbRadius: 8),
+                overlayShape: RoundSliderOverlayShape(overlayRadius: 14),
+                activeTrackColor: Colors.cyanAccent,
+                inactiveTrackColor: Colors.white24,
+                thumbColor: Colors.cyanAccent,
+                valueIndicatorColor: Color(0xFF172A45),
+                valueIndicatorTextStyle: TextStyle(color: Colors.white),
+              ),
+              child: Slider(
+                value: value,
+                min: min,
+                max: max,
+                label: valueLabel,
+                onChanged: onChanged,
+              ),
             ),
-            Text(
+          ),
+          SizedBox(
+            width: 64,
+            child: Text(
               valueLabel,
+              textAlign: TextAlign.right,
               style: const TextStyle(
                 color: Colors.cyanAccent,
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
               ),
             ),
-          ],
-        ),
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            activeTrackColor: Colors.cyanAccent,
-            inactiveTrackColor: Colors.white24,
-            thumbColor: Colors.cyanAccent,
-            overlayColor: Colors.cyanAccent.withValues(alpha: 0.15),
           ),
-          child: Slider(
-            value: value,
-            min: min,
-            max: max,
-            label: valueLabel,
-            onChanged: onChanged,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -49,10 +49,10 @@ class DataLoggerService {
   ///
   /// ASET changes the timebase and vertical scale. The scope keeps answering
   /// PAVA queries from the previous acquisition until a new acquisition with
-  /// the auto-set timebase has completed. With a slow timebase this takes
-  /// longer than a few seconds: measurements taken 6 s after ASET still showed
-  /// the old, clipped values, while the values 10 s after ASET were correct.
-  static const Duration _asetSettle = Duration(seconds: 10);
+  /// the auto-set timebase has completed. Keep this long enough for the new
+  /// acquisition: with a slow timebase, measurements taken 6 s after ASET
+  /// still showed the old, clipped values, while 10 s was sufficient.
+  static const Duration _asetSettle = Duration(seconds: 6);
 
   /// Expose probe divider values for UI display.
   double get probeDividerCh1 => _probeDividerCh1;
@@ -88,25 +88,37 @@ class DataLoggerService {
   /// so the UI layer can update its config copy to display the values.
   void Function()? onProbeDividersUpdated;
 
-  DataLoggerService(this._getInstrument);
+  DataLoggerService(this._getInstrument, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
+
+  /// Clock used for scheduling and point timestamps. Injectable so tests can
+  /// drive the timer-based scheduling with a fake clock.
+  final DateTime Function() _now;
 
   /// Start periodic sampling with the given [cfg].
   ///
-  /// Takes the first sample at t=0, then schedules the next sample at
-  /// exact multiples of [intervalSeconds] from the start time, up to
-  /// and including the configured duration. Uses a single-shot Timer
-  /// chain (not Timer.periodic) to prevent overlapping async calls.
+  /// Takes the first sample at t=0. That sample carries out the one-time
+  /// setup (ASET with its settle delay, probe-divider queries and measurement
+  /// priming), which may take longer than one sampling interval. The sampling
+  /// clock therefore starts only when the initial sample completes; the
+  /// following samples are taken at exact multiples of [intervalSeconds]
+  /// from that point, up to and including the configured duration. Uses a
+  /// single-shot Timer chain (not Timer.periodic) to prevent overlapping
+  /// async calls.
   /// Whether the probe dividers have been queried from the device.
   bool _probeDividersQueried = false;
 
   void start(DataLoggerConfig cfg) {
     stop();
+    _sessionId++;
     _hasStopped = false;
     _pointCount = 0;
     _asetCount = 0;
     _sampleInFlight = false;
+    _lastSampleDispatched = false;
+    _awaitingInitialSetup = true;
     _activeAlarms = {};
-    _startTime = DateTime.now();
+    _startTime = _now();
     config = cfg;
     _probeDividersQueried = false;
 
@@ -131,7 +143,7 @@ class DataLoggerService {
   /// Uses a single-shot Timer to prevent overlaps.
   void _scheduleAt(DataLoggerConfig cfg, int elapsedTarget) {
     if (_hasStopped) return;
-    final now = DateTime.now();
+    final now = _now();
     final delay =
         (elapsedTarget * 1000 - now.difference(_startTime!).inMilliseconds) /
         1000.0;
@@ -148,9 +160,20 @@ class DataLoggerService {
 
   bool _lastSampleDispatched = false;
 
+  /// True while the one-time initial setup (ASET and its settle delay, probe
+  /// divider queries and measurement priming) is still running. The sampling
+  /// clock starts only when it completes, so the setup time is not consumed
+  /// from the first sampling interval.
+  bool _awaitingInitialSetup = false;
+
+  /// Monotonic session counter. Asynchronous callbacks from a previous
+  /// recording session are ignored once the counter has changed.
+  int _sessionId = 0;
+
   /// Perform a single sample at a known elapsed time and schedule the next.
   void _sampleAtExactTime(DataLoggerConfig cfg, int elapsedTarget) {
     if (_hasStopped) return;
+    final session = _sessionId;
     if (_sampleInFlight) {
       // Do not interleave two sample sequences on the same instrument. The
       // missed target is skipped rather than silently corrupting its values.
@@ -163,12 +186,36 @@ class DataLoggerService {
       // Fire-and-forget the async SCPI work — the next sample is scheduled
       // synchronously based on elapsedTarget, not on SCPI completion.
       _doSample(cfg, elapsedTarget).whenComplete(() {
+        if (session != _sessionId) return;
         _sampleInFlight = false;
+        if (_hasStopped) return;
+        if (_awaitingInitialSetup) {
+          // The initial sample includes ASET, its settle delay and the
+          // measurement priming, which can take longer than one interval.
+          // Start the sampling clock now so the setup time does not eat the
+          // first interval and the t=interval point is not skipped.
+          _awaitingInitialSetup = false;
+          _startTime = _now();
+          final totalDuration = cfg.durationMinutes * 60;
+          if (cfg.intervalSeconds <= totalDuration) {
+            _scheduleAt(cfg, cfg.intervalSeconds);
+          } else {
+            // Only the t=0 sample fits into the configured duration.
+            stop();
+          }
+          return;
+        }
         // A skipped final target never reaches _doSample's stop path.
-        if (_lastSampleDispatched && _timer == null && !_hasStopped) {
+        if (_lastSampleDispatched && _timer == null) {
           stop();
         }
       });
+    }
+
+    if (_awaitingInitialSetup) {
+      // The first regular target is scheduled once the initial setup
+      // completes (see the whenComplete callback above).
+      return;
     }
 
     // Schedule the next sample at the next interval boundary.
@@ -444,7 +491,7 @@ class DataLoggerService {
         ).log('First sample values: ${values.join(', ')}');
       }
 
-      final pointTimestamp = DateTime.now();
+      final pointTimestamp = _now();
       final values = <String, double?>{
         'ch1_vpp': ch1Vpp,
         'ch1_mean': ch1Mean,

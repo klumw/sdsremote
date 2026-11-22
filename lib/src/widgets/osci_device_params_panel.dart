@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../waveform/waveform_compare.dart';
 import '../waveform/waveform_models.dart';
+import 'section_frame.dart';
 
 /// A panel that displays oscilloscope device parameters (timebase, V/div, etc.).
 class DeviceParametersPanel extends StatefulWidget {
@@ -319,50 +320,48 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
   }
 
   Widget _buildZoomSliderSection() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF172A45).withValues(alpha: 0.3),
-        border: Border.all(color: const Color(0xFF475569)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SectionFrame(
+      title: 'Zoom',
+      child: Row(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                "Zoom",
-                style: TextStyle(
-                  color: Colors.greenAccent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
+          Expanded(
+            child: SliderTheme(
+              data: const SliderThemeData(
+                trackHeight: 4,
+                thumbShape: RoundSliderThumbShape(enabledThumbRadius: 8),
+                overlayShape: RoundSliderOverlayShape(overlayRadius: 14),
+                activeTrackColor: Colors.cyanAccent,
+                inactiveTrackColor: Colors.white24,
+                thumbColor: Colors.cyanAccent,
+                valueIndicatorColor: Color(0xFF172A45),
+                valueIndicatorTextStyle: TextStyle(color: Colors.white),
               ),
-              Text(
-                "${_sliderZoomFactor.toStringAsFixed(1)}x",
-                style: const TextStyle(
-                  color: Colors.greenAccent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
+              child: Slider(
+                value: _sliderZoomFactor,
+                min: 1.0,
+                max: 4.0,
+                divisions: 12,
+                label: '${_sliderZoomFactor.toStringAsFixed(1)}x',
+                onChanged: (v) {
+                  setState(() => _sliderZoomFactor = v);
+                },
+                onChangeEnd: (v) {
+                  widget.onZoomFactorChanged?.call(v);
+                },
               ),
-            ],
+            ),
           ),
-          Slider(
-            value: _sliderZoomFactor,
-            min: 1.0,
-            max: 4.0,
-            divisions: 12,
-            activeColor: Colors.greenAccent,
-            inactiveColor: Colors.white24,
-            onChanged: (v) {
-              setState(() => _sliderZoomFactor = v);
-            },
-            onChangeEnd: (v) {
-              widget.onZoomFactorChanged?.call(v);
-            },
+          SizedBox(
+            width: 64,
+            child: Text(
+              '${_sliderZoomFactor.toStringAsFixed(1)}x',
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                color: Colors.cyanAccent,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
