@@ -8,14 +8,19 @@ extension _HomeProfiles on _OsciHomePageState {
   bool get _isProfileLoading => _profileController.isProfileLoading;
 
   Widget _buildProfilesWindow() {
-    return ProfilesPanel(
-      profileFiles: _profileFiles,
-      isOnline: _isOnline,
-      isLoading: _isProfileLoading,
-      onSave: _saveProfile,
-      onLoad: _loadProfile,
-      onDelete: _deleteProfile,
-      onClose: () => _togglePanel(ActivePanel.profiles),
+    // Keep 20 px of space between the panel and the top and bottom window
+    // edges.
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: ProfilesPanel(
+        profileFiles: _profileFiles,
+        isOnline: _isOnline,
+        isLoading: _isProfileLoading,
+        onSave: _saveProfile,
+        onLoad: _loadProfile,
+        onDelete: _deleteProfile,
+        onClose: () => _togglePanel(ActivePanel.profiles),
+      ),
     );
   }
 

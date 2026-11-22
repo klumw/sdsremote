@@ -35,9 +35,13 @@ double digitalChannelCenterY(int channel, double height, double offset) =>
   return (min: centerTime - visibleSpan / 2, max: centerTime + visibleSpan / 2);
 }
 
-/// Height of the spacer above the topmost data lane that holds the marker
-/// triangles, so period time annotations cannot cover them.
-const double digitalMarkerBandHeight = 20.0;
+/// Height of the band above the topmost data lane. The upper part holds the
+/// marker triangles, the lower part the time ruler, so hover annotations over
+/// the lanes cannot cover either.
+const double digitalMarkerBandHeight = 34.0;
+
+/// Height of the time ruler row at the bottom of the marker band.
+const double digitalTimeRulerHeight = 14.0;
 
 /// Geometry of the triangular marker handle inside the marker band.
 const double digitalMarkerHalfWidth = 11.0;
@@ -262,6 +266,7 @@ class DigitalWaveformPainter extends CustomPainter {
     final double busTop = laneBottom + decodeHeight;
     _drawGrid(canvas, size, plotRect, laneTop, laneAreaHeight);
     _drawLabels(canvas, size, laneTop, laneAreaHeight);
+    _drawTimeRuler(canvas, plotRect);
     if (decodeHeight > 0 || display.busEnabled) {
       _drawStripSeparator(canvas, size, laneBottom);
     }
@@ -396,6 +401,74 @@ class DigitalWaveformPainter extends CustomPainter {
         Offset(plotRect.right, y),
         laneIndex == 8 ? groupSeparator : lane,
       );
+    }
+  }
+
+  /// Draws the time ruler in the lower part of the marker band: ticks at the
+  /// major and minor divisions and the absolute time of every major division,
+  /// so positions on the chart can be read as times.
+  void _drawTimeRuler(Canvas canvas, Rect plotRect) {
+    if (tdDiv <= 0 || plotRect.width <= 0) return;
+    final double top = digitalMarkerBandHeight - digitalTimeRulerHeight;
+    final double bottom = digitalMarkerBandHeight;
+    final double majorStep = plotRect.width / hDivisions;
+
+    // Row separator above the ruler and baseline at the bottom.
+    canvas.drawLine(
+      Offset(plotRect.left, top + 0.5),
+      Offset(plotRect.right, top + 0.5),
+      Paint()
+        ..color = Colors.white.withAlpha(24)
+        ..strokeWidth = 1.0,
+    );
+    canvas.drawLine(
+      Offset(plotRect.left, bottom - 0.5),
+      Offset(plotRect.right, bottom - 0.5),
+      Paint()
+        ..color = Colors.white.withAlpha(48)
+        ..strokeWidth = 1.0,
+    );
+
+    final Paint minorTick = Paint()
+      ..color = Colors.white.withAlpha(40)
+      ..strokeWidth = 1.0;
+    final Paint majorTick = Paint()
+      ..color = Colors.white.withAlpha(90)
+      ..strokeWidth = 1.0;
+    for (var division = 0; division <= hDivisions * 5; division++) {
+      final double x = plotRect.left + majorStep * division / 5;
+      final bool isMajor = division % 5 == 0;
+      final double tickHeight = isMajor ? 6.0 : 3.0;
+      canvas.drawLine(
+        Offset(x, bottom - tickHeight),
+        Offset(x, bottom),
+        isMajor ? majorTick : minorTick,
+      );
+    }
+
+    final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
+    final double span = range.max - range.min;
+    if (span <= 0) return;
+    // Skip a label when it would collide with the previous one, so narrow
+    // windows keep a readable ruler instead of overlapping text.
+    double textRight = double.negativeInfinity;
+    for (var division = 0; division <= hDivisions; division++) {
+      final double time = range.min + span * division / hDivisions;
+      final TextPainter label = TextPainter(
+        text: TextSpan(
+          text: formatTime(time, fractionDigits: 2),
+          style: const TextStyle(color: Colors.white54, fontSize: 8.5),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final double x = plotRect.left + majorStep * division;
+      double left = x + 3.0;
+      if (left + label.width > plotRect.right) {
+        left = plotRect.right - label.width - 2.0;
+      }
+      if (left < plotRect.left || left < textRight + 6.0) continue;
+      label.paint(canvas, Offset(left, top + 1.5));
+      textRight = left + label.width;
     }
   }
 
@@ -1424,8 +1497,10 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
       canvas.drawPath(triangle, handlePaint);
     }
 
-    // Marker labels sit next to the handle inside the marker band.
-    final double labelCenterY = digitalMarkerBandHeight / 2.0;
+    // Marker labels sit next to the handle in the upper part of the band; the
+    // lower part holds the time ruler.
+    final double labelCenterY =
+        (digitalMarkerBandHeight - digitalTimeRulerHeight) / 2.0;
     for (var index = 0; index < markerTimes.length; index++) {
       final String? text = index < markerLabels.length
           ? markerLabels[index]

@@ -1728,6 +1728,7 @@ The header above the chart summarizes the acquisition:
 * **Hover measurement** — hovering a data lane marks the high and low phase of the period under the pointer with dashed guides and labels their durations; a summary line reports the frequency and the duty cycle. When a decode is active, the decoded value at that time is appended.
 * **Decode hover** — hovering a decode badge highlights it and shows the decoded value and the bit width in a tooltip.
 * **Channel labels** — right-click a D0–D15 label in the gutter to add, edit or delete a custom line name (up to 24 characters).
+* **Time ruler** — the lower row of the band above the lanes shows the absolute time of every major division plus minor ticks, so any position on the chart can be read as a time. Panning and zooming update the labels.
 * **Time markers** — the amber triangles above the lanes mark up to four time positions; drag a triangle or its vertical line to move a marker. With at least two markers, the chart draws a distance row between consecutive markers with the elapsed time; drag the row up or down to reposition it. Right-click a marker to add, edit or delete its label (up to 24 characters) or to delete the marker.
 * Marker positions and labels, line labels and lane positions are restored on the next start.
 
