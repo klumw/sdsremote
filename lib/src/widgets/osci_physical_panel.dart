@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'animated_sync_icon.dart';
 import 'osci_knob_widgets.dart';
+import 'section_frame.dart';
 import '../ai/ai_settings.dart';
 import '../ai/control_panel_chat_controller.dart';
 import '../app/app_config.dart' show KnobId, autoSetupButtonLabel;
@@ -1549,55 +1550,13 @@ class PhysicalControlPanel extends StatelessWidget {
     );
   }
 
+  /// Untitled structural frame; forwards to the shared [SectionFrame].
   Widget _buildBorderedSectionWithoutTitle(Widget child) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF172A45).withValues(alpha: 0.3),
-              border: Border.all(color: const Color(0xFF475569)),
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        ),
-        Padding(padding: const EdgeInsets.all(8.0), child: child),
-      ],
-    );
+    return SectionFrame(child: child);
   }
 
+  /// Titled functional group; forwards to the shared [SectionFrame].
   Widget _buildSectionWrapper(String title, Widget child) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF172A45).withValues(alpha: 0.3),
-              border: Border.all(color: const Color(0xFF475569)),
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        ),
-        Padding(padding: const EdgeInsets.all(8.0), child: child),
-        Positioned(
-          top: -8,
-          left: 10,
-          child: Container(
-            color: const Color(0xFF172A45),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: Colors.blueAccent,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+    return SectionFrame(title: title, child: child);
   }
 }

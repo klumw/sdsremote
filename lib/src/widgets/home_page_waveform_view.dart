@@ -84,23 +84,27 @@ extension _HomeWaveformView on _OsciHomePageState {
                             // The timing warning floats over the bottom edge of
                             // the chart so showing or hiding it never changes
                             // the chart height.
-                            child: Stack(
-                              children: [
-                                _buildWaveformView(),
-                                if (showTimingWarning)
-                                  Positioned(
-                                    left: 8,
-                                    right: 8,
-                                    bottom: 8,
-                                    child: ReferenceTimingBanner(
-                                      mismatches: timingMismatches,
-                                      onDismiss: () => _setState(
-                                        () => _dismissedReferenceTimingWarning =
-                                            timingWarningSignature,
+                            child: SectionFrame(
+                              title: 'Waveform',
+                              child: Stack(
+                                children: [
+                                  _buildWaveformView(),
+                                  if (showTimingWarning)
+                                    Positioned(
+                                      left: 8,
+                                      right: 8,
+                                      bottom: 8,
+                                      child: ReferenceTimingBanner(
+                                        mismatches: timingMismatches,
+                                        onDismiss: () => _setState(
+                                          () =>
+                                              _dismissedReferenceTimingWarning =
+                                                  timingWarningSignature,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),

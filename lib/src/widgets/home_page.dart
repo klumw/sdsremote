@@ -94,6 +94,7 @@ import '../devices/device_profile_store.dart';
 import '../devices/profile_controller.dart';
 import '../devices/flutter_device_asset_source.dart';
 import 'osci_physical_panel.dart';
+import 'section_frame.dart';
 import 'osci_chat_window.dart';
 import 'osci_help_window.dart';
 import 'osci_news_notification.dart';

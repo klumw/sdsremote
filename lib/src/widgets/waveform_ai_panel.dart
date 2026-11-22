@@ -90,7 +90,7 @@ class _WaveformAiPanelState extends State<WaveformAiPanel> {
       decoration: BoxDecoration(
         color: const Color(0xFF0A192F),
         border: Border.all(color: AppColors.border),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),

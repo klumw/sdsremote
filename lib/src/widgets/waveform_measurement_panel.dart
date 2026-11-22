@@ -5,6 +5,7 @@ import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../waveform/waveform_mask.dart';
 import '../waveform/waveform_measurements.dart';
 import '../waveform/waveform_models.dart';
+import 'section_frame.dart';
 
 export '../waveform/waveform_mask.dart' show MaskSettings, defaultMaskSettings;
 
@@ -318,12 +319,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A192F),
-        border: Border.all(color: const Color(0xFF475569)),
-        borderRadius: BorderRadius.circular(12),
-      ),
+    return SectionFrame(
       child: Column(
         // The panel sizes itself to its content so every measurement value of
         // the channel cards stays visible without scrolling inside a card.
@@ -347,8 +343,8 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
       decoration: const BoxDecoration(
         color: Color(0xFF172A45),
         borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(12),
-          topRight: Radius.circular(12),
+          topLeft: Radius.circular(6),
+          topRight: Radius.circular(6),
         ),
       ),
       child: Row(
@@ -721,8 +717,8 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
       decoration: const BoxDecoration(
         color: Color(0xFF172A45),
         borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(12),
-          bottomRight: Radius.circular(12),
+          bottomLeft: Radius.circular(6),
+          bottomRight: Radius.circular(6),
         ),
       ),
       child: SingleChildScrollView(

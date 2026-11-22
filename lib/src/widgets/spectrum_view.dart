@@ -11,6 +11,7 @@ import '../waveform/clock_detection.dart'
     show fftTargetPeriodsOnScreen, minSpectrumSignalVpp;
 import '../waveform/waveform_models.dart' show waveformChannelColor;
 import 'spectrum_painter.dart';
+import 'section_frame.dart';
 
 const String _allChannelsValue = 'all';
 
@@ -539,13 +540,8 @@ class _SpectrumViewState extends State<SpectrumView> {
 
   Widget _buildChart(SpectrumTrace? detail, SpectrumAxisRange axis) {
     final traces = result?.traces ?? const <SpectrumTrace>[];
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.panelBackground,
-        border: Border.all(color: AppColors.border),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return SectionFrame(
+      title: 'Spectrum',
       child: LayoutBuilder(
         builder: (context, constraints) {
           final plotWidth = math.max(
