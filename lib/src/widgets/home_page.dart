@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'dart:ui' as ui show Image, ImageByteFormat;
 
@@ -1115,6 +1116,18 @@ class _OsciHomePageState extends State<OsciHomePage>
                                 ? _useCurrentWaveformAsReference
                                 : null,
                             onOpenAi: _toggleWaveformAi,
+                            timeDomainSelected:
+                                _effectiveWaveformViewMode ==
+                                _WaveformViewMode.time,
+                            spectrumSelected:
+                                _effectiveWaveformViewMode ==
+                                _WaveformViewMode.spectrum,
+                            spectrumAvailable: _hasEnoughSpectrumData,
+                            onTimeDomainPressed: () =>
+                                _setWaveformViewMode(_WaveformViewMode.time),
+                            onSpectrumPressed: () => _setWaveformViewMode(
+                              _WaveformViewMode.spectrum,
+                            ),
                           ),
                       ],
                     ),

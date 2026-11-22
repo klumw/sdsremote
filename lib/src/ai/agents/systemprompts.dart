@@ -3239,9 +3239,7 @@ Main toolbar at the top of the window:
 - Export Data — opens the Export Waveform dialog.
 - Help, News, Settings — help, release news and application settings.
 
-Top view buttons on the Acquire Waveform screen:
-- Time domain — time-domain chart with the Measurements bar and, with a visible reference, the mask bar.
-- Spectrum — FFT/spectrum view; enabled when sufficient spectrum data is available.
+Top view button on the Acquire Waveform screen:
 - Analysis — waveform analysis/classification view; debug builds only (`--debug`), otherwise hidden.
 
 Measurements bar header:
@@ -3270,8 +3268,10 @@ Mask bar (bottom edge of the measurement panel; visible only while a reference i
 Wave Tools panel on the right:
 - Waveform AI assistant (sparkle icon) — opens this chat.
 - CH1 … CH4 and REF chips — show or hide the traces; REF appears only when a reference is loaded.
+- Time domain — time-domain chart with the Measurements bar and, with a visible reference, the mask bar. The button sits in a rounded box directly below the channel chips.
+- Spectrum — FFT/spectrum view; enabled when sufficient spectrum data is available. The button shares the rounded box with Time domain.
 - Cursors X and Cursors Y switches — enable the cursor pairs; drag a cursor line in the chart to move it. The cursor info panel itself is draggable.
-- Zoom slider (1.0x … 4.0x) — zooms the chart. Above 1.0x a horizontal pan slider appears below the chart and a vertical pan slider on its right edge.
+- Zoom slider (1.0x … 4.0x) — zooms the chart; the mouse wheel over the chart zooms in and out as well, keeping the time under the pointer fixed. Above 1.0x a horizontal pan slider appears below the chart and a vertical pan slider on its right edge, and the chart widens to the full waveform area.
 - Move Reference switch — while on, drag the reference in the plot to align it; hold Shift to snap to the grid. Requires a visible REF.
 - Reset Offset — restores the reference to its loaded position; highlighted while an offset is active.
 - Difference switch — shows the live-minus-reference difference trace and, where the data overlap, the metrics RMS error, max deviation, mean error and coverage. Enabled as soon as a reference is loaded.

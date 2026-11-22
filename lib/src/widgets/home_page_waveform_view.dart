@@ -51,22 +51,17 @@ extension _HomeWaveformView on _OsciHomePageState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              _buildViewModeButton('Time domain', _WaveformViewMode.time),
-              const SizedBox(width: 6),
-              _buildViewModeButton(
-                'Spectrum',
-                _WaveformViewMode.spectrum,
-                enabled: _hasEnoughSpectrumData,
-              ),
-              if (_isWaveformAnalysisAvailable) ...[
-                const SizedBox(width: 6),
+          // The Time domain and Spectrum buttons live in the Wave Tools panel
+          // below the channel chips. Only the debug-only Analysis switch
+          // stays above the chart.
+          if (_isWaveformAnalysisAvailable) ...[
+            Row(
+              children: [
                 _buildViewModeButton('Analysis', _WaveformViewMode.analysis),
               ],
-            ],
-          ),
-          const SizedBox(height: 8),
+            ),
+            const SizedBox(height: 8),
+          ],
           Expanded(
             child: _effectiveWaveformViewMode == _WaveformViewMode.time
                 ? Column(
@@ -172,14 +167,10 @@ extension _HomeWaveformView on _OsciHomePageState {
     );
   }
 
-  Widget _buildViewModeButton(
-    String label,
-    _WaveformViewMode mode, {
-    bool enabled = true,
-  }) {
+  Widget _buildViewModeButton(String label, _WaveformViewMode mode) {
     final selected = _effectiveWaveformViewMode == mode;
     return TextButton(
-      onPressed: enabled ? () => _setWaveformViewMode(mode) : null,
+      onPressed: () => _setWaveformViewMode(mode),
       style: TextButton.styleFrom(
         foregroundColor: selected ? Colors.white : Colors.white54,
         backgroundColor: selected
@@ -229,13 +220,12 @@ extension _HomeWaveformView on _OsciHomePageState {
             _ch4Enabled &&
             (_waveformCh4?.points.isNotEmpty ?? false)) ||
         (_refVisible && (_refWaveform?.points.isNotEmpty ?? false));
-    return AspectRatio(
-      aspectRatio: 14 / 8,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
+    final chart = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, constraints) => RepaintBoundary(
               key: _waveformKey,
               child: MouseRegion(
                 cursor: _refMoving
@@ -250,124 +240,149 @@ extension _HomeWaveformView on _OsciHomePageState {
                     ? SystemMouseCursors.move
                     : SystemMouseCursors.basic,
                 onHover: _onCursorHover,
-                child: GestureDetector(
-                  // Both modes share the same pan gesture; the dispatcher
-                  // decides between aligning the reference and dragging a
-                  // cursor.
-                  onPanStart: _onWaveformPanStart,
-                  onPanUpdate: _onWaveformPanUpdate,
-                  onPanEnd: _onWaveformPanEnd,
-                  child: Stack(
-                    children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: WaveformBasePainter(
-                            ch1: _waveformCh1,
-                            ch2: _waveformCh2,
-                            ch3: _waveformCh3,
-                            ch4: _waveformCh4,
-                            ref: _refWaveform,
-                            refVisible: _refVisible,
-                            refChannelOrigin: _refChannelOrigin,
-                            refOffset: _refOffset,
-                            refHighlighted: _refMoving,
-                            diffTrace: _diffTrace,
-                            diffVisible: _diffVisible,
-                            maskBand: _maskBand,
-                            maskVisible: _maskSettings.enabled,
-                            maskViolations:
-                                _maskResult?.violationPoints ?? const [],
+                child: Listener(
+                  // Scrolling over the chart zooms the time axis in and out.
+                  onPointerSignal: (event) =>
+                      _onWaveformWheelZoom(event, constraints.maxWidth),
+                  child: GestureDetector(
+                    // Both modes share the same pan gesture; the dispatcher
+                    // decides between aligning the reference and dragging a
+                    // cursor.
+                    onPanStart: _onWaveformPanStart,
+                    onPanUpdate: _onWaveformPanUpdate,
+                    onPanEnd: _onWaveformPanEnd,
+                    child: Stack(
+                      children: [
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: WaveformBasePainter(
+                              ch1: _waveformCh1,
+                              ch2: _waveformCh2,
+                              ch3: _waveformCh3,
+                              ch4: _waveformCh4,
+                              ref: _refWaveform,
+                              refVisible: _refVisible,
+                              refChannelOrigin: _refChannelOrigin,
+                              refOffset: _refOffset,
+                              refHighlighted: _refMoving,
+                              diffTrace: _diffTrace,
+                              diffVisible: _diffVisible,
+                              maskBand: _maskBand,
+                              maskVisible: _maskSettings.enabled,
+                              maskViolations:
+                                  _maskResult?.violationPoints ?? const [],
+                              params: _deviceParams!,
+                              ch1Enabled: _ch1Enabled,
+                              ch2Enabled: _ch2Enabled,
+                              ch3Enabled: _numChannels >= 4 && _ch3Enabled,
+                              ch4Enabled: _numChannels >= 4 && _ch4Enabled,
+                              zoom: _zoomState,
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        CustomPaint(
+                          painter: CursorPainter(
+                            cursors: _cursorState,
                             params: _deviceParams!,
-                            ch1Enabled: _ch1Enabled,
-                            ch2Enabled: _ch2Enabled,
-                            ch3Enabled: _numChannels >= 4 && _ch3Enabled,
-                            ch4Enabled: _numChannels >= 4 && _ch4Enabled,
                             zoom: _zoomState,
+                            dataTMin: dataTMin,
+                            dataTMax: dataTMax,
                           ),
                           child: const SizedBox.expand(),
                         ),
-                      ),
-                      CustomPaint(
-                        painter: CursorPainter(
-                          cursors: _cursorState,
-                          params: _deviceParams!,
-                          zoom: _zoomState,
-                          dataTMin: dataTMin,
-                          dataTMax: dataTMax,
-                        ),
-                        child: const SizedBox.expand(),
-                      ),
-                      if (_refMoving && _refVisible && _refWaveform != null)
-                        Positioned(
-                          left: 12,
-                          top: 12,
-                          child: _buildRefMoveHint(),
-                        ),
-                      if (_zoomState.zoomFactor > 1.0)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          height: 24,
-                          child: _buildHorizontalPanSlider(),
-                        ),
-                      if (_zoomState.zoomFactor > 1.0)
-                        Positioned(
-                          top: 0,
-                          bottom: 24,
-                          right: 0,
-                          width: 24,
-                          child: _buildVerticalPanSlider(),
-                        ),
-                    ],
+                        if (_refMoving && _refVisible && _refWaveform != null)
+                          Positioned(
+                            left: 12,
+                            top: 12,
+                            child: _buildRefMoveHint(),
+                          ),
+                        if (_zoomState.zoomFactor > 1.0)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 24,
+                            child: _buildHorizontalPanSlider(),
+                          ),
+                        if (_zoomState.zoomFactor > 1.0)
+                          Positioned(
+                            top: 0,
+                            bottom: 24,
+                            right: 0,
+                            width: 24,
+                            child: _buildVerticalPanSlider(),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+        ),
+        Positioned(
+          left: -_OsciHomePageState._waveformMarkerGutterWidth,
+          top: 0,
+          bottom: 0,
+          width: _OsciHomePageState._waveformMarkerGutterWidth,
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: WaveformOffsetMarkerPainter(
+                params: _deviceParams!,
+                zoom: _zoomState,
+                ch1Active:
+                    _ch1Enabled && (_waveformCh1?.points.isNotEmpty ?? false),
+                ch2Active:
+                    _ch2Enabled && (_waveformCh2?.points.isNotEmpty ?? false),
+                ch3Active:
+                    _numChannels >= 4 &&
+                    _ch3Enabled &&
+                    (_waveformCh3?.points.isNotEmpty ?? false),
+                ch4Active:
+                    _numChannels >= 4 &&
+                    _ch4Enabled &&
+                    (_waveformCh4?.points.isNotEmpty ?? false),
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+        if (showZeroOriginMarker)
           Positioned(
-            left: -_OsciHomePageState._waveformMarkerGutterWidth,
+            right: -_OsciHomePageState._waveformZeroMarkerGutterWidth,
             top: 0,
             bottom: 0,
-            width: _OsciHomePageState._waveformMarkerGutterWidth,
+            width: _OsciHomePageState._waveformZeroMarkerGutterWidth,
             child: IgnorePointer(
               child: CustomPaint(
-                painter: WaveformOffsetMarkerPainter(
-                  params: _deviceParams!,
-                  zoom: _zoomState,
-                  ch1Active:
-                      _ch1Enabled && (_waveformCh1?.points.isNotEmpty ?? false),
-                  ch2Active:
-                      _ch2Enabled && (_waveformCh2?.points.isNotEmpty ?? false),
-                  ch3Active:
-                      _numChannels >= 4 &&
-                      _ch3Enabled &&
-                      (_waveformCh3?.points.isNotEmpty ?? false),
-                  ch4Active:
-                      _numChannels >= 4 &&
-                      _ch4Enabled &&
-                      (_waveformCh4?.points.isNotEmpty ?? false),
-                ),
+                painter: WaveformZeroOriginMarkerPainter(zoom: _zoomState),
                 child: const SizedBox.expand(),
               ),
             ),
           ),
-          if (showZeroOriginMarker)
-            Positioned(
-              right: -_OsciHomePageState._waveformZeroMarkerGutterWidth,
-              top: 0,
-              bottom: 0,
-              width: _OsciHomePageState._waveformZeroMarkerGutterWidth,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: WaveformZeroOriginMarkerPainter(zoom: _zoomState),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
+
+    // The aspect-ratio box leaves horizontal margins unused. While zoomed in,
+    // the chart keeps its unzoomed height but widens to the full waveform
+    // area, so the zoomed trace gets as much horizontal resolution as the
+    // window offers.
+    if (_zoomState.zoomFactor > 1.0) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final double heightFromWidth = constraints.maxWidth * 8 / 14;
+          return SizedBox(
+            width: constraints.maxWidth,
+            height: heightFromWidth < constraints.maxHeight
+                ? heightFromWidth
+                : constraints.maxHeight,
+            child: chart,
+          );
+        },
+      );
+    }
+    return AspectRatio(aspectRatio: 14 / 8, child: chart);
   }
 
   Widget _buildPhysicalPanel() {

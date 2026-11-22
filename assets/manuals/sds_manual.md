@@ -1322,6 +1322,7 @@ The per-channel vertical settings (V/div and offset) are shown on each channel c
 
 **Controls**
 
+* **Time domain** and **Spectrum** — View buttons in a rounded box directly below the channel chips; they switch the chart between the time-domain and the spectrum view (see [8.9 Spectrum Analysis](#89-spectrum-analysis)).
 * **Cursors X** — Toggle switch to show/hide vertical (time) cursor lines.
 * **Cursors Y** — Toggle switch to show/hide horizontal (voltage) cursor lines.
 * **Zoom** — Slider to zoom the waveform display; see [8.5 Zoom and Pan](#85-zoom-and-pan).
@@ -1362,8 +1363,8 @@ The zoom and pan controls allow detailed inspection of specific waveform regions
 
 #### Zoom
 
-Use the **Zoom** slider in the Wave Tools panel (range: 1.0× to 4.0×, in 0.25× steps).  
-When zoom is greater than 1.0×, horizontal and vertical pan sliders appear at the bottom and right edges of the waveform display.
+Use the **Zoom** slider in the Wave Tools panel (range: 1.0× to 4.0×, in 0.25× steps). You can also turn the mouse wheel over the chart to zoom in (scroll up) and out (scroll down); the time under the pointer stays fixed.
+When zoom is greater than 1.0×, horizontal and vertical pan sliders appear at the bottom and right edges of the waveform display. While zoomed, the chart also uses the full width of the waveform area; at 1.0× it returns to its centered frame.
 
 #### Pan
 
@@ -1540,13 +1541,13 @@ A reference can define a tolerance band:
 
 ### 8.9 Spectrum Analysis
 
-The waveform analysis area has two tabs above the chart: **Time domain** shows the waveform chart together with the measurement panel, and **Spectrum** shows the windowed FFT of the last acquisition.
+The waveform analysis area is switched with the **Time domain** and **Spectrum** buttons in the Wave Tools panel, in one rounded box directly below the channel chips: **Time domain** shows the waveform chart together with the measurement panel, and **Spectrum** shows the windowed FFT of the last acquisition.
 
 #### Opening the Spectrum
 
 1. Acquire a waveform (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)). Every channel that carries transferred data is analyzed.
-2. Click **Spectrum** above the chart. A progress indicator is shown while the spectrum is computed.
-3. A new acquisition invalidates the cached spectrum and recomputes it automatically while the Spectrum tab is active.
+2. Click **Spectrum** in the Wave Tools panel. A progress indicator is shown while the spectrum is computed.
+3. A new acquisition invalidates the cached spectrum and recomputes it automatically while the Spectrum view is active.
 
 If the acquisition contains fewer than 20 usable samples, or every measured periodic channel shows fewer than 20 full periods, the **Spectrum** button is disabled and no FFT values are shown.
 

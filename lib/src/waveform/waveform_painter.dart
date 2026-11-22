@@ -489,9 +489,10 @@ class WaveformBasePainter extends CustomPainter {
   ///
   /// The grid always draws exactly [_hDivisions] horizontal and [_vDivisions]
   /// vertical cells using the exact visible range divided by the division
-  /// count. Since the widget is constrained to aspectRatio: 14/8 (see
-  /// [main.dart]), this guarantees perfectly square grid cells at any
-  /// zoom/pan level — like a real oscilloscope graticule.
+  /// count. The unzoomed waveform view keeps a 14:8 aspect ratio (see
+  /// `home_page_waveform_view.dart`), which makes the cells square like a real
+  /// oscilloscope graticule; the zoomed chart widens to the window, so the
+  /// cells then stretch horizontally.
   ///
   /// Minor sub-division lines (1/5 of the main interval) provide finer
   /// detail when zoomed in.
@@ -507,9 +508,9 @@ class WaveformBasePainter extends CustomPainter {
     final double visibleVRange = visibleVMax - visibleVMin;
     if (visibleTRange <= 0 || visibleVRange <= 0) return;
 
-    // The grid always covers exactly _hDivisions × _vDivisions cells. Since
-    // the widget is constrained to aspectRatio: 14/8, this produces perfectly
-    // square grid cells at any zoom/pan level.
+    // The grid always covers exactly _hDivisions × _vDivisions cells. The
+    // unzoomed widget keeps aspectRatio 14/8, which produces square cells; the
+    // zoomed chart uses the full window width, so its cells are wider.
     //
     // Helper: map time → pixel X, voltage → pixel Y (used by the centre
     // crosshair; the grid lines themselves are placed by division index).

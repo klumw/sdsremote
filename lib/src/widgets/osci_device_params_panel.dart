@@ -45,6 +45,17 @@ class DeviceParametersPanel extends StatefulWidget {
   /// Opens the Waveform AI assistant. The button is hidden when null.
   final VoidCallback? onOpenAi;
 
+  /// Whether the waveform window currently shows the time-domain chart.
+  final bool timeDomainSelected;
+
+  /// Whether the waveform window currently shows the spectrum chart.
+  final bool spectrumSelected;
+
+  /// Spectrum is only selectable once enough acquisition data is available.
+  final bool spectrumAvailable;
+  final VoidCallback? onTimeDomainPressed;
+  final VoidCallback? onSpectrumPressed;
+
   const DeviceParametersPanel({
     super.key,
     required this.params,
@@ -76,6 +87,11 @@ class DeviceParametersPanel extends StatefulWidget {
     this.comparison,
     this.onUseCurrentAsReference,
     this.onOpenAi,
+    this.timeDomainSelected = false,
+    this.spectrumSelected = false,
+    this.spectrumAvailable = true,
+    this.onTimeDomainPressed,
+    this.onSpectrumPressed,
   });
 
   @override
@@ -231,6 +247,32 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  // View mode selector directly below the channel chips. The
+                  // panel's rounded box groups the two chart-switching
+                  // buttons.
+                  _buildBorderedSection(
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildViewModeButton(
+                            'Time domain',
+                            selected: widget.timeDomainSelected,
+                            onPressed: widget.onTimeDomainPressed,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _buildViewModeButton(
+                            'Spectrum',
+                            selected: widget.spectrumSelected,
+                            enabled: widget.spectrumAvailable,
+                            onPressed: widget.onSpectrumPressed,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   const Divider(color: Color(0xFF475569), height: 24),
                   const Text(
@@ -265,6 +307,40 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// A chart-switching button for the time-domain and spectrum views. The
+  /// selected mode is highlighted; the rounded box stays visible while the
+  /// button is disabled and only the content dims.
+  Widget _buildViewModeButton(
+    String label, {
+    required bool selected,
+    bool enabled = true,
+    VoidCallback? onPressed,
+  }) {
+    final active = enabled && selected;
+    return TextButton(
+      onPressed: enabled ? onPressed : null,
+      style: TextButton.styleFrom(
+        foregroundColor: active ? Colors.white : Colors.white54,
+        disabledForegroundColor: Colors.white24,
+        backgroundColor: active
+            ? const Color(0xFF1E3A8A)
+            : const Color(0xFF172A45),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(6),
+          side: BorderSide(
+            color: active ? Colors.blueAccent : const Color(0xFF475569),
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
       ),
     );
   }

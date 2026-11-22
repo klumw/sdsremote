@@ -3,6 +3,48 @@ part of 'home_page.dart';
 // Stage A extraction from home_page.dart. Do not add imports here.
 
 extension _HomeCursorsZoom on _OsciHomePageState {
+  /// Zoom range of the time-domain chart; matches the Zoom slider in the Wave
+  /// Tools panel.
+  static const double _waveformMinZoom = 1.0;
+  static const double _waveformMaxZoom = 4.0;
+
+  /// Scroll distance of one mouse-wheel notch, used to scale the wheel zoom
+  /// like the digital chart does.
+  static const double _waveformWheelNotch = 120.0;
+
+  /// Zooms the time-domain chart with the mouse wheel: scrolling up zooms in,
+  /// scrolling down zooms out. The time under the pointer stays fixed, so a
+  /// feature can be zoomed into directly.
+  void _onWaveformWheelZoom(PointerSignalEvent event, double plotWidth) {
+    if (event is! PointerScrollEvent) return;
+    final double dy = event.scrollDelta.dy;
+    if (dy == 0 || plotWidth <= 1) return;
+    final double current = _zoomState.zoomFactor;
+    final double next = (current * math.pow(1.25, -dy / _waveformWheelNotch))
+        .clamp(_waveformMinZoom, _waveformMaxZoom)
+        .toDouble();
+    if (next == current) return;
+    final double fraction = (event.localPosition.dx / plotWidth)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    // The visible window is centered on panX and spans displaySpan / zoom.
+    // Solving for the pan that keeps the time under the pointer fixed gives
+    // this correction.
+    final double panX = next == _waveformMinZoom
+        ? 0.5
+        : (_zoomState.panX + (fraction - 0.5) * (1 / current - 1 / next))
+              .clamp(0.0, 1.0)
+              .toDouble();
+    _setState(() {
+      _zoomState = _zoomState.copyWith(
+        zoomFactor: next,
+        panX: panX,
+        // Fully zoomed out, the view returns to the centered full span.
+        panY: next == _waveformMinZoom ? 0.5 : null,
+      );
+    });
+  }
+
   /// Checks if the mouse position is near any cursor line.
   /// Returns the index of the nearest cursor, or null if none is close enough.
   int? _findNearestCursor(double relX, double relY) {
