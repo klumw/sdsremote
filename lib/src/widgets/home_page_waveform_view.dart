@@ -35,6 +35,30 @@ extension _HomeWaveformView on _OsciHomePageState {
     return (tMin, tMax);
   }
 
+  /// Windows margin around the waveform view.
+  static const double _waveformOuterMargin = 16;
+
+  /// Whether the time-domain chart is zoomed; the zoomed chart fills the
+  /// waveform area.
+  bool get _isZoomedTimeView =>
+      _effectiveWaveformViewMode == _WaveformViewMode.time &&
+      _zoomState.zoomFactor > 1.0;
+
+  /// Left marker band of the time-domain chart. While zoomed the band and the
+  /// window margin together shrink by 40%, so the zoomed trace gains
+  /// horizontal room.
+  double get _waveformMarkerBand => _isZoomedTimeView
+      ? (_OsciHomePageState._waveformMarkerGutterWidth + _waveformOuterMargin) *
+            0.6
+      : _OsciHomePageState._waveformMarkerGutterWidth;
+
+  /// Space reserved left of the chart frame. While zoomed the marker band
+  /// extends into the window margin, so the frame moves closer to the window
+  /// edge.
+  double get _waveformMarkerGutter => _isZoomedTimeView
+      ? _waveformMarkerBand - _waveformOuterMargin
+      : _waveformMarkerBand;
+
   Widget _buildWaveformAnalysisView() {
     final timingMismatches = _referenceTimingMismatches();
     final timingWarningSignature = timingMismatches.isEmpty
@@ -47,7 +71,12 @@ extension _HomeWaveformView on _OsciHomePageState {
         timingWarningSignature != null &&
         timingWarningSignature != _dismissedReferenceTimingWarning;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(
+        _waveformOuterMargin,
+        8,
+        _waveformOuterMargin,
+        8,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -70,9 +99,8 @@ extension _HomeWaveformView on _OsciHomePageState {
                       Expanded(
                         child: Center(
                           child: Padding(
-                            padding: const EdgeInsets.only(
-                              left:
-                                  _OsciHomePageState._waveformMarkerGutterWidth,
+                            padding: EdgeInsets.only(
+                              left: _waveformMarkerGutter,
                               right: _OsciHomePageState
                                   ._waveformZeroMarkerGutterWidth,
                             ),
@@ -151,6 +179,9 @@ extension _HomeWaveformView on _OsciHomePageState {
                     showAllChannels: _spectrumShowAll,
                     logFrequency: _spectrumLogFrequency,
                     loading: _spectrumLoading,
+                    viewport: _spectrumViewport,
+                    onViewportChanged: (viewport) =>
+                        _setState(() => _spectrumViewport = viewport),
                     channelNotices: _spectrumChannelNotices(),
                     onChannelSelectionChanged: (channel) => _setState(() {
                       _spectrumShowAll = channel == null;
@@ -232,6 +263,8 @@ extension _HomeWaveformView on _OsciHomePageState {
                     ? (_draggingRef
                           ? SystemMouseCursors.grabbing
                           : SystemMouseCursors.move)
+                    : _draggingPan
+                    ? SystemMouseCursors.grabbing
                     : _hoveredCursorType == 'x'
                     ? SystemMouseCursors.resizeColumn
                     : _hoveredCursorType == 'y'
@@ -322,10 +355,10 @@ extension _HomeWaveformView on _OsciHomePageState {
           ),
         ),
         Positioned(
-          left: -_OsciHomePageState._waveformMarkerGutterWidth,
+          left: -_waveformMarkerBand,
           top: 0,
           bottom: 0,
-          width: _OsciHomePageState._waveformMarkerGutterWidth,
+          width: _waveformMarkerBand,
           child: IgnorePointer(
             child: CustomPaint(
               painter: WaveformOffsetMarkerPainter(

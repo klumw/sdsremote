@@ -711,115 +711,117 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     final settings = widget.maskSettings;
     final toleranceMax = _toleranceMax;
 
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: const BoxDecoration(
-        color: Color(0xFF172A45),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(6),
-          bottomRight: Radius.circular(6),
-        ),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            const Icon(
-              Icons.verified_outlined,
-              size: 15,
-              color: Colors.redAccent,
-            ),
-            const SizedBox(width: 6),
-            const Text(
-              'Mask',
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            // 30% smaller than the default Material switch.
-            Transform.scale(
-              scale: 0.7,
-              child: Switch(
-                value: settings.enabled,
-                onChanged: (value) => _emitMaskSettings(enabled: value),
-                activeThumbColor: Colors.redAccent,
-                activeTrackColor: Colors.redAccent.withValues(alpha: 0.4),
-              ),
-            ),
-            const SizedBox(width: 8),
-            _ModeButton(
-              label: '% Vpp',
-              selected: settings.usePercent,
-              onTap: () => _switchToleranceMode(true),
-            ),
-            const SizedBox(width: 4),
-            _ModeButton(
-              label: 'V',
-              selected: !settings.usePercent,
-              onTap: () => _switchToleranceMode(false),
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'Tolerance',
-              style: TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-            SizedBox(
-              width: 150,
-              child: Slider(
-                value: _toleranceValue.clamp(0.0, toleranceMax).toDouble(),
-                min: 0,
-                max: toleranceMax,
-                activeColor: Colors.redAccent,
-                inactiveColor: Colors.white24,
-                onChanged: (value) => setState(() => _toleranceValue = value),
-                onChangeEnd: (value) =>
-                    _emitMaskSettings(toleranceValue: value),
-              ),
-            ),
-            SizedBox(
-              width: 52,
-              child: Text(
-                settings.usePercent
-                    ? '${_toleranceValue.toStringAsFixed(1)} %'
-                    : '${_toleranceValue.toStringAsFixed(3)} V',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
+    return Padding(
+      // Spacer before the embedded mask section frame.
+      padding: const EdgeInsets.only(top: 10),
+      child: SectionFrame(
+        child: SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.verified_outlined,
+                  size: 15,
+                  color: Colors.redAccent,
                 ),
-              ),
+                const SizedBox(width: 6),
+                const Text(
+                  'Mask',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                // 30% smaller than the default Material switch.
+                Transform.scale(
+                  scale: 0.7,
+                  child: Switch(
+                    value: settings.enabled,
+                    onChanged: (value) => _emitMaskSettings(enabled: value),
+                    activeThumbColor: Colors.redAccent,
+                    activeTrackColor: Colors.redAccent.withValues(alpha: 0.4),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _ModeButton(
+                  label: '% Vpp',
+                  selected: settings.usePercent,
+                  onTap: () => _switchToleranceMode(true),
+                ),
+                const SizedBox(width: 4),
+                _ModeButton(
+                  label: 'V',
+                  selected: !settings.usePercent,
+                  onTap: () => _switchToleranceMode(false),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Tolerance',
+                  style: TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+                SizedBox(
+                  width: 150,
+                  child: Slider(
+                    value: _toleranceValue.clamp(0.0, toleranceMax).toDouble(),
+                    min: 0,
+                    max: toleranceMax,
+                    activeColor: Colors.redAccent,
+                    inactiveColor: Colors.white24,
+                    onChanged: (value) =>
+                        setState(() => _toleranceValue = value),
+                    onChangeEnd: (value) =>
+                        _emitMaskSettings(toleranceValue: value),
+                  ),
+                ),
+                SizedBox(
+                  width: 52,
+                  child: Text(
+                    settings.usePercent
+                        ? '${_toleranceValue.toStringAsFixed(1)} %'
+                        : '${_toleranceValue.toStringAsFixed(3)} V',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Time',
+                  style: TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+                SizedBox(
+                  width: 110,
+                  child: Slider(
+                    value: _timeTolerance
+                        .clamp(0.0, _timeToleranceMax)
+                        .toDouble(),
+                    min: 0,
+                    max: _timeToleranceMax,
+                    activeColor: Colors.orangeAccent,
+                    inactiveColor: Colors.white24,
+                    onChanged: (value) =>
+                        setState(() => _timeTolerance = value),
+                    onChangeEnd: (value) =>
+                        _emitMaskSettings(timeToleranceSeconds: value),
+                  ),
+                ),
+                SizedBox(
+                  width: 52,
+                  child: Text(
+                    _timeTolerance <= 0 ? 'off' : formatTime(_timeTolerance),
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                _buildMaskResult(widget.maskResult),
+              ],
             ),
-            const SizedBox(width: 8),
-            const Text(
-              'Time',
-              style: TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-            SizedBox(
-              width: 110,
-              child: Slider(
-                value: _timeTolerance.clamp(0.0, _timeToleranceMax).toDouble(),
-                min: 0,
-                max: _timeToleranceMax,
-                activeColor: Colors.orangeAccent,
-                inactiveColor: Colors.white24,
-                onChanged: (value) => setState(() => _timeTolerance = value),
-                onChangeEnd: (value) =>
-                    _emitMaskSettings(timeToleranceSeconds: value),
-              ),
-            ),
-            SizedBox(
-              width: 52,
-              child: Text(
-                _timeTolerance <= 0 ? 'off' : formatTime(_timeTolerance),
-                style: const TextStyle(color: Colors.white, fontSize: 11),
-              ),
-            ),
-            const SizedBox(width: 12),
-            _buildMaskResult(widget.maskResult),
-          ],
+          ),
         ),
       ),
     );

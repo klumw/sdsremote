@@ -3,8 +3,8 @@ part of 'home_page.dart';
 // Stage A extraction from home_page.dart. Do not add imports here.
 
 extension _HomeCursorsZoom on _OsciHomePageState {
-  /// Zoom range of the time-domain chart; matches the Zoom slider in the Wave
-  /// Tools panel.
+  /// Zoom range of the time-domain chart; matches the Zoom controls in the
+  /// Wave Tools panel.
   static const double _waveformMinZoom = 1.0;
   static const double _waveformMaxZoom = 4.0;
 
@@ -44,6 +44,74 @@ extension _HomeCursorsZoom on _OsciHomePageState {
       );
     });
   }
+
+  void _waveformZoomIn() => _onZoomFactorChanged(
+    (_zoomState.zoomFactor * 2)
+        .clamp(_waveformMinZoom, _waveformMaxZoom)
+        .toDouble(),
+  );
+
+  void _waveformZoomOut() => _onZoomFactorChanged(
+    (_zoomState.zoomFactor / 2)
+        .clamp(_waveformMinZoom, _waveformMaxZoom)
+        .toDouble(),
+  );
+
+  void _waveformZoomReset() {
+    if (_zoomState.zoomFactor == _waveformMinZoom) return;
+    _onZoomFactorChanged(_waveformMinZoom);
+  }
+
+  void _spectrumZoomIn() => _spectrumZoomBy(2);
+
+  void _spectrumZoomOut() => _spectrumZoomBy(0.5);
+
+  void _spectrumZoomReset() {
+    if (!_spectrumViewport.isZoomed) return;
+    _setState(() => _spectrumViewport = _spectrumViewport.reset());
+  }
+
+  void _spectrumZoomBy(double factor) {
+    _setState(() => _spectrumViewport = _spectrumViewport.zoomBy(factor));
+  }
+
+  void _digitalZoomIn() => _onZoomFactorChanged(
+    (_zoomState.zoomFactor * 2)
+        .clamp(DigitalChart.minZoom, DigitalChart.maxZoom)
+        .toDouble(),
+  );
+
+  void _digitalZoomOut() => _onZoomFactorChanged(
+    (_zoomState.zoomFactor / 2)
+        .clamp(DigitalChart.minZoom, DigitalChart.maxZoom)
+        .toDouble(),
+  );
+
+  void _digitalZoomReset() {
+    if (_zoomState.zoomFactor == DigitalChart.minZoom) return;
+    _onZoomFactorChanged(DigitalChart.minZoom);
+  }
+
+  /// Whether the spectrum chart is the active waveform view.
+  bool get _isSpectrumViewActive =>
+      _effectiveWaveformViewMode == _WaveformViewMode.spectrum;
+
+  /// Zoom value shown by the shared Zoom controls in the Wave Tools panel.
+  double get _activeZoomFactor =>
+      _isSpectrumViewActive ? _spectrumViewport.zoom : _zoomState.zoomFactor;
+
+  /// Upper zoom limit of the active view.
+  double get _activeMaxZoom =>
+      _isSpectrumViewActive ? SpectrumViewport.maxZoom : _waveformMaxZoom;
+
+  VoidCallback get _activeZoomOut =>
+      _isSpectrumViewActive ? _spectrumZoomOut : _waveformZoomOut;
+
+  VoidCallback get _activeZoomIn =>
+      _isSpectrumViewActive ? _spectrumZoomIn : _waveformZoomIn;
+
+  VoidCallback get _activeZoomReset =>
+      _isSpectrumViewActive ? _spectrumZoomReset : _waveformZoomReset;
 
   /// Checks if the mouse position is near any cursor line.
   /// Returns the index of the nearest cursor, or null if none is close enough.
@@ -316,15 +384,21 @@ extension _HomeCursorsZoom on _OsciHomePageState {
       return;
     }
 
-    if (!_cursorState.cursorsXEnabled && !_cursorState.cursorsYEnabled) return;
+    if (_cursorState.cursorsXEnabled || _cursorState.cursorsYEnabled) {
+      final relX = localPos.dx / size.width;
+      final relY = localPos.dy / size.height;
 
-    final relX = localPos.dx / size.width;
-    final relY = localPos.dy / size.height;
+      // Only start drag if directly over a cursor line
+      final nearest = _findNearestCursor(relX, relY);
+      if (nearest != null) {
+        _draggingCursorIndex = nearest;
+        return;
+      }
+    }
 
-    // Only start drag if directly over a cursor line
-    final nearest = _findNearestCursor(relX, relY);
-    if (nearest != null) {
-      _draggingCursorIndex = nearest;
+    // Grabbing the zoomed chart pans the visible window with the pointer.
+    if (_zoomState.zoomFactor > 1.0) {
+      _setState(() => _draggingPan = true);
     }
   }
 
@@ -332,6 +406,11 @@ extension _HomeCursorsZoom on _OsciHomePageState {
       clampCursorInfoOffset(proposedOffset, size, _cursorState);
 
   void _onCursorDragUpdate(DragUpdateDetails details) {
+    if (_draggingPan) {
+      _updateContentPan(details);
+      return;
+    }
+
     if (_draggingCursorInfo) {
       final size = _getWaveformSize();
       if (size == null || size.width == 0 || size.height == 0) return;
@@ -374,5 +453,30 @@ extension _HomeCursorsZoom on _OsciHomePageState {
   void _onCursorDragEnd(DragEndDetails details) {
     _draggingCursorIndex = null;
     _draggingCursorInfo = false;
+    _draggingPan = false;
+  }
+
+  /// Pans the zoomed time-domain window so the chart content follows the
+  /// pointer, like grabbing the plot on the instrument.
+  void _updateContentPan(DragUpdateDetails details) {
+    final size = _getWaveformSize();
+    if (size == null || size.width <= 0 || size.height <= 0) return;
+    final double zoom = _zoomState.zoomFactor;
+    if (zoom <= 1.0) return;
+    final double dx = details.delta.dx;
+    final double dy = details.delta.dy;
+    if (dx == 0 && dy == 0) return;
+    _setState(() {
+      _zoomState = _zoomState.copyWith(
+        // The visible window moves opposite to the pointer; one screen width
+        // covers 1 / zoom of the full span.
+        panX: (_zoomState.panX - dx / (size.width * zoom))
+            .clamp(0.0, 1.0)
+            .toDouble(),
+        panY: (_zoomState.panY + dy / (size.height * zoom))
+            .clamp(0.0, 1.0)
+            .toDouble(),
+      );
+    });
   }
 }

@@ -3271,7 +3271,7 @@ Wave Tools panel on the right:
 - Time domain — time-domain chart with the Measurements bar and, with a visible reference, the mask bar. The button sits in a rounded box directly below the channel chips.
 - Spectrum — FFT/spectrum view; enabled when sufficient spectrum data is available. The button shares the rounded box with Time domain.
 - Cursors X and Cursors Y switches — enable the cursor pairs; drag a cursor line in the chart to move it. The cursor info panel itself is draggable.
-- Zoom slider (1.0x … 4.0x) — zooms the chart; the mouse wheel over the chart zooms in and out as well, keeping the time under the pointer fixed. Above 1.0x a horizontal pan slider appears below the chart and a vertical pan slider on its right edge, and the chart widens to the full waveform area.
+- Zoom out, Zoom in and Reset zoom (Zoom section) — the same buttons control the active view: in the time-domain view they zoom between 1.0x and 4.0x, in the spectrum view they zoom the frequency axis up to 1000x. Zoom out halves and Zoom in doubles the factor. In the time-domain view the mouse wheel over the chart zooms the time axis around the pointer; while zoomed, grabbing and dragging the chart pans it in both directions (grabbing a cursor line moves the cursor instead). Above 1.0x a horizontal pan slider appears below the chart and a vertical pan slider on its right edge, and the chart widens to the full waveform area.
 - Move Reference switch — while on, drag the reference in the plot to align it; hold Shift to snap to the grid. Requires a visible REF.
 - Reset Offset — restores the reference to its loaded position; highlighted while an offset is active.
 - Difference switch — shows the live-minus-reference difference trace and, where the data overlap, the metrics RMS error, max deviation, mean error and coverage. Enabled as soon as a reference is loaded.
@@ -3281,7 +3281,7 @@ Wave Tools panel on the right:
 
 Spectrum view controls after pressing Spectrum:
 - Channel (including all channels), Window, FFT size (Auto or fixed sizes), Unit, Peak markers (3, 5 or 10) and Logarithmic (log frequency axis).
-- Zoom group with Zoom out, Zoom in and Reset zoom; the mouse wheel zooms and dragging pans horizontally while zoomed.
+- The Zoom section of the Wave Tools panel (the same Zoom out, Zoom in and Reset zoom buttons as in the time-domain view) zooms the frequency axis; the mouse wheel zooms and dragging pans horizontally while zoomed.
 
 Ripple & Noise dialog:
 - Channel dropdown, V/div and Offset fields and the checkboxes 20 MHz bandwidth limit and Restore previous channel settings.

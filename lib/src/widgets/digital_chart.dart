@@ -72,15 +72,15 @@ class DigitalChart extends StatefulWidget {
   final ValueChanged<double> onPanXChanged;
   final void Function(int channel, int targetRow) onChannelRowChanged;
 
+  /// Zoom range applied by the mouse wheel.
+  static const double minZoom = 1.0;
+  static const double maxZoom = 16.0;
+
   @override
   State<DigitalChart> createState() => _DigitalChartState();
 }
 
 class _DigitalChartState extends State<DigitalChart> {
-  /// Zoom range applied by the mouse wheel.
-  static const double minZoom = 1.0;
-  static const double maxZoom = 16.0;
-
   /// Scroll distance (logical pixels) that multiplies the zoom by 1.25.
   static const double _scrollNotch = 120.0;
 
@@ -123,14 +123,15 @@ class _DigitalChartState extends State<DigitalChart> {
   }
 
   /// Zooms the time axis with the mouse wheel: scrolling up zooms in,
-  /// scrolling down zooms out, clamped to [minZoom]–[maxZoom].
+  /// scrolling down zooms out, clamped to [DigitalChart.minZoom]–
+  /// [DigitalChart.maxZoom].
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     final double dy = event.scrollDelta.dy;
     if (dy == 0) return;
     final double base = _wheelZoom ?? widget.zoom.zoomFactor;
     final double next = (base * math.pow(1.25, -dy / _scrollNotch))
-        .clamp(minZoom, maxZoom)
+        .clamp(DigitalChart.minZoom, DigitalChart.maxZoom)
         .toDouble();
     if (next == base) return;
     _wheelZoom = next;

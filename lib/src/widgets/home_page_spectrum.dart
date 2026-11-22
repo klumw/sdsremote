@@ -32,8 +32,11 @@ extension _HomeSpectrum on _OsciHomePageState {
   set _spectrumShowAll(bool value) => _spectrumController.showAll = value;
 
   bool get _spectrumLogFrequency => _spectrumController.logFrequency;
-  set _spectrumLogFrequency(bool value) =>
-      _spectrumController.logFrequency = value;
+  set _spectrumLogFrequency(bool value) {
+    _spectrumController.logFrequency = value;
+    // The logarithmic axis invalidates the previous zoom/pan window.
+    _spectrumViewport = const SpectrumViewport();
+  }
 
   void _onSpectrumSettingsChanged(SpectrumSettings settings) {
     _spectrumController.applySettings(settings);

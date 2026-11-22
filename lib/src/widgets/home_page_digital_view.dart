@@ -238,8 +238,6 @@ extension _HomeDigitalView on _OsciHomePageState {
             _buildDigitalMarkerButton(),
             const SizedBox(width: 10),
             _buildDigitalPositionResetButton(),
-            const SizedBox(width: 10),
-            _buildDigitalCompactRowsSwitch(),
             const SizedBox(width: 12),
             _buildDigitalRefreshButton(),
             const SizedBox(width: 10),
@@ -363,32 +361,6 @@ extension _HomeDigitalView on _OsciHomePageState {
         icon: const Icon(Icons.restart_alt, size: 14),
         label: const Text('Reset', style: TextStyle(fontSize: 10)),
       ),
-    );
-  }
-
-  Widget _buildDigitalCompactRowsSwitch() {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text(
-          'Compact',
-          style: TextStyle(color: Colors.white54, fontSize: 10),
-        ),
-        const SizedBox(width: 4),
-        Tooltip(
-          message: 'Compact rows',
-          child: Transform.scale(
-            scale: 0.7,
-            child: Switch(
-              key: const ValueKey('digital-compact-rows'),
-              value: _digitalController.display.compactRows,
-              activeThumbColor: Colors.cyanAccent,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: _setCompactDigitalRows,
-            ),
-          ),
-        ),
-      ],
     );
   }
 
@@ -649,14 +621,6 @@ extension _HomeDigitalView on _OsciHomePageState {
       return;
     }
     await _readDigitalThreshold(group);
-  }
-
-  void _setCompactDigitalRows(bool compact) {
-    _setState(() {
-      _digitalController.setDisplay(
-        _digitalController.display.copyWith(compactRows: compact),
-      );
-    });
   }
 
   void _setDigitalBusEnabled(bool enabled) {

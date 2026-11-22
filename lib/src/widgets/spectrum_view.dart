@@ -26,6 +26,8 @@ class SpectrumView extends StatefulWidget {
     required this.showAllChannels,
     required this.logFrequency,
     required this.loading,
+    required this.viewport,
+    required this.onViewportChanged,
     required this.onChannelSelectionChanged,
     required this.onSettingsChanged,
     required this.onLogFrequencyChanged,
@@ -46,6 +48,13 @@ class SpectrumView extends StatefulWidget {
   final bool logFrequency;
   final bool loading;
 
+  /// Zoom and pan window of the spectrum chart. Owned by the parent so the
+  /// shared Zoom controls in the Wave Tools panel can drive it.
+  final SpectrumViewport viewport;
+
+  /// Reports every zoom/pan change of the chart.
+  final ValueChanged<SpectrumViewport> onViewportChanged;
+
   /// Reports the channel selected for display, or `null` for the overlay of
   /// all acquired channels.
   final ValueChanged<String?> onChannelSelectionChanged;
@@ -63,8 +72,9 @@ class SpectrumView extends StatefulWidget {
 }
 
 class _SpectrumViewState extends State<SpectrumView> {
-  SpectrumViewport _viewport = const SpectrumViewport();
   bool _dragging = false;
+
+  SpectrumViewport get viewport => widget.viewport;
 
   SpectrumResult? get result => widget.result;
   SpectrumSettings get settings => widget.settings;
@@ -84,26 +94,12 @@ class _SpectrumViewState extends State<SpectrumView> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.result, widget.result) ||
         oldWidget.logFrequency != widget.logFrequency) {
-      _viewport = const SpectrumViewport();
       _dragging = false;
     }
   }
 
-  void _zoomBy(double factor) {
-    final next = _viewport.zoomBy(factor);
-    if (next == _viewport) return;
-    setState(() => _viewport = next);
-  }
-
-  void _resetZoom() {
-    if (!_viewport.isZoomed) return;
-    setState(() => _viewport = _viewport.reset());
-  }
-
   void _panBy(double visibleFraction) {
-    final next = _viewport.panBy(visibleFraction);
-    if (next == _viewport) return;
-    setState(() => _viewport = next);
+    widget.onViewportChanged(viewport.panBy(visibleFraction));
   }
 
   void _handlePointerSignal(
@@ -125,15 +121,15 @@ class _SpectrumViewState extends State<SpectrumView> {
         .exp((-event.scrollDelta.dy).clamp(-200.0, 200.0) * 0.002)
         .clamp(0.5, 2.0)
         .toDouble();
-    final next = _viewport.zoomAt(
-      newZoom: _viewport.zoom * factor,
+    final next = viewport.zoomAt(
+      newZoom: viewport.zoom * factor,
       fraction: fraction,
       fullMin: axis.min,
       fullMax: axis.max,
       log: axis.log,
     );
-    if (next == _viewport) return;
-    setState(() => _viewport = next);
+    if (next == viewport) return;
+    widget.onViewportChanged(next);
   }
 
   @override
@@ -149,7 +145,7 @@ class _SpectrumViewState extends State<SpectrumView> {
         : detail.channel.toUpperCase();
     final chartTraces = showAllChannels ? traces : <SpectrumTrace>[?detail];
     final axis = spectrumAxisRange(chartTraces, logFrequency);
-    final (visibleMin, visibleMax) = _viewport.visibleRange(
+    final (visibleMin, visibleMax) = viewport.visibleRange(
       fullMin: axis.min,
       fullMax: axis.max,
       log: axis.log,
@@ -158,7 +154,7 @@ class _SpectrumViewState extends State<SpectrumView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildControls(traces, detail, axis),
+        _buildControls(traces, detail),
         if (settings.window == SpectrumWindow.rectangular) ...[
           const SizedBox(height: 6),
           Row(
@@ -271,130 +267,98 @@ class _SpectrumViewState extends State<SpectrumView> {
           '${(minSpectrumSignalVpp * 1000).round()} mVpp).',
   };
 
-  Widget _buildControls(
-    List<SpectrumTrace> traces,
-    SpectrumTrace? detail,
-    SpectrumAxisRange axis,
-  ) {
+  Widget _buildControls(List<SpectrumTrace> traces, SpectrumTrace? detail) {
     final channels = [for (final trace in traces) trace.channel];
     final selected = detail?.channel;
     final fftOptions = _fftOptions();
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.end,
       children: [
-        Expanded(
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              if (selected != null)
-                _control(
-                  'Channel',
-                  _dropdown<String>(
-                    value: showAllChannels ? _allChannelsValue : selected,
-                    items: [_allChannelsValue, ...channels],
-                    label: _channelLabel,
-                    onChanged: (value) {
-                      if (value == null) return;
-                      onChannelSelectionChanged(
-                        value == _allChannelsValue ? null : value,
-                      );
-                    },
-                  ),
-                ),
-              _control(
-                'Window',
-                _dropdown<SpectrumWindow>(
-                  value: settings.window,
-                  items: SpectrumWindow.values,
-                  label: _windowLabel,
-                  onChanged: (value) {
-                    if (value != null) {
-                      onSettingsChanged(settings.copyWith(window: value));
-                    }
-                  },
-                ),
-              ),
-              _control(
-                'FFT size',
-                _dropdown<int>(
-                  value: fftOptions.contains(settings.fftSize)
-                      ? settings.fftSize
-                      : 0,
-                  items: fftOptions,
-                  label: _fftLabel,
-                  onChanged: (value) {
-                    if (value != null) {
-                      onSettingsChanged(settings.copyWith(fftSize: value));
-                    }
-                  },
-                ),
-              ),
-              _control(
-                'Unit',
-                _dropdown<SpectrumUnit>(
-                  value: settings.unit,
-                  items: SpectrumUnit.values,
-                  label: spectrumUnitLabel,
-                  onChanged: (value) {
-                    if (value != null) {
-                      onSettingsChanged(settings.copyWith(unit: value));
-                    }
-                  },
-                ),
-              ),
-              _control(
-                'Peak markers',
-                _dropdown<int>(
-                  value: settings.peakCount,
-                  items: const [3, 5, 10],
-                  label: (value) => '$value',
-                  onChanged: (value) {
-                    if (value != null) {
-                      onSettingsChanged(settings.copyWith(peakCount: value));
-                    }
-                  },
-                ),
-              ),
-              _control(
-                'Logarithmic',
-                SizedBox(
-                  height: 30,
-                  // 30% smaller than the default Material switch.
-                  child: Transform.scale(
-                    scale: 0.7,
-                    child: Switch(
-                      value: logFrequency,
-                      onChanged: onLogFrequencyChanged,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+        if (selected != null)
+          _control(
+            'Channel',
+            _dropdown<String>(
+              value: showAllChannels ? _allChannelsValue : selected,
+              items: [_allChannelsValue, ...channels],
+              label: _channelLabel,
+              onChanged: (value) {
+                if (value == null) return;
+                onChannelSelectionChanged(
+                  value == _allChannelsValue ? null : value,
+                );
+              },
+            ),
+          ),
+        _control(
+          'Window',
+          _dropdown<SpectrumWindow>(
+            value: settings.window,
+            items: SpectrumWindow.values,
+            label: _windowLabel,
+            onChanged: (value) {
+              if (value != null) {
+                onSettingsChanged(settings.copyWith(window: value));
+              }
+            },
           ),
         ),
-        const SizedBox(width: 12),
-        _buildZoomGroup(axis),
-      ],
-    );
-  }
-
-  /// Puts the Zoom label above the framed zoom controls, like the other
-  /// controls, and keeps the group at the right edge.
-  Widget _buildZoomGroup(SpectrumAxisRange axis) {
-    return _control(
-      'Zoom',
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xFF172A45),
-          border: Border.all(color: AppColors.border),
-          borderRadius: BorderRadius.circular(4),
+        _control(
+          'FFT size',
+          _dropdown<int>(
+            value: fftOptions.contains(settings.fftSize) ? settings.fftSize : 0,
+            items: fftOptions,
+            label: _fftLabel,
+            onChanged: (value) {
+              if (value != null) {
+                onSettingsChanged(settings.copyWith(fftSize: value));
+              }
+            },
+          ),
         ),
-        child: _buildZoomControl(axis),
-      ),
+        _control(
+          'Unit',
+          _dropdown<SpectrumUnit>(
+            value: settings.unit,
+            items: SpectrumUnit.values,
+            label: spectrumUnitLabel,
+            onChanged: (value) {
+              if (value != null) {
+                onSettingsChanged(settings.copyWith(unit: value));
+              }
+            },
+          ),
+        ),
+        _control(
+          'Peak markers',
+          _dropdown<int>(
+            value: settings.peakCount,
+            items: const [3, 5, 10],
+            label: (value) => '$value',
+            onChanged: (value) {
+              if (value != null) {
+                onSettingsChanged(settings.copyWith(peakCount: value));
+              }
+            },
+          ),
+        ),
+        _control(
+          'Logarithmic',
+          SizedBox(
+            height: 30,
+            // 30% smaller than the default Material switch.
+            child: Transform.scale(
+              scale: 0.7,
+              child: Switch(
+                value: logFrequency,
+                onChanged: onLogFrequencyChanged,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -444,66 +408,6 @@ class _SpectrumViewState extends State<SpectrumView> {
     );
   }
 
-  Widget _buildZoomControl(SpectrumAxisRange axis) {
-    final canZoom = axis.isValid;
-    return SizedBox(
-      height: 30,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _zoomButton(
-            icon: Icons.remove,
-            tooltip: 'Zoom out',
-            onPressed: canZoom && _viewport.isZoomed
-                ? () => _zoomBy(0.5)
-                : null,
-          ),
-          SizedBox(
-            width: 46,
-            child: Text(
-              _viewport.zoomLabel,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          _zoomButton(
-            icon: Icons.add,
-            tooltip: 'Zoom in',
-            onPressed: canZoom && _viewport.zoom < SpectrumViewport.maxZoom
-                ? () => _zoomBy(2)
-                : null,
-          ),
-          _zoomButton(
-            icon: Icons.restart_alt,
-            tooltip: 'Reset zoom',
-            onPressed: _viewport.isZoomed ? _resetZoom : null,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _zoomButton({
-    required IconData icon,
-    required String tooltip,
-    VoidCallback? onPressed,
-  }) {
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 26, height: 30),
-      visualDensity: VisualDensity.compact,
-      icon: Icon(icon, size: 16),
-      color: Colors.white70,
-      disabledColor: Colors.white24,
-    );
-  }
-
   Widget _buildViewportStatus(
     SpectrumAxisRange axis,
     double visibleMin,
@@ -513,8 +417,8 @@ class _SpectrumViewState extends State<SpectrumView> {
     final range =
         'View ${formatSpectrumFrequencyForSpan(visibleMin, span)}'
         ' – ${formatSpectrumFrequencyForSpan(visibleMax, span)}';
-    final hint = _viewport.isZoomed
-        ? '${_viewport.zoomLabel} · mouse wheel zooms · drag pans'
+    final hint = viewport.isZoomed
+        ? '${viewport.zoomLabel} · mouse wheel zooms · drag pans'
         : 'Mouse wheel zooms horizontally';
     return Row(
       children: [
@@ -555,7 +459,7 @@ class _SpectrumViewState extends State<SpectrumView> {
                 spectrumPlotRightPadding,
           );
           return MouseRegion(
-            cursor: _viewport.isZoomed
+            cursor: viewport.isZoomed
                 ? (_dragging
                       ? SystemMouseCursors.grabbing
                       : SystemMouseCursors.grab)
@@ -565,16 +469,16 @@ class _SpectrumViewState extends State<SpectrumView> {
                   _handlePointerSignal(event, plotWidth, axis),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: _viewport.isZoomed
+                onHorizontalDragStart: viewport.isZoomed
                     ? (_) => setState(() => _dragging = true)
                     : null,
-                onHorizontalDragUpdate: _viewport.isZoomed
+                onHorizontalDragUpdate: viewport.isZoomed
                     ? (details) => _panBy(-details.delta.dx / plotWidth)
                     : null,
-                onHorizontalDragEnd: _viewport.isZoomed
+                onHorizontalDragEnd: viewport.isZoomed
                     ? (_) => setState(() => _dragging = false)
                     : null,
-                onHorizontalDragCancel: _viewport.isZoomed
+                onHorizontalDragCancel: viewport.isZoomed
                     ? () => setState(() => _dragging = false)
                     : null,
                 child: Stack(
@@ -589,7 +493,7 @@ class _SpectrumViewState extends State<SpectrumView> {
                             detailChannel: detail?.channel ?? selectedChannel,
                             showAllChannels: showAllChannels,
                             logFrequency: logFrequency,
-                            viewport: _viewport,
+                            viewport: viewport,
                           ),
                           child: const SizedBox.expand(),
                         ),

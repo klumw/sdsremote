@@ -10,6 +10,7 @@ import '../digital/protocols/protocol_models.dart';
 import '../digital/protocols/spi_protocol.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
 import 'section_frame.dart';
+import 'zoom_section.dart';
 
 /// Right-hand control panel for the digital (MSO) view.
 ///
@@ -43,6 +44,11 @@ class DigitalControlPanel extends StatefulWidget {
     this.onDecodeSettingsChanged,
     this.onDetectNow,
     this.onUseDetectedAssignment,
+    this.zoomFactor = 1.0,
+    this.maxZoom = 16.0,
+    this.onZoomOut,
+    this.onZoomIn,
+    this.onZoomReset,
   });
 
   /// Width of the digital control sidebar.
@@ -93,6 +99,16 @@ class DigitalControlPanel extends StatefulWidget {
 
   /// Copies the detected assignment into the manual configuration.
   final VoidCallback? onUseDetectedAssignment;
+
+  /// Current zoom factor of the digital chart.
+  final double zoomFactor;
+
+  /// Largest zoom factor of the digital chart.
+  final double maxZoom;
+
+  final VoidCallback? onZoomOut;
+  final VoidCallback? onZoomIn;
+  final VoidCallback? onZoomReset;
 
   @override
   State<DigitalControlPanel> createState() => _DigitalControlPanelState();
@@ -181,6 +197,14 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   _buildBusOptions(),
                   const SizedBox(height: 16),
                   _buildDecodeSection(),
+                  const SizedBox(height: 16),
+                  ZoomSection(
+                    zoomFactor: widget.zoomFactor,
+                    maxZoom: widget.maxZoom,
+                    onZoomOut: widget.onZoomOut,
+                    onZoomIn: widget.onZoomIn,
+                    onZoomReset: widget.onZoomReset,
+                  ),
                   const SizedBox(height: 16),
                   _buildHorizontalOptions(),
                   const SizedBox(height: 16),
@@ -358,17 +382,36 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   style: const TextStyle(color: Colors.white54, fontSize: 11),
                 ),
               ),
-              InkWell(
-                onTap: _canControl
-                    ? () => unawaited(
-                        widget.onChannelGroupChanged(first, last, !allVisible),
-                      )
-                    : null,
-                child: Text(
-                  allVisible ? 'All off' : 'All on',
-                  style: TextStyle(
-                    color: _canControl ? Colors.cyanAccent : Colors.white24,
-                    fontSize: 11,
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: _canControl
+                      ? () => unawaited(
+                          widget.onChannelGroupChanged(
+                            first,
+                            last,
+                            !allVisible,
+                          ),
+                        )
+                      : null,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF172A45),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFF475569)),
+                    ),
+                    child: Text(
+                      allVisible ? 'All off' : 'All on',
+                      style: TextStyle(
+                        color: _canControl ? Colors.cyanAccent : Colors.white24,
+                        fontSize: 11,
+                      ),
+                    ),
                   ),
                 ),
               ),

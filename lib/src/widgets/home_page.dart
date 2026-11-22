@@ -35,6 +35,7 @@ import '../instrument/scpi_parser.dart';
 import '../instrument/live_screen_controller.dart';
 import '../spectrum/spectrum_controller.dart';
 import '../spectrum/spectrum_models.dart';
+import '../spectrum/spectrum_viewport.dart';
 import '../waveform/acquisition_orchestrator.dart';
 import '../waveform/waveform_acquisition_controller.dart';
 import '../waveform/waveform_converter.dart';
@@ -310,6 +311,13 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Owns the spectrum settings, result, and view state.
   late final SpectrumController _spectrumController;
 
+  /// Zoom and pan window of the spectrum chart. The shared Zoom controls in
+  /// the Wave Tools panel drive it while the spectrum view is active.
+  SpectrumViewport _spectrumViewport = const SpectrumViewport();
+
+  /// Spectrum result the viewport was last reset for.
+  SpectrumResult? _spectrumViewportResult;
+
   final GlobalKey _spectrumKey = GlobalKey();
 
   /// Boundary around the digital chart, captured for the PDF report.
@@ -368,6 +376,9 @@ class _OsciHomePageState extends State<OsciHomePage>
   CursorState _cursorState = const CursorState();
   int? _draggingCursorIndex; // 0=cursorX1, 1=cursorX2, 2=cursorY1, 3=cursorY2
   bool _draggingCursorInfo = false;
+
+  /// Grabbing the zoomed time-domain chart pans the visible window.
+  bool _draggingPan = false;
 
   /// null = not hovering, 'x' = hovering over X-axis cursor, 'y' = hovering over Y-axis cursor, 'info' = hovering over cursor info panel
   String? _hoveredCursorType;
@@ -662,7 +673,14 @@ class _OsciHomePageState extends State<OsciHomePage>
       channelCount: () => _numChannels,
       onShowError: _showErrorSnackBar,
       onChanged: () {
-        if (mounted) _setState(() {});
+        if (!mounted) return;
+        _setState(() {
+          // A new spectrum invalidates the previous zoom/pan window.
+          if (!identical(_spectrumViewportResult, _spectrumController.result)) {
+            _spectrumViewportResult = _spectrumController.result;
+            _spectrumViewport = const SpectrumViewport();
+          }
+        });
       },
     );
     _acquisitionController = WaveformAcquisitionController(
@@ -1080,6 +1098,11 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onDetectNow: _detectDigitalProtocolNow,
                             onUseDetectedAssignment:
                                 _useDetectedDigitalAssignment,
+                            zoomFactor: _zoomState.zoomFactor,
+                            maxZoom: DigitalChart.maxZoom,
+                            onZoomOut: _digitalZoomOut,
+                            onZoomIn: _digitalZoomIn,
+                            onZoomReset: _digitalZoomReset,
                           )
                         else if (_waveformAcquired &&
                             _activePanel == ActivePanel.none &&
@@ -1094,11 +1117,14 @@ class _OsciHomePageState extends State<OsciHomePage>
                             isOnline: _isOnline,
                             cursorsXEnabled: _cursorState.cursorsXEnabled,
                             cursorsYEnabled: _cursorState.cursorsYEnabled,
-                            zoomFactor: _zoomState.zoomFactor,
+                            zoomFactor: _activeZoomFactor,
+                            maxZoom: _activeMaxZoom,
+                            onZoomOut: _activeZoomOut,
+                            onZoomIn: _activeZoomIn,
+                            onZoomReset: _activeZoomReset,
                             onChannelToggle: _onDeviceParamChannelToggle,
                             onCursorXToggled: _onCursorXToggled,
                             onCursorYToggled: _onCursorYToggled,
-                            onZoomFactorChanged: _onZoomFactorChanged,
                             refVisible: _refVisible,
                             refLabel: _refFileName != null ? 'REF' : null,
                             referenceTimingNote: _referenceTimingNote,

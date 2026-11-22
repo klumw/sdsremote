@@ -1325,7 +1325,7 @@ The per-channel vertical settings (V/div and offset) are shown on each channel c
 * **Time domain** and **Spectrum** — View buttons in a rounded box directly below the channel chips; they switch the chart between the time-domain and the spectrum view (see [8.9 Spectrum Analysis](#89-spectrum-analysis)).
 * **Cursors X** — Toggle switch to show/hide vertical (time) cursor lines.
 * **Cursors Y** — Toggle switch to show/hide horizontal (voltage) cursor lines.
-* **Zoom** — Slider to zoom the waveform display; see [8.5 Zoom and Pan](#85-zoom-and-pan).
+* **Zoom** — Zoom out, Zoom in and Reset zoom controls for the active view (time domain or spectrum); see [8.5 Zoom and Pan](#85-zoom-and-pan).
 * **Reference** — **Load Reference**, **Use Current as Reference**, **Reset Offset** and **Difference**; see [8.6 Reference Waveforms](#86-reference-waveforms) and [8.8 Measurements, Difference and Mask](#88-measurements-difference-and-mask).
 
 ### 8.4 Cursor Measurements
@@ -1363,13 +1363,14 @@ The zoom and pan controls allow detailed inspection of specific waveform regions
 
 #### Zoom
 
-Use the **Zoom** slider in the Wave Tools panel (range: 1.0× to 4.0×, in 0.25× steps). You can also turn the mouse wheel over the chart to zoom in (scroll up) and out (scroll down); the time under the pointer stays fixed.
+The **Zoom** section of the Wave Tools panel always shows the controls of the active view: in the time-domain view **−** (Zoom out) halves the factor, **+** (Zoom in) doubles it, the middle label shows the current factor, and **Reset zoom** returns to 1.0×; the range is 1.0× to 4.0×. With the Spectrum view active, the same buttons zoom the frequency axis instead. You can also turn the mouse wheel over the time-domain chart to zoom in (scroll up) and out (scroll down); the time under the pointer stays fixed.
 When zoom is greater than 1.0×, horizontal and vertical pan sliders appear at the bottom and right edges of the waveform display. While zoomed, the chart also uses the full width of the waveform area; at 1.0× it returns to its centered frame.
 
 #### Pan
 
 * **Horizontal pan** — Slider at the bottom of the waveform display (cyan). Adjusts the horizontal viewport.
 * **Vertical pan** — Slider at the right side of the waveform display (orange). Adjusts the vertical viewport.
+* **Grab and drag** — While zoomed, grab the chart with the mouse and drag it; the view follows the pointer in both directions. Grabbing a cursor line moves that cursor instead, and with Move Reference armed the drag aligns the reference.
 
 When zoom is returned to 1.0×, the pan position resets to center.
 
@@ -1561,7 +1562,7 @@ If the acquisition contains fewer than 20 usable samples, or every measured peri
 | **Unit** | Level unit of the chart and peaks: **dBFS** (dB relative to the channel full scale derived from V/div), **dBV** or **dBm** into 50 Ω. |
 | **Peak markers** | Number of automatic peak markers (3, 5 or 10). Markers are labeled 1…n; marker 1 is the fundamental. |
 | **Logarithmic** | Switches the frequency axis between linear and logarithmic. In logarithmic mode the DC bin is omitted. |
-| **Zoom** | Horizontal frequency zoom: **−** and **+** change the zoom factor, &#10;the center value shows the current factor (1.0x … 1000x) and the reset button returns to the full frequency range. |
+| **Zoom** | The Zoom section of the Wave Tools panel (the same Zoom out, Zoom in and Reset zoom buttons as in the time-domain view): **−** and **+** change the zoom factor, &#10;the center value shows the current factor (1.0x … 1000x) and the reset button returns to the full frequency range. |
 
 #### Horizontal Zoom and Pan
 
@@ -1569,7 +1570,7 @@ The frequency axis can be stretched horizontally to make closely spaced peaks an
 
 * Turn the mouse wheel over the chart to zoom in or out around the pointer position. Scrolling up zooms in, scrolling down zooms out.
 * While zoomed, drag horizontally in the chart to pan across the frequency range. The cursor changes to a grab hand; the visible range is shown below the chart.
-* The **Zoom** control provides the same function with buttons: **−**, **+** and reset. The factor is relative to the full axis (Nyquist on the right).
+* The **Zoom** section of the Wave Tools panel provides the same function with buttons: **−**, **+** and reset. The factor is relative to the full axis (Nyquist on the right).
 * The x-axis tick labels automatically use more decimals as the visible span shrinks, so neighboring peaks remain distinguishable.
 * Peak markers outside the visible range are hidden in the chart; their entries remain in the peak table below.
 * A new acquisition, a changed window, an FFT-size change or switching the linear/log axis resets the zoom to the full range. The zoom applies to the chart image in the PDF report.
@@ -1715,7 +1716,6 @@ The header above the chart summarizes the acquisition:
 * **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock or bus rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
 * **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
 * **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Disabled when there is nothing to reset.
-* **Compact** — draws the logic traces slimmer (35 % instead of 55 % of the lane height), so the rows are easier to tell apart.
 * **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
 * **AI Agent** — the sparkle button at the far right opens the [Digital Panel AI assistant](#96-digital-panel-ai-assistant). It is dimmed until an AI provider is configured.
 * **Overlays** — when digital mode is off, the chart offers **Enable digital mode**; when all lines are hidden it asks you to switch one on; when a capture returned no data it offers **Refresh**. Acquisition errors are shown in a red card at the bottom of the chart.
@@ -1747,6 +1747,7 @@ The sidebar contains the instrument settings, in the same order as the controls.
   * **Use detection** — copies the detected assignment into the manual configuration.
   * **Details** — expands the detector's evidence and any decode warnings.
   * The protocol-specific settings and the decoded content are described in [9.5 Protocol Decoding](#95-protocol-decoding).
+* **Zoom** — the same Zoom section as in the Wave Tools panel: **−** (Zoom out) halves and **+** (Zoom in) doubles the time-axis zoom between 1× and 16×; the middle label shows the current factor and the reset button returns to the full time range.
 * **Horizontal** — the two arrow buttons step the timebase through the 1-2-5 sequence from 1 ns/div to 100 s/div (down = smaller, up = larger); the current value is shown between them. A step writes `TDIV` and refreshes the record.
 * **Thresholds** — separate settings for **L8 · D0–D7** and **H8 · D8–D15**:
   * **Logic family** — TTL, CMOS, LVCMOS 3.3 V, LVCMOS 2.5 V or Custom (`L8:TSM` / `H8:TSM`). The readback threshold is shown below the selector.

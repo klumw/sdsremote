@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../waveform/waveform_compare.dart';
 import '../waveform/waveform_models.dart';
 import 'section_frame.dart';
+import 'zoom_section.dart';
 
 /// A panel that displays oscilloscope device parameters (timebase, V/div, etc.).
 class DeviceParametersPanel extends StatefulWidget {
@@ -18,11 +19,23 @@ class DeviceParametersPanel extends StatefulWidget {
   final bool isOnline;
   final bool cursorsXEnabled;
   final bool cursorsYEnabled;
+
+  /// Zoom factor of the active view (time domain or spectrum). The same Zoom
+  /// elements serve both views; the parent switches the values.
   final double zoomFactor;
+
+  /// Zoom limits of the active view: 1.0x to 4.0x for the time domain,
+  /// 1.0x to 1000x for the spectrum.
+  final double minZoom;
+  final double maxZoom;
+
+  final VoidCallback? onZoomOut;
+  final VoidCallback? onZoomIn;
+  final VoidCallback? onZoomReset;
+
   final ValueChanged<String>? onChannelToggle;
   final ValueChanged<bool>? onCursorXToggled;
   final ValueChanged<bool>? onCursorYToggled;
-  final ValueChanged<double>? onZoomFactorChanged;
   final bool refVisible;
   final String? refLabel; // "REF" when a reference is loaded
 
@@ -68,10 +81,14 @@ class DeviceParametersPanel extends StatefulWidget {
     this.cursorsXEnabled = false,
     this.cursorsYEnabled = false,
     this.zoomFactor = 1.0,
+    this.minZoom = 1.0,
+    this.maxZoom = 4.0,
+    this.onZoomOut,
+    this.onZoomIn,
+    this.onZoomReset,
     this.onChannelToggle,
     this.onCursorXToggled,
     this.onCursorYToggled,
-    this.onZoomFactorChanged,
     this.refVisible = false,
     this.refLabel,
     this.referenceTimingNote,
@@ -99,26 +116,6 @@ class DeviceParametersPanel extends StatefulWidget {
 }
 
 class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
-  /// Tracks the slider position during dragging for smooth visual feedback
-  /// without triggering waveform repaint on every tick.
-  late double _sliderZoomFactor;
-
-  @override
-  void initState() {
-    super.initState();
-    _sliderZoomFactor = widget.zoomFactor;
-  }
-
-  @override
-  void didUpdateWidget(DeviceParametersPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Sync local slider value when parent commits a new zoom factor
-    // (e.g. after the user releases the slider or zoom is reset externally)
-    if (widget.zoomFactor != oldWidget.zoomFactor) {
-      _sliderZoomFactor = widget.zoomFactor;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final ch1Enabled = widget.ch1Enabled;
@@ -275,30 +272,22 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                   ),
                   const SizedBox(height: 16),
                   const Divider(color: Color(0xFF475569), height: 24),
-                  const Text(
-                    "Cursors",
-                    style: TextStyle(
-                      color: Colors.blueAccent,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _buildToggleRow(
-                    "Cursors X",
+                  _buildCursorsSection(
                     cursorsXEnabled,
-                    Colors.cyanAccent,
-                    onCursorXToggled,
-                  ),
-                  const SizedBox(height: 8),
-                  _buildToggleRow(
-                    "Cursors Y",
                     cursorsYEnabled,
-                    Colors.orangeAccent,
+                    onCursorXToggled,
                     onCursorYToggled,
                   ),
-                  const SizedBox(height: 12),
-                  _buildZoomSliderSection(),
+                  const SizedBox(height: 16),
+                  const Divider(color: Color(0xFF475569), height: 24),
+                  ZoomSection(
+                    zoomFactor: widget.zoomFactor,
+                    minZoom: widget.minZoom,
+                    maxZoom: widget.maxZoom,
+                    onZoomOut: widget.onZoomOut,
+                    onZoomIn: widget.onZoomIn,
+                    onZoomReset: widget.onZoomReset,
+                  ),
                   const SizedBox(height: 16),
                   const Divider(color: Color(0xFF475569), height: 24),
                   _buildReferenceSection(),
@@ -362,23 +351,29 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Icon(
-                value ? Icons.check_circle : Icons.radio_button_unchecked,
-                size: 16,
-                color: value ? activeColor : Colors.white38,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  color: value ? activeColor : Colors.white70,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
+          Expanded(
+            child: Row(
+              children: [
+                Icon(
+                  value ? Icons.check_circle : Icons.radio_button_unchecked,
+                  size: 16,
+                  color: value ? activeColor : Colors.white38,
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: value ? activeColor : Colors.white70,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           // 30% smaller than the default Material switch.
           Transform.scale(
@@ -395,49 +390,34 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
     );
   }
 
-  Widget _buildZoomSliderSection() {
+  /// Cursor switches, grouped in the same framed section as the reference
+  /// controls.
+  Widget _buildCursorsSection(
+    bool cursorsXEnabled,
+    bool cursorsYEnabled,
+    ValueChanged<bool>? onCursorXToggled,
+    ValueChanged<bool>? onCursorYToggled,
+  ) {
     return SectionFrame(
-      title: 'Zoom',
-      child: Row(
+      title: 'Cursors',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: SliderTheme(
-              data: const SliderThemeData(
-                trackHeight: 4,
-                thumbShape: RoundSliderThumbShape(enabledThumbRadius: 8),
-                overlayShape: RoundSliderOverlayShape(overlayRadius: 14),
-                activeTrackColor: Colors.cyanAccent,
-                inactiveTrackColor: Colors.white24,
-                thumbColor: Colors.cyanAccent,
-                valueIndicatorColor: Color(0xFF172A45),
-                valueIndicatorTextStyle: TextStyle(color: Colors.white),
-              ),
-              child: Slider(
-                value: _sliderZoomFactor,
-                min: 1.0,
-                max: 4.0,
-                divisions: 12,
-                label: '${_sliderZoomFactor.toStringAsFixed(1)}x',
-                onChanged: (v) {
-                  setState(() => _sliderZoomFactor = v);
-                },
-                onChangeEnd: (v) {
-                  widget.onZoomFactorChanged?.call(v);
-                },
-              ),
-            ),
+          // Vertical distance from the frame's top line to the first box.
+          const SizedBox(height: 10),
+          _buildToggleRow(
+            'Cursors X',
+            cursorsXEnabled,
+            Colors.cyanAccent,
+            onCursorXToggled,
           ),
-          SizedBox(
-            width: 64,
-            child: Text(
-              '${_sliderZoomFactor.toStringAsFixed(1)}x',
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: Colors.cyanAccent,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+          const SizedBox(height: 8),
+          _buildToggleRow(
+            'Cursors Y',
+            cursorsYEnabled,
+            Colors.orangeAccent,
+            onCursorYToggled,
           ),
         ],
       ),
@@ -454,81 +434,78 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
     final refVisible = widget.refVisible;
     final refOffset = widget.refOffset;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Reference',
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (refLoaded) ...[
-          // Aligning only makes sense while the reference is displayed, so the
-          // switch stays disabled while the REF chip is switched off.
-          _buildToggleRow(
-            'Move Reference',
-            widget.refMoving,
-            Colors.lightBlueAccent,
-            refVisible ? widget.onRefMovingToggled : null,
-          ),
-          const SizedBox(height: 4),
-          if (widget.refMoving) ...[
-            const SizedBox(height: 4),
-            const Text(
-              'Drag the reference in the plot. Hold Shift to snap to the '
-              'grid.',
-              style: TextStyle(color: Colors.white54, fontSize: 11),
+    return SectionFrame(
+      title: 'Reference',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Vertical distance from the frame's top line to the first box.
+          const SizedBox(height: 10),
+          if (refLoaded) ...[
+            // Aligning only makes sense while the reference is displayed, so the
+            // switch stays disabled while the REF chip is switched off.
+            _buildToggleRow(
+              'Move Reference',
+              widget.refMoving,
+              Colors.lightBlueAccent,
+              refVisible ? widget.onRefMovingToggled : null,
             ),
+            const SizedBox(height: 4),
+            if (widget.refMoving) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Drag the reference in the plot. Hold Shift to snap to the '
+                'grid.',
+                style: TextStyle(color: Colors.white54, fontSize: 11),
+              ),
+            ],
+            const SizedBox(height: 8),
+            _buildActionRow(
+              icon: Icons.restart_alt,
+              label: 'Reset Offset',
+              onTap: refOffset.isZero ? null : widget.onRefReset,
+              // Highlight the action while a manual alignment offset is active,
+              // so the reset is easy to spot.
+              accentColor: refOffset.isZero ? null : Colors.orangeAccent,
+            ),
+            const SizedBox(height: 8),
+          ],
+          _buildToggleRow(
+            'Difference',
+            widget.diffVisible,
+            Colors.deepOrangeAccent,
+            widget.diffAvailable ? widget.onDiffToggled : null,
+          ),
+          if (widget.diffVisible) ...[
+            const SizedBox(height: 6),
+            _buildComparisonMetrics(),
           ],
           const SizedBox(height: 8),
           _buildActionRow(
-            icon: Icons.restart_alt,
-            label: 'Reset Offset',
-            onTap: refOffset.isZero ? null : widget.onRefReset,
-            // Highlight the action while a manual alignment offset is active,
-            // so the reset is easy to spot.
-            accentColor: refOffset.isZero ? null : Colors.orangeAccent,
+            icon: Icons.content_copy,
+            label: 'Use Current as Reference',
+            onTap: widget.onUseCurrentAsReference,
           ),
           const SizedBox(height: 8),
-        ],
-        _buildToggleRow(
-          'Difference',
-          widget.diffVisible,
-          Colors.deepOrangeAccent,
-          widget.diffAvailable ? widget.onDiffToggled : null,
-        ),
-        if (widget.diffVisible) ...[
-          const SizedBox(height: 6),
-          _buildComparisonMetrics(),
-        ],
-        const SizedBox(height: 8),
-        _buildActionRow(
-          icon: Icons.content_copy,
-          label: 'Use Current as Reference',
-          onTap: widget.onUseCurrentAsReference,
-        ),
-        const SizedBox(height: 8),
-        _buildActionRow(
-          icon: Icons.file_open,
-          label: 'Load Reference',
-          onTap: widget.onLoadReference,
-        ),
-        if (widget.referenceTimingNote != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            widget.referenceTimingNote!,
-            style: const TextStyle(
-              color: Colors.white38,
-              fontSize: 10,
-              height: 1.3,
-            ),
+          _buildActionRow(
+            icon: Icons.file_open,
+            label: 'Load Reference',
+            onTap: widget.onLoadReference,
           ),
+          if (widget.referenceTimingNote != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              widget.referenceTimingNote!,
+              style: const TextStyle(
+                color: Colors.white38,
+                fontSize: 10,
+                height: 1.3,
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
