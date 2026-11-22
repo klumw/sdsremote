@@ -14,8 +14,10 @@ import '../data_logger/data_logger_alarms.dart';
 import '../data_logger/data_logger_models.dart';
 import '../data_logger/data_logger_service.dart';
 import '../data_logger/data_logger_statistics.dart';
+import 'animated_sync_icon.dart';
 import 'data_logger_plot.dart';
 import 'data_logger_dialog.dart';
+import 'section_frame.dart';
 import '../instrument/dart_vxi11.dart';
 
 /// Accent color for the Gain (dB) measurement, matching the plot line color.
@@ -108,20 +110,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
   double _hoverX = 0;
   double _hoverY = 0;
 
-  // Collapsible detail panels; both start hidden and are toggled from the
-  // buttons in the control box.
+  // Collapsible detail sections; both start hidden and are toggled from
+  // the action rows in the side panel.
   bool _showAlarmsPanel = false;
   bool _showDeltasPanel = false;
-
-  /// Whether the bottom controls box is collapsed to its slim header bar,
-  /// leaving the plot the full panel height.
-  bool _controlsCollapsed = false;
-
-  void _toggleControls() {
-    setState(() {
-      _controlsCollapsed = !_controlsCollapsed;
-    });
-  }
 
   /// Whether the recording produced an alarm worth showing in the panel.
   bool get _hasAlarms =>
@@ -362,7 +354,6 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _elapsedSeconds = 0;
       _showAlarmsPanel = false;
       _showDeltasPanel = false;
-      _controlsCollapsed = false;
       _status = DataLoggerStatus.configuring;
       // Keep _config as-is so the form shows previously entered values
     });
@@ -390,12 +381,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
 
   @override
   Widget build(BuildContext context) {
-    final isExpanded =
-        _status == DataLoggerStatus.running ||
-        _status == DataLoggerStatus.stopped;
+    final showChart = _status != DataLoggerStatus.configuring;
     return Container(
-      width: isExpanded ? double.infinity : 700,
-      height: isExpanded ? double.infinity : null,
+      width: showChart ? double.infinity : 700,
+      height: showChart ? double.infinity : null,
       decoration: BoxDecoration(
         color: const Color(0xFF0A192F),
         border: Border.all(color: const Color(0xFF475569)),
@@ -404,170 +393,372 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         // When configuring (plot hidden), shrink-wrap to fit the header +
-        // config dialog. When running/stopped, allow Expanded plot to fill.
-        mainAxisSize: _status == DataLoggerStatus.configuring
-            ? MainAxisSize.min
-            : MainAxisSize.max,
+        // config dialog. Otherwise the chart fills the available space.
+        mainAxisSize: showChart ? MainAxisSize.max : MainAxisSize.min,
         children: [
           // ---- Header ----
           _buildHeader(),
 
-          // ---- Plot Area ----
-          // Only show the plot during running/stopped; hide the empty
-          // container during the setup/configuring phase.
-          if (_status != DataLoggerStatus.configuring)
+          // ---- Chart window: plot on the left, tools on the right ----
+          if (showChart)
             Expanded(
-              child: Column(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Description banner (outside RepaintBoundary, not captured)
-                  if (_config != null && _config!.description.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      child: Text(
-                        _config!.description,
-                        style: const TextStyle(
-                          color: Colors.cyanAccent,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  // Plot + legend inside RepaintBoundary for image capture
-                  Expanded(
-                    child: RepaintBoundary(
-                      key: widget.plotKey,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          (_config != null && _config!.description.isNotEmpty)
-                              ? 8
-                              : 16,
-                          16,
-                          0,
-                        ),
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  return Stack(
-                                    children: [
-                                      DataLoggerPlot(
-                                        points: _points,
-                                        ch1VppEnabled:
-                                            _config?.ch1VppEnabled ?? true,
-                                        ch1MeanEnabled:
-                                            _config?.ch1MeanEnabled ?? false,
-                                        ch1RmsEnabled:
-                                            _config?.ch1RmsEnabled ?? false,
-                                        ch1DutyEnabled:
-                                            _config?.ch1DutyEnabled ?? false,
-                                        ch1FreqEnabled:
-                                            _config?.ch1FreqEnabled ?? true,
-                                        ch2VppEnabled:
-                                            _config?.ch2VppEnabled ?? false,
-                                        ch2MeanEnabled:
-                                            _config?.ch2MeanEnabled ?? false,
-                                        ch2RmsEnabled:
-                                            _config?.ch2RmsEnabled ?? false,
-                                        ch2DutyEnabled:
-                                            _config?.ch2DutyEnabled ?? false,
-                                        ch2FreqEnabled:
-                                            _config?.ch2FreqEnabled ?? false,
-                                        ch3VppEnabled:
-                                            _config?.ch3VppEnabled ?? false,
-                                        ch3MeanEnabled:
-                                            _config?.ch3MeanEnabled ?? false,
-                                        ch3RmsEnabled:
-                                            _config?.ch3RmsEnabled ?? false,
-                                        ch3DutyEnabled:
-                                            _config?.ch3DutyEnabled ?? false,
-                                        ch3FreqEnabled:
-                                            _config?.ch3FreqEnabled ?? false,
-                                        ch4VppEnabled:
-                                            _config?.ch4VppEnabled ?? false,
-                                        ch4MeanEnabled:
-                                            _config?.ch4MeanEnabled ?? false,
-                                        ch4RmsEnabled:
-                                            _config?.ch4RmsEnabled ?? false,
-                                        ch4DutyEnabled:
-                                            _config?.ch4DutyEnabled ?? false,
-                                        ch4FreqEnabled:
-                                            _config?.ch4FreqEnabled ?? false,
-                                        gainDbEnabled:
-                                            _config?.gainDbEnabled ?? false,
-                                        status: _status,
-                                        totalDurationSeconds:
-                                            (_config?.durationMinutes ?? 1) *
-                                            60.0,
-                                        hiddenLines: _hiddenLines,
-                                        alarmRules:
-                                            _config?.alarmRules ?? const {},
-                                        alarmEvents: _alarmEvents,
-                                        onToggleLine: (id) {
-                                          setState(() {
-                                            if (_hiddenLines.contains(id)) {
-                                              _hiddenLines.remove(id);
-                                            } else {
-                                              _hiddenLines.add(id);
-                                            }
-                                          });
-                                        },
-                                        onHover: (time, localX, localY) {
-                                          setState(() {
-                                            _hoveredTime = time < 0
-                                                ? null
-                                                : time;
-                                            _hoverX = localX;
-                                            _hoverY = localY;
-                                          });
-                                        },
-                                      ),
-                                      if (_hoveredTime != null &&
-                                          _points.isNotEmpty)
-                                        _buildHoverTooltip(
-                                          tooltipAreaWidth:
-                                              constraints.maxWidth,
-                                          tooltipAreaHeight:
-                                              constraints.maxHeight,
-                                        ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Collapsible detail panels, hidden by default and opened
-                  // from the Alarms / Deltas buttons in the control box.
-                  if (_showAlarmsPanel &&
-                      (_status == DataLoggerStatus.running ||
-                          _status == DataLoggerStatus.stopped))
-                    _buildAlarmsPanel(),
-                  if (_showDeltasPanel && _status == DataLoggerStatus.stopped)
-                    _buildDeltasPanel(),
+                  Expanded(child: _buildChartArea()),
+                  _buildSidePanel(),
                 ],
               ),
-            ),
-
-          // ---- Bottom Controls ----
-          // The configuration form grows with the number of channels; keep it
-          // scrollable when it exceeds the available height.
-          if (_status == DataLoggerStatus.configuring)
-            Flexible(
-              child: SingleChildScrollView(child: _buildBottomControls()),
             )
+          // ---- Configuration window (unchanged) ----
           else
-            _buildBottomControls(),
+            Flexible(
+              child: SingleChildScrollView(child: _buildConfigSection()),
+            ),
         ],
       ),
     );
+  }
+
+  /// The chart with the optional description banner above it.
+  ///
+  /// The RepaintBoundary wraps only the chart, so report captures stay free
+  /// of the side panel.
+  Widget _buildChartArea() {
+    final hasDescription = _config?.description.isNotEmpty ?? false;
+    return Column(
+      children: [
+        // Description banner (outside RepaintBoundary, not captured)
+        if (hasDescription)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Text(
+              _config!.description,
+              style: const TextStyle(
+                color: Colors.cyanAccent,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        // The plot alone is captured for the PDF report.
+        Expanded(
+          child: RepaintBoundary(
+            key: widget.plotKey,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, hasDescription ? 8 : 16, 16, 16),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return Stack(
+                    children: [
+                      DataLoggerPlot(
+                        points: _points,
+                        ch1VppEnabled: _config?.ch1VppEnabled ?? true,
+                        ch1MeanEnabled: _config?.ch1MeanEnabled ?? false,
+                        ch1RmsEnabled: _config?.ch1RmsEnabled ?? false,
+                        ch1DutyEnabled: _config?.ch1DutyEnabled ?? false,
+                        ch1FreqEnabled: _config?.ch1FreqEnabled ?? true,
+                        ch2VppEnabled: _config?.ch2VppEnabled ?? false,
+                        ch2MeanEnabled: _config?.ch2MeanEnabled ?? false,
+                        ch2RmsEnabled: _config?.ch2RmsEnabled ?? false,
+                        ch2DutyEnabled: _config?.ch2DutyEnabled ?? false,
+                        ch2FreqEnabled: _config?.ch2FreqEnabled ?? false,
+                        ch3VppEnabled: _config?.ch3VppEnabled ?? false,
+                        ch3MeanEnabled: _config?.ch3MeanEnabled ?? false,
+                        ch3RmsEnabled: _config?.ch3RmsEnabled ?? false,
+                        ch3DutyEnabled: _config?.ch3DutyEnabled ?? false,
+                        ch3FreqEnabled: _config?.ch3FreqEnabled ?? false,
+                        ch4VppEnabled: _config?.ch4VppEnabled ?? false,
+                        ch4MeanEnabled: _config?.ch4MeanEnabled ?? false,
+                        ch4RmsEnabled: _config?.ch4RmsEnabled ?? false,
+                        ch4DutyEnabled: _config?.ch4DutyEnabled ?? false,
+                        ch4FreqEnabled: _config?.ch4FreqEnabled ?? false,
+                        gainDbEnabled: _config?.gainDbEnabled ?? false,
+                        status: _status,
+                        totalDurationSeconds:
+                            (_config?.durationMinutes ?? 1) * 60.0,
+                        hiddenLines: _hiddenLines,
+                        alarmRules: _config?.alarmRules ?? const {},
+                        alarmEvents: _alarmEvents,
+                        onToggleLine: (id) {
+                          setState(() {
+                            if (_hiddenLines.contains(id)) {
+                              _hiddenLines.remove(id);
+                            } else {
+                              _hiddenLines.add(id);
+                            }
+                          });
+                        },
+                        onHover: (time, localX, localY) {
+                          setState(() {
+                            _hoveredTime = time < 0 ? null : time;
+                            _hoverX = localX;
+                            _hoverY = localY;
+                          });
+                        },
+                      ),
+                      if (_hoveredTime != null && _points.isNotEmpty)
+                        _buildHoverTooltip(
+                          tooltipAreaWidth: constraints.maxWidth,
+                          tooltipAreaHeight: constraints.maxHeight,
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Right-hand side panel of the chart window.
+  ///
+  /// The panel has no title of its own and follows the Wave Tools panel's
+  /// container style; its groups use [SectionFrame].
+  Widget _buildSidePanel() {
+    return Container(
+      width: 300,
+      margin: const EdgeInsets.fromLTRB(0, 16, 16, 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0A192F),
+        border: Border.all(color: const Color(0xFF475569)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildStatusSection(),
+            const SizedBox(height: 16),
+            _buildLegendSection(),
+            const SizedBox(height: 16),
+            _buildActionsSection(),
+            if (_showAlarmsPanel) ...[
+              const SizedBox(height: 16),
+              _buildAlarmsSection(),
+            ],
+            if (_showDeltasPanel && _status == DataLoggerStatus.stopped) ...[
+              const SizedBox(height: 16),
+              _buildDeltasSection(),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Recording progress and point counts in the side panel.
+  Widget _buildStatusSection() {
+    final running = _status == DataLoggerStatus.running;
+    final totalPoints = _config?.totalPoints ?? 0;
+    final interval = _config?.intervalSeconds ?? 0;
+    final remaining = totalPoints > 0
+        ? (totalPoints - _points.length) * interval
+        : 0;
+    return SectionFrame(
+      title: 'Status',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Vertical distance from the frame's top line to the first row.
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (running)
+                const AnimatedSyncIcon(size: 16, color: Colors.greenAccent)
+              else
+                const Icon(
+                  Icons.check_circle,
+                  size: 16,
+                  color: Colors.greenAccent,
+                ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  running ? 'Recording...' : 'Recording Complete',
+                  style: const TextStyle(
+                    color: Colors.greenAccent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _buildParamRow(
+            'Data Points',
+            running ? '${_points.length} / $totalPoints' : '${_points.length}',
+          ),
+          _buildParamRow('Elapsed', _fmtDuration(_elapsedSeconds)),
+          if (running && remaining > 0)
+            _buildParamRow('Remaining', _fmtDuration(remaining)),
+        ],
+      ),
+    );
+  }
+
+  /// Legend section with the clickable measurement toggles.
+  Widget _buildLegendSection() {
+    return SectionFrame(
+      title: 'Legend',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [const SizedBox(height: 10), _buildMeasurementChips()],
+      ),
+    );
+  }
+
+  /// Recording actions in a borderless button group.
+  Widget _buildActionsSection() {
+    final running = _status == DataLoggerStatus.running;
+    final rows = <Widget>[
+      if (running)
+        _buildActionRow(
+          icon: Icons.stop,
+          label: 'Stop',
+          accentColor: Colors.redAccent,
+          onTap: _onStop,
+        )
+      else
+        _buildActionRow(
+          icon: Icons.add_circle_outline,
+          label: 'New Recording',
+          accentColor: Colors.cyanAccent,
+          onTap: _onNew,
+        ),
+      if (!running)
+        _buildActionRow(
+          icon: Icons.trending_up,
+          label: 'Deltas',
+          accentColor: Colors.cyanAccent,
+          highlighted: _showDeltasPanel,
+          onTap: _toggleDeltasPanel,
+        ),
+      if (_hasAlarms)
+        _buildActionRow(
+          icon: Icons.warning_amber_rounded,
+          label: 'Alarms',
+          accentColor: Colors.redAccent,
+          highlighted: _showAlarmsPanel,
+          onTap: _toggleAlarmsPanel,
+        ),
+    ];
+    return SectionFrame(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// A full-width action row styled after the Wave Tools panel's actions.
+  ///
+  /// [highlighted] marks a toggle whose section is currently open.
+  Widget _buildActionRow({
+    required IconData icon,
+    required String label,
+    required Color accentColor,
+    required VoidCallback onTap,
+    bool highlighted = false,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: highlighted
+            ? accentColor.withValues(alpha: 0.15)
+            : const Color(0xFF172A45).withValues(alpha: 0.3),
+        border: Border.all(
+          color: highlighted
+              ? accentColor.withValues(alpha: 0.8)
+              : const Color(0xFF475569),
+        ),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: accentColor),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: highlighted ? Colors.white : accentColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A label/value row in the side panel, matching the Wave Tools rows.
+  Widget _buildParamRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              label,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Formats a duration in seconds as h/min/s, e.g. "1h 5min" or "2min 30s".
+  String _fmtDuration(int totalSeconds) {
+    final h = totalSeconds ~/ 3600;
+    final m = (totalSeconds % 3600) ~/ 60;
+    final s = totalSeconds % 60;
+    if (h > 0) return '${h}h ${m}min';
+    if (m > 0) return '${m}min ${s}s';
+    return '${s}s';
   }
 
   /// Returns (conversionFactor, unitSuffix) matching the plot's X-axis time unit.
@@ -863,12 +1054,13 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     return v.toStringAsFixed(1);
   }
 
-  /// Row of clickable measurement chips to toggle individual plot lines.
+  /// Stack of clickable measurement chips to toggle individual plot lines.
   ///
   /// Chips are grouped per channel; each channel's probe divider label sits
   /// directly underneath its chips. Gain has no channel of its own, so when
   /// CH1/CH2 have no chips of their own, their probe labels are shown under
-  /// the Gain chip that reads them.
+  /// the Gain chip that reads them. The groups stack vertically so the
+  /// legend fits the side panel width.
   Widget _buildMeasurementChips() {
     final config = _config;
     if (config == null) return const SizedBox.shrink();
@@ -894,22 +1086,14 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
 
     void addGroup(List<Widget> chips, List<Widget> probeLabels) {
       if (chips.isEmpty && probeLabels.isEmpty) return;
-      if (groups.isNotEmpty) groups.add(const SizedBox(width: 8));
+      if (groups.isNotEmpty) groups.add(const SizedBox(height: 8));
       groups.add(
         Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (chips.isNotEmpty)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < chips.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 4),
-                    chips[i],
-                  ],
-                ],
-              ),
+              Wrap(spacing: 4, runSpacing: 4, children: chips),
             for (final label in probeLabels)
               Padding(
                 padding: const EdgeInsets.only(left: 4, top: 2),
@@ -1005,16 +1189,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     ]);
 
     if (groups.isEmpty) return const SizedBox.shrink();
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      // Groups with probe labels are taller than groups without labels; top
-      // alignment keeps every chip row on the same line regardless.
-      // Groups with probe labels are taller than groups without labels; top
-      // alignment keeps every chip row on the same line regardless.
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: groups,
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: groups,
     );
   }
 
@@ -1061,105 +1239,76 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     );
   }
 
-  /// Collapsible panel listing the alarm messages of the current recording.
+  /// Alarm messages of the current recording, shown in the side panel.
   ///
-  /// Newest entry first; the list scrolls when it outgrows the panel.
-  Widget _buildAlarmsPanel() {
+  /// Newest entry first; the side panel itself scrolls.
+  Widget _buildAlarmsSection() {
     final active = _points.isNotEmpty
         ? _points.last.activeAlarms
         : const <String>{};
     final events = _alarmEvents;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 6, 8, 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFF172A45).withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.45)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.warning_amber_rounded,
-                  size: 16,
-                  color: Colors.redAccent,
-                ),
-                const SizedBox(width: 6),
-                const Text(
-                  'Alarm Messages',
-                  style: TextStyle(
-                    color: Colors.redAccent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '${events.length} events',
-                  style: const TextStyle(color: Colors.white54, fontSize: 10),
-                ),
-                const Spacer(),
-                _buildPanelCloseButton(_toggleAlarmsPanel),
-              ],
-            ),
-            if (active.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final parameterId in active)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.redAccent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: Colors.redAccent.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      child: Text(
-                        '${dataLoggerParameterLabel(parameterId)} active',
-                        style: const TextStyle(
-                          color: Colors.redAccent,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                ],
+    return SectionFrame(
+      title: 'Alarms',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                size: 14,
+                color: Colors.redAccent,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${events.length} ${events.length == 1 ? 'event' : 'events'}',
+                style: const TextStyle(color: Colors.white54, fontSize: 10),
               ),
             ],
-            const SizedBox(height: 4),
-            if (events.isEmpty)
-              const Text(
-                'No alarms during this recording.',
-                style: TextStyle(color: Colors.white54, fontSize: 11),
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 140),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: events.length,
-                  itemBuilder: (context, index) {
-                    // Newest event first.
-                    final event = events[events.length - 1 - index];
-                    return _buildAlarmEventRow(event);
-                  },
-                ),
-              ),
+          ),
+          if (active.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final parameterId in active)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: Colors.redAccent.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Text(
+                      '${dataLoggerParameterLabel(parameterId)} active',
+                      style: const TextStyle(
+                        color: Colors.redAccent,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ],
-        ),
+          const SizedBox(height: 6),
+          if (events.isEmpty)
+            const Text(
+              'No alarms during this recording.',
+              style: TextStyle(color: Colors.white54, fontSize: 11),
+            )
+          else
+            for (final event in events.reversed) _buildAlarmEventRow(event),
+        ],
       ),
     );
   }
@@ -1208,10 +1357,8 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     );
   }
 
-  /// Collapsible panel with the per-parameter statistics of the recording.
-  ///
-  /// Replaces the former always-visible statistics strip.
-  Widget _buildDeltasPanel() {
+  /// Per-parameter statistics of the recording, shown in the side panel.
+  Widget _buildDeltasSection() {
     final config = _config;
     if (config == null) return const SizedBox.shrink();
     final statistics = computeDataLoggerStatistics(
@@ -1226,62 +1373,31 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       rows.add(_buildDeltaRow(parameter, stats));
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 6, 8, 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFF172A45).withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.45)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.trending_up,
-                  size: 16,
-                  color: Colors.cyanAccent,
-                ),
-                const SizedBox(width: 6),
-                const Text(
-                  'Deltas',
-                  style: TextStyle(
-                    color: Colors.cyanAccent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  'Change per parameter',
-                  style: TextStyle(color: Colors.white54, fontSize: 10),
-                ),
-                const Spacer(),
-                _buildPanelCloseButton(_toggleDeltasPanel),
-              ],
-            ),
-            const SizedBox(height: 4),
-            if (rows.isEmpty)
-              const Text(
-                'No data recorded.',
-                style: TextStyle(color: Colors.white54, fontSize: 11),
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 140),
-                child: ListView(shrinkWrap: true, children: rows),
-              ),
-          ],
-        ),
+    return SectionFrame(
+      title: 'Deltas',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 10),
+          const Text(
+            'Change per parameter',
+            style: TextStyle(color: Colors.white54, fontSize: 10),
+          ),
+          const SizedBox(height: 4),
+          if (rows.isEmpty)
+            const Text(
+              'No data recorded.',
+              style: TextStyle(color: Colors.white54, fontSize: 11),
+            )
+          else
+            ...rows,
+        ],
       ),
     );
   }
 
-  /// One parameter row inside the deltas panel.
+  /// One parameter row inside the deltas section.
   Widget _buildDeltaRow(
     DataLoggerParameter parameter,
     ParameterStatistics stats,
@@ -1300,7 +1416,7 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       child: Row(
         children: [
           SizedBox(
-            width: 92,
+            width: 78,
             child: Text(
               parameter.label,
               style: TextStyle(
@@ -1320,17 +1436,6 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
           ),
         ],
       ),
-    );
-  }
-
-  /// Small close button shared by the collapsible panels.
-  Widget _buildPanelCloseButton(VoidCallback onPressed) {
-    return IconButton(
-      onPressed: onPressed,
-      icon: const Icon(Icons.close, size: 16, color: Colors.white54),
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(),
-      tooltip: 'Hide panel',
     );
   }
 
@@ -1423,33 +1528,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     );
   }
 
-  Widget _buildBottomControls() {
-    final isExpanded =
-        _status == DataLoggerStatus.running ||
-        _status == DataLoggerStatus.stopped;
-    final dialog = DataLoggerDialog(
-      currentConfig: _config,
-      status: _status,
-      channelCount: widget.channelCount,
-      pointCount: _points.length,
-      totalPoints: _config?.totalPoints ?? 0,
-      elapsedSeconds: _elapsedSeconds,
-      onStart: _onStart,
-      onStop: _onStop,
-      onNew: _onNew,
-      onRestart: _onRestart,
-      onConfigChanged: _onConfigChanged,
-      hasAlarms: _hasAlarms,
-      alarmsPanelVisible: _showAlarmsPanel,
-      onToggleAlarms: _toggleAlarmsPanel,
-      deltasPanelVisible: _showDeltasPanel,
-      onToggleDeltas: _toggleDeltasPanel,
-      // The measurement chips live in the running/stopped status row.
-      measureChips: isExpanded ? _buildMeasurementChips() : null,
-    );
-    // The configuration form must stay visible so the recording can be
-    // started; only the running/stopped control box is collapsible.
-    final isCollapsible = _status != DataLoggerStatus.configuring;
+  /// Configuration form shown below the header while the logger is idle.
+  ///
+  /// The chart window replaces this section as soon as recording starts.
+  Widget _buildConfigSection() {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF0F1D33),
@@ -1459,65 +1541,15 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
         ),
         border: const Border(top: BorderSide(color: Color(0xFF475569))),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (isCollapsible) _buildControlsHeaderBar(),
-          if (!isCollapsible || !_controlsCollapsed)
-            Padding(
-              padding: isCollapsible
-                  ? const EdgeInsets.fromLTRB(16, 0, 16, 16)
-                  : const EdgeInsets.all(16),
-              child: isExpanded
-                  ? Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 700),
-                        child: dialog,
-                      ),
-                    )
-                  : dialog,
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Slim header bar of the collapsible bottom controls panel.
-  ///
-  /// Collapsing it leaves the recording controls hidden and lets the plot
-  /// fill the remaining panel height.
-  Widget _buildControlsHeaderBar() {
-    return Tooltip(
-      message: _controlsCollapsed ? 'Show controls' : 'Hide controls',
-      child: InkWell(
-        onTap: _toggleControls,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(12),
-          topRight: Radius.circular(12),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
-          child: Row(
-            children: [
-              const Icon(Icons.tune, size: 14, color: Colors.white54),
-              const SizedBox(width: 6),
-              const Text(
-                'Controls',
-                style: TextStyle(
-                  color: Colors.white54,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.4,
-                ),
-              ),
-              const Spacer(),
-              Icon(
-                _controlsCollapsed ? Icons.expand_less : Icons.expand_more,
-                size: 18,
-                color: Colors.white54,
-              ),
-            ],
-          ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: DataLoggerDialog(
+          currentConfig: _config,
+          status: _status,
+          channelCount: widget.channelCount,
+          onStart: _onStart,
+          onRestart: _onRestart,
+          onConfigChanged: _onConfigChanged,
         ),
       ),
     );
