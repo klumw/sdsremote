@@ -761,36 +761,44 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     return '${s}s';
   }
 
-  /// Returns (conversionFactor, unitSuffix) matching the plot's X-axis time unit.
-  (double, String) _timeUnitInfo() {
-    final totalSeconds = (_config?.durationMinutes ?? 1) * 60.0;
-    if (totalSeconds >= 7200) {
-      return (3600.0, 'h');
-    } else if (totalSeconds >= 120) {
-      return (60.0, 'min');
-    } else {
-      return (1.0, 's');
-    }
+  /// Formats a sample time with second resolution for the cursor readout.
+  ///
+  /// Recording intervals are 10–60 s, so the readout must always show the
+  /// seconds; rounding to minutes would collapse several samples into the
+  /// same label.
+  String _fmtSampleTime(double seconds) {
+    final total = seconds.round();
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final s = total % 60;
+    if (h > 0) return '${h}h ${m}min ${s}s';
+    if (m > 0) return '${m}min ${s}s';
+    return '${s}s';
   }
 
   /// Tooltip overlay showing data values at the hovered time position.
+  ///
+  /// The readout snaps to the measurement point closest to the cursor, so
+  /// every recorded sample can be inspected individually.
   Widget _buildHoverTooltip({
     required double tooltipAreaWidth,
     required double tooltipAreaHeight,
   }) {
     final time = _hoveredTime!;
-    // Find the nearest data point (or interpolate between two)
-    DataLoggerPoint? before, after;
+    // Pick the sample nearest to the cursor.
+    DataLoggerPoint? nearest;
+    var nearestDistance = double.infinity;
     for (final p in _points) {
-      if (p.elapsedSeconds <= time) before = p;
-      if (p.elapsedSeconds >= time && after == null) after = p;
+      final distance = (p.elapsedSeconds - time).abs();
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = p;
+      }
     }
-    final nearest = (before ?? after)!;
-    final (timeFactor, timeUnit) = _timeUnitInfo();
-    final displayTime = (nearest.elapsedSeconds / timeFactor).round();
+    if (nearest == null) return const SizedBox.shrink();
     final rows = <Widget>[
       Text(
-        't = $displayTime$timeUnit',
+        't = ${_fmtSampleTime(nearest.elapsedSeconds)}',
         style: const TextStyle(color: Colors.white70, fontSize: 10),
       ),
     ];

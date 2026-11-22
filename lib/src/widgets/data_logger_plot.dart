@@ -117,6 +117,30 @@ class DataLoggerPlot extends StatelessWidget {
     this.onHover,
   });
 
+  /// Whether any voltage measurement is selected, i.e. the left Y-axis is
+  /// drawn and reserves its label band.
+  bool get _voltageAxisEnabled =>
+      ch1VppEnabled ||
+      ch1MeanEnabled ||
+      ch1RmsEnabled ||
+      ch2VppEnabled ||
+      ch2MeanEnabled ||
+      ch2RmsEnabled ||
+      ch3VppEnabled ||
+      ch3MeanEnabled ||
+      ch3RmsEnabled ||
+      ch4VppEnabled ||
+      ch4MeanEnabled ||
+      ch4RmsEnabled;
+
+  /// Whether any frequency measurement is selected.
+  bool get _frequencyAxisEnabled =>
+      ch1FreqEnabled || ch2FreqEnabled || ch3FreqEnabled || ch4FreqEnabled;
+
+  /// Whether any duty-cycle measurement is selected.
+  bool get _dutyAxisEnabled =>
+      ch1DutyEnabled || ch2DutyEnabled || ch3DutyEnabled || ch4DutyEnabled;
+
   @override
   Widget build(BuildContext context) {
     final ranges = _AxisRanges.compute(
@@ -124,6 +148,15 @@ class DataLoggerPlot extends StatelessWidget {
       totalDurationSeconds: totalDurationSeconds,
     );
     final maxTime = ranges.niceMaxTime;
+    // Same horizontal margins as the painter, so the hover position maps to
+    // the time of the sample actually under the cursor.
+    final marginLeft = _DataLoggerPlotPainter.effectiveMarginLeftFor(
+      _voltageAxisEnabled,
+    );
+    final marginRight = _DataLoggerPlotPainter.effectiveMarginRightFor(
+      _frequencyAxisEnabled,
+      _dutyAxisEnabled,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -137,10 +170,10 @@ class DataLoggerPlot extends StatelessWidget {
           onHover: (event) {
             if (onHover != null && maxTime > 0) {
               final plotWidth = context.size?.width ?? 1;
-              final plotAreaWidth =
-                  plotWidth - 75 - 75; // _marginLeft + _marginRight
+              final plotAreaWidth = plotWidth - marginLeft - marginRight;
               if (plotAreaWidth > 0) {
-                final relX = (event.localPosition.dx - 60) / plotAreaWidth;
+                final relX =
+                    (event.localPosition.dx - marginLeft) / plotAreaWidth;
                 final time = (relX.clamp(0.0, 1.0)) * maxTime;
                 onHover!(time, event.localPosition.dx, event.localPosition.dy);
               }
@@ -457,6 +490,18 @@ class _DataLoggerPlotPainter extends CustomPainter {
   // Layout constants
   static const double _marginLeft = 75.0; // Left Y-axis labels + ticks
   static const double _marginRight = 75.0; // Right Y-axis labels + ticks
+
+  /// Horizontal space reserved for the left Y-axis labels.
+  ///
+  /// The hover mapping uses the same values as [paint], so the cursor time
+  /// matches the position of the plotted samples.
+  static double effectiveMarginLeftFor(bool vppEnabled) =>
+      vppEnabled ? _marginLeft : 10.0;
+
+  /// Horizontal space reserved for the right Y-axis labels.
+  static double effectiveMarginRightFor(bool freqEnabled, bool dutyEnabled) =>
+      (freqEnabled || dutyEnabled) ? _marginRight : 10.0;
+
   static const double _marginTop = 16.0;
   static const double _marginBottom = 40.0; // X-axis labels
   /// Width reserved inside the plot for the Gain (dB) tick column, so the
@@ -497,10 +542,11 @@ class _DataLoggerPlotPainter extends CustomPainter {
         ch1FreqEnabled || ch2FreqEnabled || ch3FreqEnabled || ch4FreqEnabled;
     final dutyEnabled =
         ch1DutyEnabled || ch2DutyEnabled || ch3DutyEnabled || ch4DutyEnabled;
-    final effectiveMarginLeft = vppEnabled ? _marginLeft : 10.0;
-    final effectiveMarginRight = (freqEnabled || dutyEnabled)
-        ? _marginRight
-        : 10.0;
+    final effectiveMarginLeft = effectiveMarginLeftFor(vppEnabled);
+    final effectiveMarginRight = effectiveMarginRightFor(
+      freqEnabled,
+      dutyEnabled,
+    );
 
     final ranges = _AxisRanges.compute(
       points,
