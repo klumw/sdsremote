@@ -113,7 +113,7 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
   double _hoverY = 0;
 
   /// Horizontal zoom/pan window of the chart. Zooming is available for
-  /// completed recordings longer than five minutes.
+  /// completed recordings with more than 50 samples.
   DataLoggerViewport _viewport = const DataLoggerViewport();
 
   // Collapsible detail sections; both start hidden and are toggled from
