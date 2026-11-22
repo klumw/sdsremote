@@ -14,10 +14,12 @@ import '../data_logger/data_logger_alarms.dart';
 import '../data_logger/data_logger_models.dart';
 import '../data_logger/data_logger_service.dart';
 import '../data_logger/data_logger_statistics.dart';
+import '../data_logger/data_logger_viewport.dart';
 import 'animated_sync_icon.dart';
 import 'data_logger_plot.dart';
 import 'data_logger_dialog.dart';
 import 'section_frame.dart';
+import 'zoom_section.dart';
 import '../instrument/dart_vxi11.dart';
 
 /// Accent color for the Gain (dB) measurement, matching the plot line color.
@@ -109,6 +111,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
   double? _hoveredTime;
   double _hoverX = 0;
   double _hoverY = 0;
+
+  /// Horizontal zoom/pan window of the chart. Zooming is available for
+  /// completed recordings longer than five minutes.
+  DataLoggerViewport _viewport = const DataLoggerViewport();
 
   // Collapsible detail sections; both start hidden and are toggled from
   // the action rows in the side panel.
@@ -321,6 +327,7 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _elapsedSeconds = 0;
       _showAlarmsPanel = false;
       _showDeltasPanel = false;
+      _viewport = const DataLoggerViewport();
       _status = DataLoggerStatus.running;
     });
     _pulseController.repeat();
@@ -354,6 +361,7 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _elapsedSeconds = 0;
       _showAlarmsPanel = false;
       _showDeltasPanel = false;
+      _viewport = const DataLoggerViewport();
       _status = DataLoggerStatus.configuring;
       // Keep _config as-is so the form shows previously entered values
     });
@@ -370,6 +378,7 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _elapsedSeconds = 0;
       _showAlarmsPanel = false;
       _showDeltasPanel = false;
+      _viewport = const DataLoggerViewport();
       _status = DataLoggerStatus.running;
     });
     _pulseController.repeat();
@@ -499,6 +508,11 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
                             _hoverY = localY;
                           });
                         },
+                        viewport: _viewport,
+                        maxZoom: _chartMaxZoom,
+                        onViewportChanged: _showChartZoom
+                            ? (next) => setState(() => _viewport = next)
+                            : null,
                       ),
                       if (_hoveredTime != null && _points.isNotEmpty)
                         _buildHoverTooltip(
@@ -514,6 +528,36 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
         ),
       ],
     );
+  }
+
+  /// Whether the Zoom group is available: a completed recording with more
+  /// than 50 samples, so there is enough data to zoom into individual points.
+  bool get _showChartZoom =>
+      _status == DataLoggerStatus.stopped && _points.length > 50;
+
+  /// Zoom limit derived from the number of recorded samples.
+  double get _chartMaxZoom =>
+      DataLoggerViewport.maxZoomForPointCount(_points.length);
+
+  void _chartZoomIn() {
+    final maxZoom = _chartMaxZoom;
+    setState(() {
+      _viewport = _viewport.zoomBy(2, maxZoom);
+    });
+  }
+
+  void _chartZoomOut() {
+    final maxZoom = _chartMaxZoom;
+    setState(() {
+      _viewport = _viewport.zoomBy(0.5, maxZoom);
+    });
+  }
+
+  void _chartZoomReset() {
+    if (!_viewport.isZoomed) return;
+    setState(() {
+      _viewport = const DataLoggerViewport();
+    });
   }
 
   /// Right-hand side panel of the chart window.
@@ -546,6 +590,16 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
             if (_showDeltasPanel && _status == DataLoggerStatus.stopped) ...[
               const SizedBox(height: 16),
               _buildDeltasSection(),
+            ],
+            if (_showChartZoom) ...[
+              const SizedBox(height: 16),
+              ZoomSection(
+                zoomFactor: _viewport.zoom,
+                maxZoom: _chartMaxZoom,
+                onZoomOut: _chartZoomOut,
+                onZoomIn: _chartZoomIn,
+                onZoomReset: _chartZoomReset,
+              ),
             ],
           ],
         ),

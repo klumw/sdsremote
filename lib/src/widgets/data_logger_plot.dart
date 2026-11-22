@@ -7,11 +7,13 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../data_logger/data_logger_alarms.dart';
 import '../data_logger/data_logger_models.dart';
 import '../data_logger/data_logger_statistics.dart';
+import '../data_logger/data_logger_viewport.dart';
 
 // =============================================================================
 // Colors (consistent with oscilloscope display conventions)
@@ -84,6 +86,15 @@ class DataLoggerPlot extends StatelessWidget {
   /// Called on mouse hover with (time_seconds, local_x, local_y).
   final void Function(double time, double localX, double localY)? onHover;
 
+  /// Horizontal zoom/pan window of the time axis.
+  final DataLoggerViewport viewport;
+
+  /// Upper zoom limit derived from the number of recorded points.
+  final double maxZoom;
+
+  /// Reports zoom and pan changes. When null the chart cannot be zoomed.
+  final ValueChanged<DataLoggerViewport>? onViewportChanged;
+
   const DataLoggerPlot({
     super.key,
     required this.points,
@@ -115,6 +126,9 @@ class DataLoggerPlot extends StatelessWidget {
     this.alarmEvents = const [],
     this.onToggleLine,
     this.onHover,
+    this.viewport = const DataLoggerViewport(),
+    this.maxZoom = 1.0,
+    this.onViewportChanged,
   });
 
   /// Whether any voltage measurement is selected, i.e. the left Y-axis is
@@ -157,63 +171,185 @@ class DataLoggerPlot extends StatelessWidget {
       _frequencyAxisEnabled,
       _dutyAxisEnabled,
     );
+    final (visibleMin, visibleMax) = viewport.visibleRange(
+      fullMax: maxTime,
+      maxZoom: maxZoom,
+    );
 
-    return Container(
-      decoration: BoxDecoration(
-        color: _bgColor,
-        border: Border.all(color: _axisColor, width: 1.0),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(7),
-        child: MouseRegion(
-          onHover: (event) {
-            if (onHover != null && maxTime > 0) {
-              final plotWidth = context.size?.width ?? 1;
-              final plotAreaWidth = plotWidth - marginLeft - marginRight;
-              if (plotAreaWidth > 0) {
-                final relX =
-                    (event.localPosition.dx - marginLeft) / plotAreaWidth;
-                final time = (relX.clamp(0.0, 1.0)) * maxTime;
-                onHover!(time, event.localPosition.dx, event.localPosition.dy);
-              }
-            }
-          },
-          onExit: (_) {
-            if (onHover != null) onHover!(-1, 0, 0);
-          },
-          child: CustomPaint(
-            painter: _DataLoggerPlotPainter(
-              points: points,
-              ch1VppEnabled: ch1VppEnabled,
-              ch1MeanEnabled: ch1MeanEnabled,
-              ch1RmsEnabled: ch1RmsEnabled,
-              ch1DutyEnabled: ch1DutyEnabled,
-              ch1FreqEnabled: ch1FreqEnabled,
-              ch2VppEnabled: ch2VppEnabled,
-              ch2MeanEnabled: ch2MeanEnabled,
-              ch2RmsEnabled: ch2RmsEnabled,
-              ch2DutyEnabled: ch2DutyEnabled,
-              ch2FreqEnabled: ch2FreqEnabled,
-              ch3VppEnabled: ch3VppEnabled,
-              ch3MeanEnabled: ch3MeanEnabled,
-              ch3RmsEnabled: ch3RmsEnabled,
-              ch3DutyEnabled: ch3DutyEnabled,
-              ch3FreqEnabled: ch3FreqEnabled,
-              ch4VppEnabled: ch4VppEnabled,
-              ch4MeanEnabled: ch4MeanEnabled,
-              ch4RmsEnabled: ch4RmsEnabled,
-              ch4DutyEnabled: ch4DutyEnabled,
-              ch4FreqEnabled: ch4FreqEnabled,
-              gainDbEnabled: gainDbEnabled,
-              status: status,
-              totalDurationSeconds: totalDurationSeconds,
-              hiddenLines: hiddenLines,
-              alarmRules: alarmRules,
-              alarmEvents: alarmEvents,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return _ChartInteractionLayer(
+          width: constraints.maxWidth,
+          marginLeft: marginLeft,
+          marginRight: marginRight,
+          fullMaxTime: maxTime,
+          maxZoom: maxZoom,
+          viewport: viewport,
+          onViewportChanged: onViewportChanged,
+          child: Container(
+            decoration: BoxDecoration(
+              color: _bgColor,
+              border: Border.all(color: _axisColor, width: 1.0),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: const SizedBox.expand(),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: MouseRegion(
+                onHover: (event) {
+                  if (onHover != null && maxTime > 0) {
+                    final plotAreaWidth =
+                        constraints.maxWidth - marginLeft - marginRight;
+                    if (plotAreaWidth > 0) {
+                      final relX =
+                          (event.localPosition.dx - marginLeft) / plotAreaWidth;
+                      final time =
+                          visibleMin +
+                          relX.clamp(0.0, 1.0) * (visibleMax - visibleMin);
+                      onHover!(
+                        time,
+                        event.localPosition.dx,
+                        event.localPosition.dy,
+                      );
+                    }
+                  }
+                },
+                onExit: (_) {
+                  if (onHover != null) onHover!(-1, 0, 0);
+                },
+                child: CustomPaint(
+                  painter: _DataLoggerPlotPainter(
+                    points: points,
+                    ch1VppEnabled: ch1VppEnabled,
+                    ch1MeanEnabled: ch1MeanEnabled,
+                    ch1RmsEnabled: ch1RmsEnabled,
+                    ch1DutyEnabled: ch1DutyEnabled,
+                    ch1FreqEnabled: ch1FreqEnabled,
+                    ch2VppEnabled: ch2VppEnabled,
+                    ch2MeanEnabled: ch2MeanEnabled,
+                    ch2RmsEnabled: ch2RmsEnabled,
+                    ch2DutyEnabled: ch2DutyEnabled,
+                    ch2FreqEnabled: ch2FreqEnabled,
+                    ch3VppEnabled: ch3VppEnabled,
+                    ch3MeanEnabled: ch3MeanEnabled,
+                    ch3RmsEnabled: ch3RmsEnabled,
+                    ch3DutyEnabled: ch3DutyEnabled,
+                    ch3FreqEnabled: ch3FreqEnabled,
+                    ch4VppEnabled: ch4VppEnabled,
+                    ch4MeanEnabled: ch4MeanEnabled,
+                    ch4RmsEnabled: ch4RmsEnabled,
+                    ch4DutyEnabled: ch4DutyEnabled,
+                    ch4FreqEnabled: ch4FreqEnabled,
+                    gainDbEnabled: gainDbEnabled,
+                    status: status,
+                    totalDurationSeconds: totalDurationSeconds,
+                    hiddenLines: hiddenLines,
+                    alarmRules: alarmRules,
+                    alarmEvents: alarmEvents,
+                    visibleMinTime: visibleMin,
+                    visibleMaxTime: visibleMax,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
           ),
+        );
+      },
+    );
+  }
+}
+
+/// Mouse-wheel zoom and drag-pan layer around the chart.
+///
+/// The layer mirrors the spectrum chart: the wheel zooms horizontally around
+/// the pointer and, while zoomed, dragging pans the visible time window.
+class _ChartInteractionLayer extends StatefulWidget {
+  const _ChartInteractionLayer({
+    required this.width,
+    required this.marginLeft,
+    required this.marginRight,
+    required this.fullMaxTime,
+    required this.maxZoom,
+    required this.viewport,
+    required this.onViewportChanged,
+    required this.child,
+  });
+
+  /// Width of the chart widget, used for the zoom anchor and pan distance.
+  final double width;
+  final double marginLeft;
+  final double marginRight;
+  final double fullMaxTime;
+  final double maxZoom;
+  final DataLoggerViewport viewport;
+  final ValueChanged<DataLoggerViewport>? onViewportChanged;
+  final Widget child;
+
+  @override
+  State<_ChartInteractionLayer> createState() => _ChartInteractionLayerState();
+}
+
+class _ChartInteractionLayerState extends State<_ChartInteractionLayer> {
+  bool _dragging = false;
+
+  double get _plotAreaWidth =>
+      math.max(1.0, widget.width - widget.marginLeft - widget.marginRight);
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    final onChanged = widget.onViewportChanged;
+    if (onChanged == null ||
+        event is! PointerScrollEvent ||
+        event.scrollDelta.dy == 0) {
+      return;
+    }
+    final fraction =
+        ((event.localPosition.dx - widget.marginLeft) / _plotAreaWidth)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final factor = math
+        .exp((-event.scrollDelta.dy).clamp(-200.0, 200.0) * 0.002)
+        .clamp(0.5, 2.0)
+        .toDouble();
+    final next = widget.viewport.zoomAt(
+      newZoom: widget.viewport.zoom * factor,
+      fraction: fraction,
+      fullMax: widget.fullMaxTime,
+      maxZoom: widget.maxZoom,
+    );
+    if (next == widget.viewport) return;
+    onChanged(next);
+  }
+
+  void _panBy(double visibleFraction) {
+    final onChanged = widget.onViewportChanged;
+    if (onChanged == null) return;
+    onChanged(widget.viewport.panBy(visibleFraction, widget.maxZoom));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final zoomed = widget.viewport.isZoomed;
+    return MouseRegion(
+      cursor: zoomed
+          ? (_dragging ? SystemMouseCursors.grabbing : SystemMouseCursors.grab)
+          : SystemMouseCursors.basic,
+      child: Listener(
+        onPointerSignal: _handlePointerSignal,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: zoomed
+              ? (_) => setState(() => _dragging = true)
+              : null,
+          onHorizontalDragUpdate: zoomed
+              ? (details) => _panBy(-details.delta.dx / _plotAreaWidth)
+              : null,
+          onHorizontalDragEnd: zoomed
+              ? (_) => setState(() => _dragging = false)
+              : null,
+          onHorizontalDragCancel: zoomed
+              ? () => setState(() => _dragging = false)
+              : null,
+          child: widget.child,
         ),
       ),
     );
@@ -457,6 +593,10 @@ class _DataLoggerPlotPainter extends CustomPainter {
   final Map<String, DataLoggerAlarmRule> alarmRules;
   final List<DataLoggerAlarmEvent> alarmEvents;
 
+  /// Visible time window of the horizontal axis, in seconds.
+  final double visibleMinTime;
+  final double visibleMaxTime;
+
   _DataLoggerPlotPainter({
     required this.points,
     required this.ch1VppEnabled,
@@ -485,7 +625,16 @@ class _DataLoggerPlotPainter extends CustomPainter {
     this.hiddenLines = const {},
     this.alarmRules = const {},
     this.alarmEvents = const [],
+    this.visibleMinTime = 0,
+    this.visibleMaxTime = 60,
   });
+
+  /// Width of the visible time window in seconds.
+  double get _visibleSpan => math.max(1e-9, visibleMaxTime - visibleMinTime);
+
+  /// Maps a time in seconds to its horizontal pixel position.
+  double _mapTime(double time, Rect plotRect) =>
+      plotRect.left + ((time - visibleMinTime) / _visibleSpan) * plotRect.width;
 
   // Layout constants
   static const double _marginLeft = 75.0; // Left Y-axis labels + ticks
@@ -639,12 +788,18 @@ class _DataLoggerPlotPainter extends CustomPainter {
     return 10.0 * magnitude;
   }
 
-  /// Return X-axis tick positions (in raw seconds) that align on integer
-  /// display values after conversion by [timeFactor]. Used for both vertical
-  /// grid lines and tick labels so they stay consistent.
-  static List<double> _timeTickPositions(double maxTime, double timeFactor) {
-    final displayMax = maxTime / timeFactor;
-    final roughStep = displayMax / 5;
+  /// Return X-axis tick positions (in raw seconds) inside the visible window
+  /// that align on integer display values after conversion by [timeFactor].
+  /// Used for both vertical grid lines and tick labels so they stay
+  /// consistent.
+  static List<double> _timeTickPositions(
+    double startTime,
+    double endTime,
+    double timeFactor,
+  ) {
+    final displayStart = startTime / timeFactor;
+    final displayEnd = endTime / timeFactor;
+    final roughStep = (displayEnd - displayStart) / 5;
     int step;
     if (roughStep <= 1) {
       step = 1;
@@ -665,7 +820,8 @@ class _DataLoggerPlotPainter extends CustomPainter {
     }
 
     final positions = <double>[];
-    for (int v = 0; v <= displayMax.round(); v += step) {
+    final first = ((displayStart / step).ceil() * step).toDouble();
+    for (double v = first; v <= displayEnd + 1e-9; v += step) {
       positions.add(v * timeFactor);
     }
     return positions;
@@ -733,12 +889,17 @@ class _DataLoggerPlotPainter extends CustomPainter {
       }
     }
 
-    // Vertical grid lines (Time) — integer display values converted back
-    // to raw seconds for positioning, so grid lines align with integer labels.
-    final (timeFactor, _) = _timeUnitInfo(ranges.niceMaxTime);
-    final tickPositions = _timeTickPositions(ranges.niceMaxTime, timeFactor);
+    // Vertical grid lines (Time) — integer display values of the visible
+    // window converted back to raw seconds, so grid lines align with the
+    // integer labels.
+    final (timeFactor, _) = _timeUnitInfo(_visibleSpan);
+    final tickPositions = _timeTickPositions(
+      visibleMinTime,
+      visibleMaxTime,
+      timeFactor,
+    );
     for (final t in tickPositions) {
-      final x = plotRect.left + (t / ranges.niceMaxTime) * plotRect.width;
+      final x = _mapTime(t, plotRect);
       canvas.drawLine(
         Offset(x, plotRect.top),
         Offset(x, plotRect.bottom),
@@ -760,13 +921,16 @@ class _DataLoggerPlotPainter extends CustomPainter {
   void _drawDataLines(Canvas canvas, Rect plotRect, _AxisRanges ranges) {
     if (points.length < 2) return;
 
+    // Traces extending beyond the visible time window are clipped to the
+    // plot area while zoomed.
+    canvas.save();
+    canvas.clipRect(plotRect);
+
     final vppRange = ranges.niceMaxVpp - ranges.niceMinVpp;
     final freqRange = ranges.niceMaxFreq - ranges.niceMinFreq;
-    final timeRange = ranges.niceMaxTime;
 
     /// Map data value to pixel coordinate.
-    double mapTime(double t) =>
-        plotRect.left + (t / timeRange) * plotRect.width;
+    double mapTime(double t) => _mapTime(t, plotRect);
     double mapVpp(double v) =>
         plotRect.bottom -
         ((v - ranges.niceMinVpp) / vppRange) * plotRect.height;
@@ -1046,6 +1210,8 @@ class _DataLoggerPlotPainter extends CustomPainter {
         drawLine(gainPts, _gainColor, 'Gain (dB)', dashed: false);
       }
     }
+
+    canvas.restore();
   }
 
   /// Draws configured alarm bounds as dashed horizontal lines.
@@ -1097,9 +1263,7 @@ class _DataLoggerPlotPainter extends CustomPainter {
     final limit = math.min(alarmEvents.length, 500);
     for (var i = 0; i < limit; i++) {
       final event = alarmEvents[i];
-      final x =
-          plotRect.left +
-          (event.elapsedSeconds / ranges.niceMaxTime) * plotRect.width;
+      final x = _mapTime(event.elapsedSeconds, plotRect);
       if (x < plotRect.left || x > plotRect.right) continue;
       canvas.drawLine(
         Offset(x, plotRect.top),
@@ -1231,8 +1395,9 @@ class _DataLoggerPlotPainter extends CustomPainter {
       );
     }
 
-    // X-axis label (Time) — choose seconds / minutes / hours based on duration
-    final (timeFactor, timeUnit) = _timeUnitInfo(totalDurationSeconds);
+    // X-axis label (Time) — choose seconds / minutes / hours based on the
+    // visible span, so a zoomed-in window uses finer units.
+    final (timeFactor, timeUnit) = _timeUnitInfo(_visibleSpan);
     textPainter.text = TextSpan(text: 'Time ($timeUnit)', style: textStyle);
     textPainter.layout();
     textPainter.paint(
@@ -1383,9 +1548,13 @@ class _DataLoggerPlotPainter extends CustomPainter {
 
     // X-axis tick labels — integer display values (s/min/h), grid lines
     // are already aligned from _drawGrid.
-    final tickPositions = _timeTickPositions(ranges.niceMaxTime, timeFactor);
+    final tickPositions = _timeTickPositions(
+      visibleMinTime,
+      visibleMaxTime,
+      timeFactor,
+    );
     for (final t in tickPositions) {
-      final x = plotRect.left + (t / ranges.niceMaxTime) * plotRect.width;
+      final x = _mapTime(t, plotRect);
       final displayVal = (t / timeFactor).round();
       textPainter.text = TextSpan(
         text: displayVal.toString(),
@@ -1398,12 +1567,13 @@ class _DataLoggerPlotPainter extends CustomPainter {
       );
     }
 
-    // Always show the total duration as the final X-axis tick label.
-    final lastDisplayVal = (ranges.niceMaxTime / timeFactor).round();
-    textPainter.text = TextSpan(
-      text: lastDisplayVal.toString(),
-      style: textStyle,
-    );
+    // Always label the right edge of the visible window. A fractional edge
+    // value keeps one decimal so the label matches the plotted position.
+    final lastDisplayValue = visibleMaxTime / timeFactor;
+    final lastText = (lastDisplayValue - lastDisplayValue.round()).abs() < 0.05
+        ? lastDisplayValue.round().toString()
+        : lastDisplayValue.toStringAsFixed(1);
+    textPainter.text = TextSpan(text: lastText, style: textStyle);
     textPainter.layout();
     textPainter.paint(
       canvas,
@@ -1577,6 +1747,8 @@ class _DataLoggerPlotPainter extends CustomPainter {
         oldDelegate.alarmEvents.length != alarmEvents.length ||
         oldDelegate.status != status ||
         oldDelegate.totalDurationSeconds != totalDurationSeconds ||
+        oldDelegate.visibleMinTime != visibleMinTime ||
+        oldDelegate.visibleMaxTime != visibleMaxTime ||
         oldDelegate.hiddenLines != hiddenLines;
   }
 }
