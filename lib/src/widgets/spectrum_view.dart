@@ -362,9 +362,13 @@ class _SpectrumViewState extends State<SpectrumView> {
                 'Logarithmic',
                 SizedBox(
                   height: 30,
-                  child: Switch(
-                    value: logFrequency,
-                    onChanged: onLogFrequencyChanged,
+                  // 30% smaller than the default Material switch.
+                  child: Transform.scale(
+                    scale: 0.7,
+                    child: Switch(
+                      value: logFrequency,
+                      onChanged: onLogFrequencyChanged,
+                    ),
                   ),
                 ),
               ),

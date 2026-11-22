@@ -798,7 +798,10 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Switch(value: value, onChanged: onChanged),
+        Transform.scale(
+          scale: 0.7,
+          child: Switch(value: value, onChanged: onChanged),
+        ),
         Text(label, style: const TextStyle(fontSize: 12)),
       ],
     );

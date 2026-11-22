@@ -303,11 +303,15 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
               ),
             ],
           ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: activeColor,
-            activeTrackColor: activeColor.withValues(alpha: 0.4),
+          // 30% smaller than the default Material switch.
+          Transform.scale(
+            scale: 0.7,
+            child: Switch(
+              value: value,
+              onChanged: onChanged,
+              activeThumbColor: activeColor,
+              activeTrackColor: activeColor.withValues(alpha: 0.4),
+            ),
           ),
         ],
       ),

@@ -71,33 +71,39 @@ extension _HomeDigitalView on _OsciHomePageState {
           const SizedBox(height: 12),
           Expanded(
             child: Stack(
+              // The section legend sits outside the frame's top edge.
+              clipBehavior: Clip.none,
               children: [
                 Positioned.fill(
-                  child: RepaintBoundary(
-                    key: _digitalChartKey,
-                    child: DigitalChart(
-                      traces: controller.traces,
-                      channelVisible: controller.channelVisible,
-                      channelOffsets: controller.channelOffsets,
-                      timebase: controller.timebase,
-                      tdDiv: controller.tdDiv,
-                      trdl: controller.trdl,
-                      zoom: _zoomState,
-                      display: controller.display,
-                      digitalEnabled: controller.digitalEnabled,
-                      markers: _digitalMarkers,
-                      markerLabels: _digitalMarkerLabels,
-                      markerDistanceFraction: _digitalMarkerDistanceFraction,
-                      channelLabels: _digitalChannelLabels,
-                      decodeResult: controller.activeProtocolDecode,
-                      onMarkerMoved: _moveDigitalMarker,
-                      onMarkerDeleted: _deleteDigitalMarker,
-                      onMarkerDistanceMoved: _setDigitalMarkerDistanceFraction,
-                      onMarkerLabelChanged: _setDigitalMarkerLabel,
-                      onChannelLabelChanged: _setDigitalChannelLabel,
-                      onZoomChanged: _onZoomFactorChanged,
-                      onPanXChanged: _onPanXChanged,
-                      onChannelRowChanged: _setDigitalChannelRow,
+                  child: SectionFrame(
+                    title: 'Signals',
+                    child: RepaintBoundary(
+                      key: _digitalChartKey,
+                      child: DigitalChart(
+                        traces: controller.traces,
+                        channelVisible: controller.channelVisible,
+                        channelOffsets: controller.channelOffsets,
+                        timebase: controller.timebase,
+                        tdDiv: controller.tdDiv,
+                        trdl: controller.trdl,
+                        zoom: _zoomState,
+                        display: controller.display,
+                        digitalEnabled: controller.digitalEnabled,
+                        markers: _digitalMarkers,
+                        markerLabels: _digitalMarkerLabels,
+                        markerDistanceFraction: _digitalMarkerDistanceFraction,
+                        channelLabels: _digitalChannelLabels,
+                        decodeResult: controller.activeProtocolDecode,
+                        onMarkerMoved: _moveDigitalMarker,
+                        onMarkerDeleted: _deleteDigitalMarker,
+                        onMarkerDistanceMoved:
+                            _setDigitalMarkerDistanceFraction,
+                        onMarkerLabelChanged: _setDigitalMarkerLabel,
+                        onChannelLabelChanged: _setDigitalChannelLabel,
+                        onZoomChanged: _onZoomFactorChanged,
+                        onPanXChanged: _onPanXChanged,
+                        onChannelRowChanged: _setDigitalChannelRow,
+                      ),
                     ),
                   ),
                 ),
@@ -371,12 +377,15 @@ extension _HomeDigitalView on _OsciHomePageState {
         const SizedBox(width: 4),
         Tooltip(
           message: 'Compact rows',
-          child: Switch(
-            key: const ValueKey('digital-compact-rows'),
-            value: _digitalController.display.compactRows,
-            activeThumbColor: Colors.cyanAccent,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: _setCompactDigitalRows,
+          child: Transform.scale(
+            scale: 0.7,
+            child: Switch(
+              key: const ValueKey('digital-compact-rows'),
+              value: _digitalController.display.compactRows,
+              activeThumbColor: Colors.cyanAccent,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: _setCompactDigitalRows,
+            ),
           ),
         ),
       ],

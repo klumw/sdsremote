@@ -9,6 +9,7 @@ import '../digital/protocols/protocol_display.dart';
 import '../digital/protocols/protocol_models.dart';
 import '../digital/protocols/spi_protocol.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
+import 'section_frame.dart';
 
 /// Right-hand control panel for the digital (MSO) view.
 ///
@@ -161,41 +162,42 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('digital-panel'),
-      width: DigitalControlPanel.panelWidth,
-      margin: const EdgeInsets.only(left: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.panelBackground,
-        border: Border.all(color: AppColors.border, width: 1.5),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 16),
-              _buildChannels(),
-              const SizedBox(height: 16),
-              _buildBusOptions(),
-              const SizedBox(height: 16),
-              _buildDecodeSection(),
-              const SizedBox(height: 16),
-              _buildHorizontalOptions(),
-              const SizedBox(height: 16),
-              _buildThresholds(),
-              if (widget.lastError != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  widget.lastError!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 11),
-                ),
-              ],
-            ],
+    return Padding(
+      padding: const EdgeInsets.only(left: 12),
+      child: SizedBox(
+        width: DigitalControlPanel.panelWidth,
+        child: SectionFrame(
+          key: const ValueKey('digital-panel'),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(),
+                  const SizedBox(height: 16),
+                  _buildChannels(),
+                  const SizedBox(height: 16),
+                  _buildBusOptions(),
+                  const SizedBox(height: 16),
+                  _buildDecodeSection(),
+                  const SizedBox(height: 16),
+                  _buildHorizontalOptions(),
+                  const SizedBox(height: 16),
+                  _buildThresholds(),
+                  if (widget.lastError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      widget.lastError!,
+                      style: const TextStyle(
+                        color: Colors.redAccent,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -218,14 +220,17 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ),
           ),
         ),
-        Switch(
-          key: const ValueKey('digital-switch'),
-          value: widget.digitalEnabled,
-          activeThumbColor: Colors.cyanAccent,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          onChanged: switchEnabled
-              ? (value) => unawaited(widget.onDigitalEnabledChanged(value))
-              : null,
+        Transform.scale(
+          scale: 0.7,
+          child: Switch(
+            key: const ValueKey('digital-switch'),
+            value: widget.digitalEnabled,
+            activeThumbColor: Colors.cyanAccent,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            onChanged: switchEnabled
+                ? (value) => unawaited(widget.onDigitalEnabledChanged(value))
+                : null,
+          ),
         ),
       ],
     );
@@ -235,51 +240,49 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   Widget _buildHorizontalOptions() {
     final bool enabled =
         widget.isOnline && !widget.isAcquiring && widget.timebase > 0;
-    return _buildGroupPanel(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SectionFrame(
+      title: 'Horizontal',
+      child: Row(
         children: [
-          const Text(
-            'Horizontal',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: const Color(0xFF172A45),
+              border: Border.all(color: const Color(0xFF475569)),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildTimebaseArrowButton(
+                  key: const ValueKey('digital-timebase-down'),
+                  tooltip: 'Smaller time/div',
+                  icon: Icons.keyboard_arrow_down,
+                  enabled: enabled,
+                  onPressed: widget.onTimebaseStepDown,
+                ),
+                const SizedBox(width: 18),
+                _buildTimebaseArrowButton(
+                  key: const ValueKey('digital-timebase-up'),
+                  tooltip: 'Larger time/div',
+                  icon: Icons.keyboard_arrow_up,
+                  enabled: enabled,
+                  onPressed: widget.onTimebaseStepUp,
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _buildTimebaseArrowButton(
-                key: const ValueKey('digital-timebase-down'),
-                tooltip: 'Smaller time/div',
-                icon: Icons.keyboard_arrow_down,
-                enabled: enabled,
-                onPressed: widget.onTimebaseStepDown,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              widget.timebase > 0 ? '${formatTime(widget.timebase)}/div' : '—',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
-              const SizedBox(width: 30),
-              _buildTimebaseArrowButton(
-                key: const ValueKey('digital-timebase-up'),
-                tooltip: 'Larger time/div',
-                icon: Icons.keyboard_arrow_up,
-                enabled: enabled,
-                onPressed: widget.onTimebaseStepUp,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  widget.timebase > 0
-                      ? '${formatTime(widget.timebase)}/div'
-                      : '—',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ],
       ),
@@ -318,36 +321,25 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildChannels() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Channels',
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        _buildChannelGroup('L8', 0, 7),
-        const SizedBox(height: 10),
-        _buildChannelGroup('H8', 8, 15),
-      ],
+    return SectionFrame(
+      title: 'Channels',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Spacer before the embedded channel group sections.
+          const SizedBox(height: 10),
+          _buildChannelGroup('L8', 0, 7),
+          const SizedBox(height: 10),
+          _buildChannelGroup('H8', 8, 15),
+        ],
+      ),
     );
   }
 
-  /// Rounded dark panel that groups related controls, used by the channel,
-  /// decode and threshold groups.
+  /// Recessed section frame that groups related controls, used by the
+  /// channel, decode and threshold groups.
   Widget _buildGroupPanel(Widget child) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F223D),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: child,
-    );
+    return SectionFrame(child: child);
   }
 
   Widget _buildChannelGroup(String group, int first, int last) {
@@ -441,8 +433,9 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
 
   Widget _buildBusOptions() {
     final enabled = widget.display.busEnabled;
-    return _buildGroupPanel(
-      Column(
+    return SectionFrame(
+      title: 'Bus',
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -451,28 +444,32 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               const SizedBox(width: 6),
               const Expanded(
                 child: Text(
-                  'Bus',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  'Show Bus',
+                  style: TextStyle(color: Colors.white54, fontSize: 11),
                 ),
               ),
-              Switch(
-                key: const ValueKey('digital-bus-switch'),
-                value: enabled,
-                activeThumbColor: Colors.cyanAccent,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: (value) => widget.onBusEnabledChanged(value),
+              Transform.scale(
+                scale: 0.7,
+                child: Switch(
+                  key: const ValueKey('digital-bus-switch'),
+                  value: enabled,
+                  activeThumbColor: Colors.cyanAccent,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: (value) => widget.onBusEnabledChanged(value),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          // 30% less than the previous 4.2 px gap.
+          const SizedBox(height: 2.94),
           DropdownButton<DigitalBusFormat>(
             key: const ValueKey('digital-bus-format'),
             value: widget.display.busFormat,
             isExpanded: true,
+            // Half of the default 3 × 48 px menu height; the menu scrolls.
+            menuMaxHeight: 72,
+            // Remove the default vertical padding above the selected value.
+            isDense: true,
             dropdownColor: AppColors.panelBackground,
             style: TextStyle(
               color: enabled ? Colors.white70 : Colors.white38,
@@ -507,8 +504,9 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     final canDetect =
         canConfigure && widget.channelHasData.any((hasData) => hasData);
 
-    return _buildGroupPanel(
-      Column(
+    return SectionFrame(
+      title: 'Decoder',
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -529,16 +527,19 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   ),
                 ),
               ),
-              Switch(
-                key: const ValueKey('digital-decode-switch'),
-                value: settings.enabled,
-                activeThumbColor: Colors.cyanAccent,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: canConfigure
-                    ? (value) => widget.onDecodeSettingsChanged!(
-                        settings.copyWith(enabled: value),
-                      )
-                    : null,
+              Transform.scale(
+                scale: 0.7,
+                child: Switch(
+                  key: const ValueKey('digital-decode-switch'),
+                  value: settings.enabled,
+                  activeThumbColor: Colors.cyanAccent,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: canConfigure
+                      ? (value) => widget.onDecodeSettingsChanged!(
+                          settings.copyWith(enabled: value),
+                        )
+                      : null,
+                ),
               ),
             ],
           ),
@@ -551,27 +552,30 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   style: TextStyle(color: Colors.white54, fontSize: 11),
                 ),
               ),
-              Switch(
-                key: const ValueKey('digital-decode-auto'),
-                value: settings.autoDetect,
-                activeThumbColor: Colors.cyanAccent,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: canConfigure
-                    ? (value) {
-                        final detected = detection?.assignment;
-                        widget.onDecodeSettingsChanged!(
-                          value
-                              ? settings.copyWith(
-                                  autoDetect: true,
-                                  clearAssignment: true,
-                                )
-                              : settings.copyWith(
-                                  autoDetect: false,
-                                  assignment: settings.assignment ?? detected,
-                                ),
-                        );
-                      }
-                    : null,
+              Transform.scale(
+                scale: 0.7,
+                child: Switch(
+                  key: const ValueKey('digital-decode-auto'),
+                  value: settings.autoDetect,
+                  activeThumbColor: Colors.cyanAccent,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: canConfigure
+                      ? (value) {
+                          final detected = detection?.assignment;
+                          widget.onDecodeSettingsChanged!(
+                            value
+                                ? settings.copyWith(
+                                    autoDetect: true,
+                                    clearAssignment: true,
+                                  )
+                                : settings.copyWith(
+                                    autoDetect: false,
+                                    assignment: settings.assignment ?? detected,
+                                  ),
+                          );
+                        }
+                      : null,
+                ),
               ),
             ],
           ),
@@ -611,6 +615,11 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   minimumSize: const Size(0, 30),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: const Color(0xFF172A45),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    side: const BorderSide(color: Color(0xFF475569)),
+                  ),
                 ),
                 child: const Text('Detect now', style: TextStyle(fontSize: 10)),
               ),
@@ -1163,34 +1172,30 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildThresholds() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Thresholds',
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
+    return SectionFrame(
+      title: 'Thresholds',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Spacer before the embedded threshold group sections.
+          const SizedBox(height: 10),
+          _buildThresholdGroup(
+            label: 'L8 · D0–D7',
+            groupIndex: 0,
+            threshold: widget.lowThreshold,
+            controller: _lowController,
+            focusNode: _lowFocus,
           ),
-        ),
-        const SizedBox(height: 8),
-        _buildThresholdGroup(
-          label: 'L8 · D0–D7',
-          groupIndex: 0,
-          threshold: widget.lowThreshold,
-          controller: _lowController,
-          focusNode: _lowFocus,
-        ),
-        const SizedBox(height: 10),
-        _buildThresholdGroup(
-          label: 'H8 · D8–D15',
-          groupIndex: 1,
-          threshold: widget.highThreshold,
-          controller: _highController,
-          focusNode: _highFocus,
-        ),
-      ],
+          const SizedBox(height: 10),
+          _buildThresholdGroup(
+            label: 'H8 · D8–D15',
+            groupIndex: 1,
+            threshold: widget.highThreshold,
+            controller: _highController,
+            focusNode: _highFocus,
+          ),
+        ],
+      ),
     );
   }
 

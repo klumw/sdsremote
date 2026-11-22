@@ -910,11 +910,14 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                   'Measure phase',
                   style: TextStyle(color: Colors.white70, fontSize: 12),
                 ),
-                Switch(
-                  value: _draft.measurePhase,
-                  activeThumbColor: Colors.cyanAccent,
-                  onChanged: (value) => setState(
-                    () => _draft = _draft.copyWith(measurePhase: value),
+                Transform.scale(
+                  scale: 0.7,
+                  child: Switch(
+                    value: _draft.measurePhase,
+                    activeThumbColor: Colors.cyanAccent,
+                    onChanged: (value) => setState(
+                      () => _draft = _draft.copyWith(measurePhase: value),
+                    ),
                   ),
                 ),
               ],

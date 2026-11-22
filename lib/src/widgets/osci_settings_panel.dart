@@ -302,10 +302,13 @@ class _SettingsPanelState extends State<SettingsPanel> {
                                       ),
                                     ),
                                   ),
-                                  Switch(
-                                    value: widget.saveWithParams,
-                                    onChanged: widget.onSaveWithParamsChanged,
-                                    activeThumbColor: Colors.cyanAccent,
+                                  Transform.scale(
+                                    scale: 0.7,
+                                    child: Switch(
+                                      value: widget.saveWithParams,
+                                      onChanged: widget.onSaveWithParamsChanged,
+                                      activeThumbColor: Colors.cyanAccent,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -327,11 +330,14 @@ class _SettingsPanelState extends State<SettingsPanel> {
                                       ),
                                     ),
                                   ),
-                                  Switch(
-                                    value: widget.askForFilenamePrefix,
-                                    onChanged:
-                                        widget.onAskForFilenamePrefixChanged,
-                                    activeThumbColor: Colors.cyanAccent,
+                                  Transform.scale(
+                                    scale: 0.7,
+                                    child: Switch(
+                                      value: widget.askForFilenamePrefix,
+                                      onChanged:
+                                          widget.onAskForFilenamePrefixChanged,
+                                      activeThumbColor: Colors.cyanAccent,
+                                    ),
                                   ),
                                 ],
                               ),

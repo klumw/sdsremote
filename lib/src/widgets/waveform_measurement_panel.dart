@@ -739,11 +739,15 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            Switch(
-              value: settings.enabled,
-              onChanged: (value) => _emitMaskSettings(enabled: value),
-              activeThumbColor: Colors.redAccent,
-              activeTrackColor: Colors.redAccent.withValues(alpha: 0.4),
+            // 30% smaller than the default Material switch.
+            Transform.scale(
+              scale: 0.7,
+              child: Switch(
+                value: settings.enabled,
+                onChanged: (value) => _emitMaskSettings(enabled: value),
+                activeThumbColor: Colors.redAccent,
+                activeTrackColor: Colors.redAccent.withValues(alpha: 0.4),
+              ),
             ),
             const SizedBox(width: 8),
             _ModeButton(

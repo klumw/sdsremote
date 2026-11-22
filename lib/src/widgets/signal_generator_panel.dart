@@ -367,10 +367,13 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              Switch(
-                value: generator.outputFor(channel),
-                activeThumbColor: color,
-                onChanged: enabled ? _controller.setOutput : null,
+              Transform.scale(
+                scale: 0.7,
+                child: Switch(
+                  value: generator.outputFor(channel),
+                  activeThumbColor: color,
+                  onChanged: enabled ? _controller.setOutput : null,
+                ),
               ),
               Text(
                 'ON',
