@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
@@ -8,11 +9,13 @@ import '../bode/bode_analysis.dart';
 import '../bode/bode_math.dart';
 import '../bode/bode_models.dart';
 import '../bode/bode_plot_service.dart';
+import '../bode/bode_viewport.dart';
 import '../bode/vxi11_bode_scope.dart';
 import '../instrument/dart_vxi11.dart';
 import '../signal_generator/models.dart';
 import '../signal_generator/signal_generator_service.dart';
 import 'animated_sync_icon.dart';
+import 'zoom_section.dart';
 
 /// Bode Plot panel in the same visual language as the Data Logger.
 class BodePlotPanel extends StatefulWidget {
@@ -72,6 +75,10 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
   double? _hoverFrequencyHz;
   double _hoverX = 0;
   double _hoverY = 0;
+
+  /// Horizontal zoom/pan window of the chart. Zooming is available for
+  /// finished sweeps with more than 30 captured points.
+  BodeViewport _viewport = const BodeViewport();
 
   late final TextEditingController _startController;
   late final TextEditingController _stopController;
@@ -269,6 +276,7 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
       _runConfig = _draft;
       _points = const [];
       _status = BodeStatus.running;
+      _viewport = const BodeViewport();
       _message = null;
     });
     await service.start(_draft);
@@ -284,8 +292,87 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
       _points = const [];
       _runConfig = null;
       _status = BodeStatus.configuring;
+      _viewport = const BodeViewport();
       _message = null;
     });
+  }
+
+  /// Whether the zoom controls are available: a finished sweep with more
+  /// than thirty captured points. The controls sit next to the NEW button.
+  bool get _showBodeZoom =>
+      _status != BodeStatus.running && _points.length > 30;
+
+  /// Zoom limit derived from the number of captured points.
+  double get _bodeMaxZoom => BodeViewport.maxZoomForPointCount(_points.length);
+
+  /// Horizontal axis of the displayed configuration.
+  ({double min, double max, bool log}) _bodeXAxis(BodeConfig config) {
+    if (config.mode == BodeMode.amplitudeSweep) {
+      return (
+        min: config.startAmplitudeVpp,
+        max: config.stopAmplitudeVpp,
+        log: config.amplitudeSpacing == BodeSpacing.logarithmic,
+      );
+    }
+    return (
+      min: config.startFrequencyHz,
+      max: config.stopFrequencyHz,
+      log: true,
+    );
+  }
+
+  /// Visible `(min, max)` values of the horizontal axis.
+  (double, double) _bodeVisibleRange(BodeConfig config) {
+    final axis = _bodeXAxis(config);
+    return _viewport.visibleRange(
+      fullMin: axis.min,
+      fullMax: axis.max,
+      log: axis.log,
+      maxZoom: _bodeMaxZoom,
+    );
+  }
+
+  void _bodeZoomIn() {
+    final maxZoom = _bodeMaxZoom;
+    setState(() {
+      _viewport = _viewport.zoomBy(2, maxZoom);
+    });
+  }
+
+  void _bodeZoomOut() {
+    final maxZoom = _bodeMaxZoom;
+    setState(() {
+      _viewport = _viewport.zoomBy(0.5, maxZoom);
+    });
+  }
+
+  void _bodeZoomReset() {
+    if (!_viewport.isZoomed) return;
+    setState(() => _viewport = const BodeViewport());
+  }
+
+  /// Zooms by [factor] around the pointer [fraction] of the plot width.
+  void _bodeZoomAt(double factor, double fraction, BodeConfig config) {
+    if (!_showBodeZoom) return;
+    final axis = _bodeXAxis(config);
+    final next = _viewport.zoomAt(
+      newZoom: _viewport.zoom * factor,
+      fraction: fraction,
+      fullMin: axis.min,
+      fullMax: axis.max,
+      log: axis.log,
+      maxZoom: _bodeMaxZoom,
+    );
+    if (next == _viewport) return;
+    setState(() => _viewport = next);
+  }
+
+  /// Pans by [visibleFraction] of the visible axis width.
+  void _bodePanBy(double visibleFraction) {
+    if (!_showBodeZoom) return;
+    final next = _viewport.panBy(visibleFraction, _bodeMaxZoom);
+    if (next == _viewport) return;
+    setState(() => _viewport = next);
   }
 
   @override
@@ -322,36 +409,59 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                   builder: (context, constraints) {
                     final amplitudeSweep =
                         displayConfig.mode == BodeMode.amplitudeSweep;
+                    final plotLeft = amplitudeSweep
+                        ? _ampPlotLeft
+                        : _freqPlotLeft;
+                    final plotRight = amplitudeSweep
+                        ? _ampPlotRight
+                        : _freqPlotRight;
+                    final (visibleXMin, visibleXMax) = _bodeVisibleRange(
+                      displayConfig,
+                    );
                     return Stack(
                       children: [
-                        MouseRegion(
-                          onHover: amplitudeSweep
-                              ? (event) => _onAmplitudeHover(
-                                  event.localPosition,
-                                  constraints,
-                                  displayConfig,
-                                )
-                              : (event) => _onFrequencyHover(
-                                  event.localPosition,
-                                  constraints,
-                                  displayConfig,
+                        _BodeChartInteractionLayer(
+                          plotLeft: plotLeft,
+                          plotWidth: math.max(
+                            1.0,
+                            constraints.maxWidth - plotLeft - plotRight,
+                          ),
+                          zoomed: _viewport.isZoomed,
+                          enabled: _showBodeZoom,
+                          onZoom: (factor, fraction) =>
+                              _bodeZoomAt(factor, fraction, displayConfig),
+                          onPan: _bodePanBy,
+                          child: MouseRegion(
+                            onHover: amplitudeSweep
+                                ? (event) => _onAmplitudeHover(
+                                    event.localPosition,
+                                    constraints,
+                                    displayConfig,
+                                  )
+                                : (event) => _onFrequencyHover(
+                                    event.localPosition,
+                                    constraints,
+                                    displayConfig,
+                                  ),
+                            onExit: amplitudeSweep
+                                ? (_) => _clearAmplitudeHover()
+                                : (_) => _clearFrequencyHover(),
+                            child: RepaintBoundary(
+                              key: widget.plotKey,
+                              child: CustomPaint(
+                                painter: _BodePlotPainter(
+                                  points: _points,
+                                  config: displayConfig,
+                                  status: _status,
+                                  analysis: analysis,
+                                  hiddenLines: Set<String>.of(
+                                    _hiddenAmplitudeLines,
+                                  ),
+                                  visibleXMin: visibleXMin,
+                                  visibleXMax: visibleXMax,
                                 ),
-                          onExit: amplitudeSweep
-                              ? (_) => _clearAmplitudeHover()
-                              : (_) => _clearFrequencyHover(),
-                          child: RepaintBoundary(
-                            key: widget.plotKey,
-                            child: CustomPaint(
-                              painter: _BodePlotPainter(
-                                points: _points,
-                                config: displayConfig,
-                                status: _status,
-                                analysis: analysis,
-                                hiddenLines: Set<String>.of(
-                                  _hiddenAmplitudeLines,
-                                ),
+                                child: const SizedBox.expand(),
                               ),
-                              child: const SizedBox.expand(),
                             ),
                           ),
                         ),
@@ -1115,12 +1225,11 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
     }
 
     final fraction = ((local.dx - _ampPlotLeft) / plotWidth).clamp(0.0, 1.0);
-    final start = config.startAmplitudeVpp;
-    final stop = config.stopAmplitudeVpp;
+    final (visibleMin, visibleMax) = _bodeVisibleRange(config);
     final amplitude =
-        config.amplitudeSpacing == BodeSpacing.logarithmic && start > 0
-        ? start * math.pow(stop / start, fraction)
-        : start + (stop - start) * fraction;
+        config.amplitudeSpacing == BodeSpacing.logarithmic && visibleMin > 0
+        ? visibleMin * math.pow(visibleMax / visibleMin, fraction)
+        : visibleMin + (visibleMax - visibleMin) * fraction;
     setState(() {
       _hoverAmplitudeVpp = amplitude.toDouble();
       _hoverX = local.dx;
@@ -1268,11 +1377,10 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
       return;
     }
 
-    final start = config.startFrequencyHz;
-    final stop = config.stopFrequencyHz;
-    if (start <= 0 || stop <= start) return;
+    final (visibleMin, visibleMax) = _bodeVisibleRange(config);
+    if (visibleMin <= 0 || visibleMax <= visibleMin) return;
     final fraction = ((local.dx - _freqPlotLeft) / plotWidth).clamp(0.0, 1.0);
-    final frequency = start * math.pow(stop / start, fraction);
+    final frequency = visibleMin * math.pow(visibleMax / visibleMin, fraction);
     setState(() {
       _hoverFrequencyHz = frequency.toDouble();
       _hoverX = local.dx;
@@ -1508,7 +1616,17 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
               side: const BorderSide(color: Colors.redAccent),
             ),
           )
-        else
+        else ...[
+          if (_showBodeZoom) ...[
+            ZoomSection(
+              zoomFactor: _viewport.zoom,
+              maxZoom: _bodeMaxZoom,
+              onZoomOut: _bodeZoomOut,
+              onZoomIn: _bodeZoomIn,
+              onZoomReset: _bodeZoomReset,
+            ),
+            const SizedBox(width: 12),
+          ],
           OutlinedButton.icon(
             onPressed: _new,
             icon: const Icon(Icons.add),
@@ -1518,6 +1636,7 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
               side: const BorderSide(color: Colors.cyanAccent),
             ),
           ),
+        ],
       ],
     );
   }
@@ -1733,6 +1852,96 @@ class _AmplitudeSeries {
   final double? minValue;
 }
 
+/// Mouse-wheel zoom and drag-pan layer around the Bode chart.
+///
+/// Mirrors the Data Logger chart: the wheel zooms horizontally around the
+/// pointer and, while zoomed, dragging pans the visible axis window.
+class _BodeChartInteractionLayer extends StatefulWidget {
+  const _BodeChartInteractionLayer({
+    required this.plotLeft,
+    required this.plotWidth,
+    required this.zoomed,
+    required this.enabled,
+    required this.onZoom,
+    required this.onPan,
+    required this.child,
+  });
+
+  /// Left margin of the painted plot area inside the chart widget.
+  final double plotLeft;
+
+  /// Width of the painted plot area.
+  final double plotWidth;
+
+  final bool zoomed;
+
+  /// Whether wheel and drag input is accepted.
+  final bool enabled;
+
+  /// Reports a zoom request: wheel [factor] around [fraction] (0..1).
+  final void Function(double factor, double fraction) onZoom;
+
+  /// Reports a pan request in visible axis fractions.
+  final ValueChanged<double> onPan;
+
+  final Widget child;
+
+  @override
+  State<_BodeChartInteractionLayer> createState() =>
+      _BodeChartInteractionLayerState();
+}
+
+class _BodeChartInteractionLayerState
+    extends State<_BodeChartInteractionLayer> {
+  bool _dragging = false;
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (!widget.enabled ||
+        event is! PointerScrollEvent ||
+        event.scrollDelta.dy == 0) {
+      return;
+    }
+    final fraction =
+        ((event.localPosition.dx - widget.plotLeft) / widget.plotWidth)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final factor = math
+        .exp((-event.scrollDelta.dy).clamp(-200.0, 200.0) * 0.002)
+        .clamp(0.5, 2.0)
+        .toDouble();
+    widget.onZoom(factor, fraction);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canPan = widget.enabled && widget.zoomed;
+    return MouseRegion(
+      cursor: canPan
+          ? (_dragging ? SystemMouseCursors.grabbing : SystemMouseCursors.grab)
+          : SystemMouseCursors.basic,
+      child: Listener(
+        onPointerSignal: _handlePointerSignal,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: canPan
+              ? (_) => setState(() => _dragging = true)
+              : null,
+          onHorizontalDragUpdate: canPan
+              ? (details) => widget.onPan(-details.delta.dx / widget.plotWidth)
+              : null,
+          onHorizontalDragEnd: canPan
+              ? (_) => setState(() => _dragging = false)
+              : null,
+          onHorizontalDragCancel: canPan
+              ? () => setState(() => _dragging = false)
+              : null,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 class _BodePlotPainter extends CustomPainter {
   _BodePlotPainter({
     required this.points,
@@ -1740,6 +1949,8 @@ class _BodePlotPainter extends CustomPainter {
     required this.status,
     required this.analysis,
     required this.hiddenLines,
+    this.visibleXMin,
+    this.visibleXMax,
   });
 
   final List<BodePoint> points;
@@ -1747,6 +1958,34 @@ class _BodePlotPainter extends CustomPainter {
   final BodeStatus status;
   final BodeAnalysisSummary analysis;
   final Set<String> hiddenLines;
+
+  /// Visible range of the horizontal axis. Null means the full configured
+  /// axis (used by callers that do not zoom).
+  final double? visibleXMin;
+  final double? visibleXMax;
+
+  /// Whether the horizontal axis is logarithmic for the active mode.
+  bool get _logX =>
+      config.mode == BodeMode.frequencySweep ||
+      config.amplitudeSpacing == BodeSpacing.logarithmic;
+
+  /// Visible minimum on the horizontal axis.
+  double get _xMin {
+    final visible = visibleXMin;
+    if (visible != null && visible.isFinite) return visible;
+    return config.mode == BodeMode.amplitudeSweep
+        ? config.startAmplitudeVpp
+        : config.startFrequencyHz;
+  }
+
+  /// Visible maximum on the horizontal axis.
+  double get _xMax {
+    final visible = visibleXMax;
+    if (visible != null && visible.isFinite) return visible;
+    return config.mode == BodeMode.amplitudeSweep
+        ? config.stopAmplitudeVpp
+        : config.stopFrequencyHz;
+  }
 
   static const double _left = _freqPlotLeft;
   static const double _right = _freqPlotRight;
@@ -1911,9 +2150,10 @@ class _BodePlotPainter extends CustomPainter {
         gridPaint,
       );
     }
-    // Vertical grid and labels follow the shared amplitude axis.
-    for (final tick in _amplitudeTicks(start, stop)) {
-      final x = _xFor(tick, start, stop, plotRect);
+    // Vertical grid and labels follow the visible part of the shared
+    // amplitude axis.
+    for (final tick in _amplitudeTicks(_xMin, _xMax)) {
+      final x = _xFor(tick, plotRect);
       canvas.drawLine(
         Offset(x, plotRect.top),
         Offset(x, plotRect.bottom),
@@ -1938,8 +2178,6 @@ class _BodePlotPainter extends CustomPainter {
       _drawSeriesValues(
         canvas,
         plotRect,
-        start,
-        stop,
         range.$1,
         range.$2,
         entry.value,
@@ -2173,7 +2411,7 @@ class _BodePlotPainter extends CustomPainter {
     final stop = config.stopFrequencyHz;
     if (start <= 0 || stop <= start) return;
 
-    final xTicks = _frequencyTicks(start, stop);
+    final xTicks = _frequencyTicks(_xMin, _xMax);
     final gainTicks = isPhase
         ? const [-180.0, -90.0, 0.0, 90.0, 180.0]
         : _gainTicks();
@@ -2184,7 +2422,7 @@ class _BodePlotPainter extends CustomPainter {
       ..color = Colors.white12
       ..strokeWidth = 1;
     for (final tick in xTicks) {
-      final x = _xFor(tick, start, stop, rect);
+      final x = _xFor(tick, rect);
       canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), gridPaint);
       if (showFrequencyAxis) {
         _drawText(
@@ -2229,19 +2467,14 @@ class _BodePlotPainter extends CustomPainter {
       );
     }
 
-    _drawSeries(canvas, rect, start, stop, yMin, yMax, isPhase: isPhase);
+    _drawSeries(canvas, rect, yMin, yMax, isPhase: isPhase);
     if (!isPhase) {
-      _drawAnalysisMarkers(canvas, rect, start, stop);
+      _drawAnalysisMarkers(canvas, rect);
     }
   }
 
   /// Draws dashed vertical markers for the analysis frequencies.
-  void _drawAnalysisMarkers(
-    Canvas canvas,
-    Rect rect,
-    double start,
-    double stop,
-  ) {
+  void _drawAnalysisMarkers(Canvas canvas, Rect rect) {
     final markers = <(String, double, Color)>[
       if (analysis.peakFrequencyHz != null)
         ('Peak', analysis.peakFrequencyHz!, Colors.greenAccent),
@@ -2260,8 +2493,8 @@ class _BodePlotPainter extends CustomPainter {
 
     var labelY = rect.top + 4;
     for (final (label, frequency, color) in markers) {
-      if (frequency < start || frequency > stop) continue;
-      final x = _xFor(frequency, start, stop, rect);
+      if (frequency < _xMin || frequency > _xMax) continue;
+      final x = _xFor(frequency, rect);
       final paint = Paint()
         ..color = color.withValues(alpha: 0.6)
         ..strokeWidth = 1.0;
@@ -2297,8 +2530,6 @@ class _BodePlotPainter extends CustomPainter {
   void _drawSeries(
     Canvas canvas,
     Rect rect,
-    double start,
-    double stop,
     double yMin,
     double yMax, {
     required bool isPhase,
@@ -2306,8 +2537,6 @@ class _BodePlotPainter extends CustomPainter {
     _drawSeriesValues(
       canvas,
       rect,
-      start,
-      stop,
       yMin,
       yMax,
       (point) => isPhase ? point.phaseDeg : point.gainDb,
@@ -2318,8 +2547,6 @@ class _BodePlotPainter extends CustomPainter {
   void _drawSeriesValues(
     Canvas canvas,
     Rect rect,
-    double start,
-    double stop,
     double yMin,
     double yMax,
     double? Function(BodePoint point) valueOf,
@@ -2332,6 +2559,10 @@ class _BodePlotPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
     final pointPaint = Paint()..color = color;
+
+    // Points outside the zoomed window are clipped to the plot area.
+    canvas.save();
+    canvas.clipRect(rect);
 
     Path? path;
     var lastValid = false;
@@ -2353,10 +2584,16 @@ class _BodePlotPainter extends CustomPainter {
         }
         continue;
       }
-      final offset = Offset(
-        _xFor(xValue, start, stop, rect),
-        _yFor(value, yMin, yMax, rect),
-      );
+      final x = _xFor(xValue, rect);
+      if (!x.isFinite) {
+        lastValid = false;
+        if (path != null) {
+          canvas.drawPath(path, linePaint);
+          path = null;
+        }
+        continue;
+      }
+      final offset = Offset(x, _yFor(value, yMin, yMax, rect));
       if (!lastValid) {
         path = Path()..moveTo(offset.dx, offset.dy);
       } else {
@@ -2366,6 +2603,8 @@ class _BodePlotPainter extends CustomPainter {
       lastValid = true;
     }
     if (path != null) canvas.drawPath(path, linePaint);
+
+    canvas.restore();
   }
 
   List<double> _gainTicks() {
@@ -2446,15 +2685,26 @@ class _BodePlotPainter extends CustomPainter {
     return ticks.isEmpty ? [start, stop] : ticks;
   }
 
-  double _xFor(double value, double start, double stop, Rect rect) {
-    final logarithmic =
-        config.mode == BodeMode.frequencySweep ||
-        config.amplitudeSpacing == BodeSpacing.logarithmic;
-    final fraction = logarithmic
-        ? (math.log(value) - math.log(start)) /
-              (math.log(stop) - math.log(start))
-        : (value - start) / (stop - start);
-    return rect.left + fraction.clamp(0.0, 1.0) * rect.width;
+  /// Maps a horizontal-axis value to its pixel position inside [rect].
+  ///
+  /// Values outside the visible window map outside the rect; callers clip
+  /// their drawing. A non-finite result marks an invalid (e.g. non-positive
+  /// log) value.
+  double _xFor(double value, Rect rect) {
+    final min = _xMin;
+    final max = _xMax;
+    if (!value.isFinite || !min.isFinite || !max.isFinite || max <= min) {
+      return double.nan;
+    }
+    double fraction;
+    if (_logX) {
+      if (value <= 0 || min <= 0) return double.nan;
+      fraction =
+          (math.log(value) - math.log(min)) / (math.log(max) - math.log(min));
+    } else {
+      fraction = (value - min) / (max - min);
+    }
+    return rect.left + fraction * rect.width;
   }
 
   double _yFor(double value, double min, double max, Rect rect) {
@@ -2505,6 +2755,8 @@ class _BodePlotPainter extends CustomPainter {
         !identical(oldDelegate.points, points) ||
         oldDelegate.config != config ||
         oldDelegate.status != status ||
+        oldDelegate.visibleXMin != visibleXMin ||
+        oldDelegate.visibleXMax != visibleXMax ||
         oldDelegate.hiddenLines.length != hiddenLines.length ||
         !oldDelegate.hiddenLines.containsAll(hiddenLines) ||
         oldDelegate.analysis.peakFrequencyHz != analysis.peakFrequencyHz ||

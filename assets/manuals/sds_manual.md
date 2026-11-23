@@ -1798,7 +1798,7 @@ Connect a probe to the data/cs line (e.g., on Channel 1), set the trigger edge m
 
 ### 9.6 Digital Panel AI Assistant
 
-The **AI Agent** button at the far right of the Digital Panel header (sparkle icon, after **Refresh**) opens the Digital Panel AI assistant. The assistant works on the panel described in [9. Digital Panel](#9-digital-panel). The chat overlay is twice as wide as the digital control sidebar (600 px), is anchored at the right edge of the side panel and slides in from the right over the chart and the side panel; it slides out again with the same animation as the Control Panel assistant. The trash button clears the transcript and the AI session; the close button collapses the chat and keeps the conversation.
+The **AI Agent** button at the far right of the Digital Panel header (sparkle icon, after **Refresh**) opens the Digital Panel AI assistant. The assistant works on the panel described in [9. Digital Panel](#9-digital-panel-only-4-channel-oscilloscopes-with-siglent-logic-analyzer). The chat overlay is twice as wide as the digital control sidebar (600 px), is anchored at the right edge of the side panel and slides in from the right over the chart and the side panel; it slides out again with the same animation as the Control Panel assistant. The trash button clears the transcript and the AI session; the close button collapses the chat and keeps the conversation.
 
 The assistant is a protocol and timing specialist for logic-analyzer work. It answers questions about the current acquisition from the data lines and helps with protocol troubleshooting. For questions about the Digital Panel controls themselves, it consults the integrated Help agent, which answers from this manual.
 
