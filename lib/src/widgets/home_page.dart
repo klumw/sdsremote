@@ -19,12 +19,16 @@ import '../app/app_preferences.dart';
 import '../app/screen_settings.dart';
 import '../app/window_state.dart';
 import '../waveform/cursor_geometry.dart';
+import '../trigger/decode_scpi.dart';
+import '../trigger/trigger_driver.dart';
+import '../trigger/trigger_models.dart';
 import 'animated_sync_icon.dart';
 import 'home_page_status_bar.dart';
 import 'home_page_top_bar.dart';
 import 'spectrum_view.dart';
 import 'reference_file_picker_dialog.dart';
 import 'filename_prefix_dialog.dart';
+import 'trigger_setup_panel.dart';
 import 'unsaved_changes_dialog.dart';
 
 import 'package:window_manager/window_manager.dart';
@@ -158,6 +162,7 @@ part 'home_page_voice_news.dart';
 part 'home_page_child_windows.dart';
 part 'home_page_waveform_view.dart';
 part 'home_page_digital_view.dart';
+part 'home_page_trigger.dart';
 part 'home_page_chrome.dart';
 part 'home_page_chat.dart';
 part 'home_page_profiles.dart';
@@ -333,6 +338,26 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Channel used as the oscilloscope trigger source (`'ch1'`…`'ch4'`), or
   /// null when the trigger source is not an analog channel.
   String? _triggerSourceChannel;
+
+  /// Last trigger configuration read from or applied to the instrument.
+  TriggerConfig? _triggerConfig;
+
+  /// Trigger type token the instrument reported, which may be one the panel
+  /// cannot edit (`SLEW`, `GLIT`, …).
+  String _triggerActiveTypeToken = '';
+
+  /// Serial bus the panel edits; the instrument cannot report which is active.
+  SerialBus _triggerSerialBus = SerialBus.i2c;
+
+  /// Last digital pattern states written by the panel.
+  ///
+  /// `TRPA?` reports only the analog pairs, so the app keeps the digital
+  /// states itself and restores them when the panel is opened again.
+  final Map<PatternChannel, PatternState> _triggerDigitalPattern =
+      <PatternChannel, PatternState>{};
+
+  /// Cached trigger driver; keeps the pattern-selection probe result.
+  TriggerDriver? _triggerDriver;
 
   DeviceParams? _deviceParams;
   bool _waveformAcquired = false;
@@ -1098,6 +1123,8 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onDetectNow: _detectDigitalProtocolNow,
                             onUseDetectedAssignment:
                                 _useDetectedDigitalAssignment,
+                            onOpenTriggerSetup: () =>
+                                unawaited(_openTriggerSetup()),
                             zoomFactor: _zoomState.zoomFactor,
                             maxZoom: DigitalChart.maxZoom,
                             onZoomOut: _digitalZoomOut,

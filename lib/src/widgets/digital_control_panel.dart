@@ -10,6 +10,7 @@ import '../digital/protocols/protocol_models.dart';
 import '../digital/protocols/spi_protocol.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
 import 'section_frame.dart';
+import 'trigger_section.dart';
 import 'zoom_section.dart';
 
 /// Right-hand control panel for the digital (MSO) view.
@@ -44,6 +45,7 @@ class DigitalControlPanel extends StatefulWidget {
     this.onDecodeSettingsChanged,
     this.onDetectNow,
     this.onUseDetectedAssignment,
+    this.onOpenTriggerSetup,
     this.zoomFactor = 1.0,
     this.maxZoom = 16.0,
     this.onZoomOut,
@@ -99,6 +101,9 @@ class DigitalControlPanel extends StatefulWidget {
 
   /// Copies the detected assignment into the manual configuration.
   final VoidCallback? onUseDetectedAssignment;
+
+  /// Opens the trigger setup popup.
+  final VoidCallback? onOpenTriggerSetup;
 
   /// Current zoom factor of the digital chart.
   final double zoomFactor;
@@ -194,6 +199,13 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   const SizedBox(height: 16),
                   _buildChannels(),
                   const SizedBox(height: 16),
+                  TriggerSection(
+                    enabled: widget.isOnline && !widget.isAcquiring,
+                    onOpenSetup: widget.onOpenTriggerSetup,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildHorizontalOptions(),
+                  const SizedBox(height: 16),
                   _buildBusOptions(),
                   const SizedBox(height: 16),
                   _buildDecodeSection(),
@@ -205,8 +217,6 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                     onZoomIn: widget.onZoomIn,
                     onZoomReset: widget.onZoomReset,
                   ),
-                  const SizedBox(height: 16),
-                  _buildHorizontalOptions(),
                   const SizedBox(height: 16),
                   _buildThresholds(),
                   if (widget.lastError != null) ...[
@@ -646,8 +656,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ),
           ],
           const SizedBox(height: 4),
-          Wrap(
-            spacing: 4,
+          Row(
             children: [
               TextButton(
                 key: const ValueKey('digital-decode-detect'),
@@ -666,7 +675,34 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                 ),
                 child: const Text('Detect now', style: TextStyle(fontSize: 10)),
               ),
-              if (!settings.autoDetect && detection != null)
+              if (detection != null || decode != null) ...[
+                const SizedBox(width: 4),
+                InkWell(
+                  key: const ValueKey('digital-decode-details'),
+                  onTap: () => setState(
+                    () => _decodeDetailsExpanded = !_decodeDetailsExpanded,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _decodeDetailsExpanded
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        size: 14,
+                        color: Colors.white54,
+                      ),
+                      const SizedBox(width: 4),
+                      const Text(
+                        'Details',
+                        style: TextStyle(color: Colors.white54, fontSize: 10),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (!settings.autoDetect && detection != null) ...[
+                const SizedBox(width: 4),
                 TextButton(
                   key: const ValueKey('digital-decode-use-detection'),
                   onPressed:
@@ -683,47 +719,25 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                     style: TextStyle(fontSize: 10),
                   ),
                 ),
+              ],
             ],
           ),
-          if (detection != null || decode != null) ...[
-            InkWell(
-              key: const ValueKey('digital-decode-details'),
-              onTap: () => setState(
-                () => _decodeDetailsExpanded = !_decodeDetailsExpanded,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _decodeDetailsExpanded
-                        ? Icons.expand_less
-                        : Icons.expand_more,
-                    size: 14,
-                    color: Colors.white54,
-                  ),
-                  const SizedBox(width: 4),
-                  const Text(
-                    'Details',
-                    style: TextStyle(color: Colors.white54, fontSize: 10),
-                  ),
-                ],
-              ),
-            ),
-            if (_decodeDetailsExpanded) ...[
-              const SizedBox(height: 4),
-              // Detection evidence only describes the displayed decode
-              // when the decode comes from that detection. A manual decode
-              // would otherwise show stale evidence from an earlier
-              // acquisition.
-              if (detection != null &&
-                  (decode == null || identical(decode, detection.decode))) ...[
-                for (final line in detection.evidence)
-                  _decodeDetailText(line, Colors.white54),
-                for (final line in detection.warnings)
-                  _decodeDetailText(line, Colors.orangeAccent),
-              ],
-              for (final line in decode?.warnings ?? const <String>[])
+          if (_decodeDetailsExpanded &&
+              (detection != null || decode != null)) ...[
+            const SizedBox(height: 4),
+            // Detection evidence only describes the displayed decode
+            // when the decode comes from that detection. A manual decode
+            // would otherwise show stale evidence from an earlier
+            // acquisition.
+            if (detection != null &&
+                (decode == null || identical(decode, detection.decode))) ...[
+              for (final line in detection.evidence)
+                _decodeDetailText(line, Colors.white54),
+              for (final line in detection.warnings)
                 _decodeDetailText(line, Colors.orangeAccent),
             ],
+            for (final line in decode?.warnings ?? const <String>[])
+              _decodeDetailText(line, Colors.orangeAccent),
           ],
         ],
       ),

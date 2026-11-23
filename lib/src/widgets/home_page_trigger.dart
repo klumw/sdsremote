@@ -1,0 +1,254 @@
+part of 'home_page.dart';
+
+// Trigger setup wiring for the digital panel. Kept in a separate part so the
+// digital view file does not grow another device-specific branch.
+
+extension _HomeTrigger on _OsciHomePageState {
+  /// The driver used by the panel; created once so the pattern-selection probe
+  /// result survives across dialog sessions.
+  TriggerDriver get _triggerDriverInstance => _triggerDriver ??= TriggerDriver(
+    write: _sendCommand,
+    query: _queryTriggerInstrument,
+  );
+
+  /// Queries the instrument for the trigger driver.
+  ///
+  /// The instrument is resolved on every call, so a reconnect does not leave
+  /// the driver with a stale connection.
+  Future<String> _queryTriggerInstrument(
+    String command, {
+    int maxLen = 256,
+    Duration? timeout,
+  }) async {
+    final instrument = await _getInstrument();
+    if (instrument == null) {
+      throw const TriggerReadException('Device is offline.');
+    }
+    return instrument.queryString(command, maxLen: maxLen, timeout: timeout);
+  }
+
+  /// Opens the trigger setup popup.
+  Future<void> _openTriggerSetup() async {
+    if (!_isOnline) {
+      _showErrorSnackBar('Device is offline');
+      return;
+    }
+    final TriggerDriver driver = _triggerDriverInstance;
+
+    TriggerSnapshot snapshot;
+    try {
+      snapshot = await _readTriggerConfig();
+    } on Object catch (error) {
+      _showErrorSnackBar('Could not read the trigger: $error');
+      snapshot = TriggerSnapshot(
+        config: _triggerConfig ?? TriggerConfig.defaults,
+        activeTypeToken: _triggerActiveTypeToken,
+        warnings: <String>['Could not read the trigger: $error'],
+      );
+    }
+    if (!mounted) return;
+
+    await showTriggerSetupPanel(
+      context,
+      snapshot: snapshot,
+      isOnline: _isOnline,
+      onLoad: _readTriggerConfig,
+      onApply: _applyTriggerConfig,
+      onSet50: driver.autoSet50,
+      onEnableDecode: _enableSerialDecode,
+      levelBoundsFor: _triggerLevelBoundsFor,
+      thresholdBounds: _triggerThresholdBounds,
+      channelLabels: _digitalChannelLabels,
+    );
+    if (mounted) _setState(() {});
+  }
+
+  /// Reads the trigger state and stores it for the side-panel summary.
+  Future<TriggerSnapshot> _readTriggerConfig() async {
+    final TriggerSnapshot snapshot = _withCachedDigitalPattern(
+      await _triggerDriverInstance.read(serialBus: _triggerSerialBus),
+    );
+    if (mounted) {
+      _setState(() {
+        _triggerConfig = snapshot.config;
+        _triggerActiveTypeToken = snapshot.activeTypeToken;
+        _triggerSerialBus = snapshot.config.serial.bus;
+      });
+    }
+    return snapshot;
+  }
+
+  /// Restores the digital states the app wrote last.
+  ///
+  /// The instrument does not report them through `TRPA?`, so an unfilled
+  /// snapshot would otherwise reset the rows to don't-care on every open.
+  TriggerSnapshot _withCachedDigitalPattern(TriggerSnapshot snapshot) {
+    if (snapshot.config.type != TriggerType.pattern ||
+        _triggerDigitalPattern.isEmpty) {
+      return snapshot;
+    }
+    TriggerConfig merged = snapshot.config;
+    for (final entry in _triggerDigitalPattern.entries) {
+      merged = merged.withPatternState(entry.key, entry.value);
+    }
+    return TriggerSnapshot(
+      config: merged,
+      activeTypeToken: snapshot.activeTypeToken,
+      warnings: snapshot.warnings,
+      reportedPatternChannels: snapshot.reportedPatternChannels,
+      rawPatternResponse: snapshot.rawPatternResponse,
+    );
+  }
+
+  /// Remembers the digital states that were sent to the instrument.
+  void _rememberDigitalPattern(TriggerConfig config) {
+    if (config.type != TriggerType.pattern) return;
+    _triggerDigitalPattern.clear();
+    for (final channel in PatternChannel.digital) {
+      _triggerDigitalPattern[channel] = config.stateFor(channel);
+    }
+  }
+
+  /// Applies a configuration and stores the verified read-back.
+  Future<TriggerApplyResult> _applyTriggerConfig(TriggerConfig config) async {
+    if (!_isOnline) {
+      return const TriggerApplyResult(
+        success: false,
+        errors: <String>['Device is offline.'],
+      );
+    }
+    // The instrument snaps levels and thresholds to steps of about 1/50 of a
+    // division (2 V/div reads 1.5 V back as 1.52 V). Serial sources may sit
+    // on channels with a larger scale than the edge source, so widen the
+    // tolerance to the largest one in use.
+    double tolerance = math.max(
+      0.01,
+      (_deviceParams?.vdivFor(config.source.channelKey) ?? 2.0) * 0.03,
+    );
+    if (config.type == TriggerType.serial) {
+      for (final SerialSource source in config.serial.sources) {
+        if (source.isDigital) continue;
+        final double sourceVdiv =
+            _deviceParams?.vdivFor(source.analog?.channelKey) ?? 2.0;
+        tolerance = math.max(tolerance, sourceVdiv * 0.03);
+      }
+    }
+    final TriggerApplyResult result = await _triggerDriverInstance.apply(
+      config,
+      levelToleranceVolts: tolerance,
+    );
+    if (result.success) _rememberDigitalPattern(config);
+    final TriggerSnapshot? verified = result.verified;
+    if (verified != null && mounted) {
+      _setState(() {
+        _triggerConfig = verified.config;
+        _triggerActiveTypeToken = verified.activeTypeToken;
+        _triggerSerialBus = verified.config.serial.bus;
+      });
+    }
+    return result;
+  }
+
+  /// Copies the active serial trigger to decode bus 1 and switches decode on.
+  ///
+  /// The firmware rejects the documented per-bus decode parameter commands;
+  /// the accepted copy sequence is documented in [DecodeScpi]. Only `DCST?`
+  /// has a query form, so the error queue and the reported decode state are
+  /// the verification.
+  Future<DecodeEnableResult> _enableSerialDecode(
+    SerialTriggerConfig serial,
+  ) async {
+    if (!_isOnline) {
+      return const DecodeEnableResult(
+        success: false,
+        errors: <String>['Device is offline.'],
+      );
+    }
+
+    final List<String> warnings = <String>[];
+    final List<String> sent = <String>[];
+
+    // Clear stale queue entries so an earlier error is not blamed on the
+    // decode setup.
+    await _sendCommand('*CLS');
+
+    // The copy uses the trigger currently active on the instrument. Its
+    // analog channels must be switched on, otherwise the firmware ignores
+    // them.
+    for (final TriggerSource channel in serial.analogChannels) {
+      final String command = '${channel.scpiToken}:TRA ON';
+      sent.add(command);
+      if (!await _sendCommand(command)) {
+        return DecodeEnableResult(
+          success: false,
+          errors: <String>['Failed to send "$command".'],
+          warnings: warnings,
+          sentCommands: sent,
+        );
+      }
+    }
+
+    for (final String command in DecodeScpi.enableCommands()) {
+      sent.add(command);
+      if (!await _sendCommand(command)) {
+        return DecodeEnableResult(
+          success: false,
+          errors: <String>['Failed to send "$command".'],
+          warnings: warnings,
+          sentCommands: sent,
+        );
+      }
+    }
+
+    final String? scpiError = await _triggerDriverInstance.lastScpiError();
+    if (scpiError != null) {
+      return DecodeEnableResult(
+        success: false,
+        errors: <String>[
+          'The instrument rejected the decode settings: $scpiError',
+        ],
+        warnings: warnings,
+        sentCommands: sent,
+      );
+    }
+
+    try {
+      final String raw = await _queryTriggerInstrument('DCST?');
+      if (raw.toUpperCase().contains('OFF')) {
+        warnings.add(
+          'The instrument reports decode OFF after the enable command.',
+        );
+      }
+    } on Object catch (error) {
+      warnings.add('Could not verify the decode state: $error');
+    }
+
+    return DecodeEnableResult(
+      success: true,
+      warnings: warnings,
+      sentCommands: sent,
+    );
+  }
+
+  /// Level slider bounds of [source], derived from the channel scale.
+  TriggerLevelBounds _triggerLevelBoundsFor(TriggerSource source) {
+    final DeviceParams? params = _deviceParams;
+    final String? key = source.channelKey;
+    return TriggerLevelBounds.forChannel(
+      offsetVolts: params?.voffsetFor(key),
+      voltsPerDiv: params?.vdivFor(key),
+      levelVolts: _triggerConfig?.levelVolts ?? 0,
+    );
+  }
+
+  /// Generic threshold bounds used by the serial source rows.
+  TriggerLevelBounds? get _triggerThresholdBounds {
+    final DeviceParams? params = _deviceParams;
+    if (params == null) return null;
+    return TriggerLevelBounds.forChannel(
+      offsetVolts: params.voffsetFor('ch1'),
+      voltsPerDiv: params.vdivFor('ch1'),
+      levelVolts: 0,
+    );
+  }
+}

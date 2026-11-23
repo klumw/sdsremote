@@ -397,7 +397,7 @@ For every other provider, use the exact model identifier from that provider's cu
 Click the **AI Chat** button in the top toolbar to open or close the chat interface. The chat replaces the main content area ([Control Panel](#10-control-panel), Waveform, etc.) while open.  
 Your conversation history is preserved while the panel remains open; closing and reopening the chat clears the history. The trash button in the chat header clears the transcript and the AI session, so the next question starts without the previous turns.
 
-The [Help panel](#23-help-panel), the [Control Panel](#1010-ai-assistant), [Acquire Waveform](#812-ai-assistant-experimental), the [Digital Panel](#96-digital-panel-ai-assistant), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#128-ai-assistant) have their own AI assistants that work directly in those views without replacing them.
+The [Help panel](#23-help-panel), the [Control Panel](#1010-ai-assistant), [Acquire Waveform](#812-ai-assistant-experimental), the [Digital Panel](#97-digital-panel-ai-assistant), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#128-ai-assistant) have their own AI assistants that work directly in those views without replacing them.
 
 #### Interface Layout
 
@@ -1685,8 +1685,8 @@ When a JDS6600 or FY6900 is configured and connected, the assistant can control 
 
 ---
 
-## 9. Digital Panel (only 4-channel oscilloscopes with Siglent Logic Analyzer)
-
+## 9. Digital Panel 
+**Only for 4-channel oscilloscopes with Siglent Logic Analyzer**  
 The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C and SPI traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
 
 ### 9.1 Purpose and Compatibility
@@ -1717,7 +1717,7 @@ The header above the chart summarizes the acquisition:
 * **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
 * **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Disabled when there is nothing to reset.
 * **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
-* **AI Agent** — the sparkle button at the far right opens the [Digital Panel AI assistant](#96-digital-panel-ai-assistant). It is dimmed until an AI provider is configured.
+* **AI Agent** — the sparkle button at the far right opens the [Digital Panel AI assistant](#97-digital-panel-ai-assistant). It is dimmed until an AI provider is configured.
 * **Overlays** — when digital mode is off, the chart offers **Enable digital mode**; when all lines are hidden it asks you to switch one on; when a capture returned no data it offers **Refresh**. Acquisition errors are shown in a red card at the bottom of the chart.
 
 ### 9.3 Chart Controls
@@ -1738,8 +1738,9 @@ The sidebar contains the instrument settings, in the same order as the controls.
 
 * **Digital** — master switch for the scope's digital mode (`DI:SW`). Switching it on writes the mode, enables the locally selected lines and reads a record; switching it off returns the scope to analog-only operation.
 * **Channels** — the groups **L8** (D0–D7) and **H8** (D8–D15). Each line chip toggles that line on the scope (`Dn:TRA`): a visible line is drawn in its channel color, and an orange warning marker means the line is enabled but the last record contains no data. **All on** / **All off** toggles the whole group. Selections made while digital mode is off are remembered and applied when digital mode is switched on; switching a line on while digital mode is on reads just that line.
+* **Trigger** — opens the [Trigger Setup Panel](#95-trigger-setup-panel) with the **Setup** button. The group deliberately shows no trigger state; the popup is the place for it.
 * **Bus** — the switch adds a bus strip below the lanes (under the decode strip when decoding is active); the format selector renders the combined value of each group as **Binary**, **Decimal** or **Hex**. The strip has one row per group with data, labelled **L** and **H** in the gutter, and aligns each value with the traces. This is an application-only display setting.
-* **Decode** — controls the protocol decoding described in [9.5 Protocol Decoding](#95-protocol-decoding):
+* **Decode** — controls the protocol decoding described in [9.6 Protocol Decoding](#96-protocol-decoding):
   * **Decode** — shows or hides the decode strip below the lanes.
   * **Auto detect** — lets the detector determine the line assignment and timing settings for the selected protocol. Switch it off to assign the lines manually.
   * **Protocol** — I2S, I2C or SPI.
@@ -1747,7 +1748,7 @@ The sidebar contains the instrument settings, in the same order as the controls.
   * **Detect now** — runs the detector again on the current record without changing the manual assignment.
   * **Use detection** — copies the detected assignment into the manual configuration.
   * **Details** — expands the detector's evidence and any decode warnings.
-  * The protocol-specific settings and the decoded content are described in [9.5 Protocol Decoding](#95-protocol-decoding).
+  * The protocol-specific settings and the decoded content are described in [9.6 Protocol Decoding](#96-protocol-decoding).
 * **Zoom** — the same Zoom section as in the Wave Tools panel: **−** (Zoom out) halves and **+** (Zoom in) doubles the time-axis zoom between 1× and 16×; the middle label shows the current factor and the reset button returns to the full time range.
 * **Horizontal** — the two arrow buttons step the timebase through the 1-2-5 sequence from 1 ns/div to 100 s/div (down = smaller, up = larger); the current value is shown between them. A step writes `TDIV` and refreshes the record.
 * **Thresholds** — separate settings for **L8 · D0–D7** and **H8 · D8–D15**:
@@ -1755,7 +1756,49 @@ The sidebar contains the instrument settings, in the same order as the controls.
   * **Custom threshold** — for the Custom family, enter the threshold in volts and press the check button or Enter (`L8:CUS` / `H8:CUS`). The value is validated and read back from the scope.
   * Threshold controls require digital mode; line selection and the timebase do not.
 
-### 9.5 Protocol Decoding
+### 9.5 Trigger Setup Panel
+
+The **Trigger Setup Panel** configures the oscilloscope trigger from SDS-Remote. It is the counterpart of the scope's front-panel *Trigger* menu: instead of navigating the on-screen menu, the trigger type, source, level and condition are edited in a dialog and written over SCPI. **Edge**, **Pattern** and **Serial** triggers are supported.
+
+Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar) with **Setup**. The controls are available while the oscilloscope is online and no acquisition is running.
+
+**Common controls**
+
+* **Type** — **Edge**, **Pattern** or **Serial**. The group below the selector follows the type; the settings of the other types are kept, so switching back and forth does not lose them.
+* **Mode** — **Auto**, **Normal** or **Single** (`TRMD`).
+* **Refresh** — re-reads the trigger from the instrument. **Apply** writes the configuration and verifies it with a read-back; **Close** leaves the instrument unchanged.
+* Validation problems are listed in red above the buttons and disable **Apply**; non-fatal notes are shown in orange.
+
+**Edge**
+
+* **Source** — CH1–CH4, EX, EX5, LINE or D0–D15. Digital lines show the label assigned in the digital panel (for example `D0 · CLK`). LINE and the digital lines have no level, slope or coupling; those controls are hidden for them.
+* **Slope** — Rising, Falling or Either; **Coupling** — DC, AC, LF reject or HF reject.
+* **Level** — slider whose range follows the channel scale and offset (±4.5 divisions). If the level read from the scope lies outside that range, the slider widens to show it instead of clamping it. **Set 50 %** centres the level on the source waveform (`SET50`).
+* **Hold-off** — switch and logarithmic slider from 80 ns to 1.5 s. The instrument rounds the level and the hold-off to its own grid; the panel accepts the rounded read-back and then shows the value stored in the scope.
+
+**Pattern**
+
+* **CH1–CH4** — state **Don't care**, **Low** or **High** for each analog channel, plus the logic condition **AND**, **OR**, **NAND** or **NOR**. At least one channel must be Low or High, otherwise the oscilloscope never triggers.
+* **D0–D15** — the sixteen digital lines are always listed. A label assigned in the digital chart appears next to the channel name (for example `D0 · CLK`). When any digital channel takes part in the pattern, all sixteen digital states are written, so values set on the front panel cannot mix with the application's values.
+* The analog states are read once when the panel opens; **Refresh** re-reads them. The instrument does not report the digital states, so the application keeps the last written values for the session and shows them again on the next open.
+* The pattern trigger is selected with `TRSE PA`; the states themselves are written with `TRPA`.
+
+**Serial**
+
+* **Bus** — **I2C**, **SPI**, **UART**, **CAN2.0** or **LIN**. Each bus shows its sources (SCL/SDA, CLK/MOSI/MISO/CS, RX/TX, CAN H, Source), its condition and the timing or data fields that belong to it.
+* Each source can be an analog channel C1–C4 or a digital line D0–D15; digital lines show the label assigned in the digital panel (for example `D0 · CLK`). **Analog and digital sources cannot be mixed within one bus**; the panel warns and blocks **Apply** while a bus mixes them. The comparator threshold of an analog source is not editable in the panel; it keeps the value read from the instrument, or 1.65 V for a new source.
+* Analog channels used by the bus are switched on automatically when **Apply** writes the configuration: the instrument silently ignores serial source writes for channels that are off. The applied sources are read back and a mismatch is reported.
+* Digital sources are written with a threshold token because the firmware requires one; for digital lines the value is ignored and the global logic threshold applies.
+* **Enable Decode** (in the **Trigger** group, right of the type buttons) — applies the edited trigger first, copies the applied serial trigger configuration to decode bus 1 of the instrument (`DCPA B1`, `DCPA TR_TO_DC`) and switches the scope's native serial decode on (`DCST ON`). The firmware has no working SCPI command for the decode display: switch it on once in the scope's Decode menu (**Display On**), then it persists. This is the oscilloscope's own decode display, separate from the application decode in [9.6 Protocol Decoding](#96-protocol-decoding).
+* The instrument cannot report which serial bus is active; check the front panel if the trigger does not fire.
+
+**Limitations**
+
+* **Noise reject** and **Force trigger** have no SCPI command on this instrument and are not offered.
+* The pattern's digital states cannot be read back; after **Apply** the panel notes that they were sent but could not be verified.
+* The instrument quantises the trigger level (about 1/50 division) and the hold-off, so the read-back differs slightly from the entered value.
+
+### 9.6 Protocol Decoding
 
 The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digital record; the oscilloscope itself is not asked to decode. The result is drawn as a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The decode settings are application-only, do not change the oscilloscope and are restored on the next start.
 
@@ -1796,9 +1839,9 @@ The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digita
 **Capturing a single protocol message**
 Connect a probe to the data/cs line (e.g., on Channel 1), set the trigger edge mode and level to match the signal start, and press "Trigger Single." When signal start is detected, the oscilloscope will switch to "Stop" mode; you can then capture the signal by clicking "Refresh" in the digital panel.
 
-### 9.6 Digital Panel AI Assistant
+### 9.7 Digital Panel AI Assistant
 
-The **AI Agent** button at the far right of the Digital Panel header (sparkle icon, after **Refresh**) opens the Digital Panel AI assistant. The assistant works on the panel described in [9. Digital Panel](#9-digital-panel-only-4-channel-oscilloscopes-with-siglent-logic-analyzer). The chat overlay is twice as wide as the digital control sidebar (600 px), is anchored at the right edge of the side panel and slides in from the right over the chart and the side panel; it slides out again with the same animation as the Control Panel assistant. The trash button clears the transcript and the AI session; the close button collapses the chat and keeps the conversation.
+The **AI Agent** button at the far right of the Digital Panel header (sparkle icon, after **Refresh**) opens the Digital Panel AI assistant. The assistant works on the panel described in [9. Digital Panel](#9-digital-panel). The chat overlay is twice as wide as the digital control sidebar (600 px), is anchored at the right edge of the side panel and slides in from the right over the chart and the side panel; it slides out again with the same animation as the Control Panel assistant. The trash button clears the transcript and the AI session; the close button collapses the chat and keeps the conversation.
 
 The assistant is a protocol and timing specialist for logic-analyzer work. It answers questions about the current acquisition from the data lines and helps with protocol troubleshooting. For questions about the Digital Panel controls themselves, it consults the integrated Help agent, which answers from this manual.
 
