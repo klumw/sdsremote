@@ -575,6 +575,19 @@ sealed class SerialTriggerConfig {
       if (!source.isDigital && source.analog != null) source.analog!,
   };
 
+  /// Digital lines used by this bus, in signal order.
+  ///
+  /// The instrument accepts a serial source write only while the digital mode
+  /// is active and the line is switched on. Otherwise the write is silently
+  /// ignored, or the source falls back to CH1 when the digital mode is off.
+  /// Callers therefore activate the digital mode and these lines before
+  /// writing a serial trigger configuration.
+  Set<int> get digitalChannels => <int>{
+    for (final source in sources)
+      if (source.isDigital && source.digitalChannel != null)
+        source.digitalChannel!,
+  };
+
   /// Human-readable one-line summary for the sidebar and dialog header.
   String get summaryLabel;
 }

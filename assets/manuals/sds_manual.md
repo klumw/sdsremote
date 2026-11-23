@@ -1685,8 +1685,9 @@ When a JDS6600 or FY6900 is configured and connected, the assistant can control 
 
 ---
 
-## 9. Digital Panel 
-**Only for 4-channel oscilloscopes with Siglent Logic Analyzer**  
+## 9. Digital Panel  
+
+**Only available for 4-channel oscilloscopes with Siglent Logic Analyzer**  
 The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C and SPI traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
 
 ### 9.1 Purpose and Compatibility
@@ -1837,7 +1838,7 @@ The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digita
 * Decoding runs on the transferred record, not only on the visible window. If the bus clock is too fast for the scope's sample rate, the decode can be incomplete or inaccurate; increase the sample rate or timebase and refresh.
 
 **Capturing a single protocol message**
-Connect a probe to the data/cs line (e.g., on Channel 1), set the trigger edge mode and level to match the signal start, and press "Trigger Single." When signal start is detected, the oscilloscope will switch to "Stop" mode; you can then capture the signal by clicking "Refresh" in the digital panel.
+For capturing e.g. SPI data use the pattern trigger. For SPI set the CS data line trigger (e.g. D1) to LOW and logic to AND. If CS goes LOW the trigger fires and the data stream is captured. This also works with the 4 analog inputs.
 
 ### 9.7 Digital Panel AI Assistant
 

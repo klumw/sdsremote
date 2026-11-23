@@ -27,11 +27,26 @@ typedef TriggerWrite = Future<bool> Function(String command);
 typedef TriggerQuery =
     Future<String> Function(String command, {int maxLen, Duration? timeout});
 
+/// Waits for the instrument to finish an asynchronous operation.
+typedef TriggerSettle = Future<void> Function(Duration duration);
+
+/// Pause after a trigger-type switch before the dependent settings.
+///
+/// Measured on an SDS1104X-E, firmware 8.1.6.1.37R17: when `TRSE SERIAL` is
+/// followed immediately by `TRIIC:SCL`/`TRIIC:SDA`, the source writes are
+/// silently dropped and the trigger keeps the previous source (CH1). The same
+/// burst can stall the VXI-11 link until the firmware catches up. A pause of
+/// 250 ms was enough in the measurement; 500 ms leaves a safety margin.
+const Duration triggerTypeSelectSettle = Duration(milliseconds: 500);
+
 /// Longest reply we expect from `TRSE?` or `TRPA?`.
 const int _longReplyLength = 4096;
 
 /// Default reply length of a single-value query.
 const int _shortReplyLength = 256;
+
+Future<void> _defaultSettle(Duration duration) =>
+    Future<void>.delayed(duration);
 
 /// Raised when the trigger state cannot be read at all.
 class TriggerReadException implements Exception {
@@ -64,12 +79,17 @@ class TriggerApplyResult {
 
 /// Reads and applies trigger configuration over SCPI.
 class TriggerDriver {
-  TriggerDriver({required TriggerWrite write, required TriggerQuery query})
-    : _write = write,
-      _query = query;
+  TriggerDriver({
+    required TriggerWrite write,
+    required TriggerQuery query,
+    TriggerSettle? settle,
+  }) : _write = write,
+       _query = query,
+       _settle = settle ?? _defaultSettle;
 
   final TriggerWrite _write;
   final TriggerQuery _query;
+  final TriggerSettle _settle;
 
   /// Cached result of whether `TRSE PA` selects the pattern trigger.
   ///
@@ -184,12 +204,21 @@ class TriggerDriver {
     // and a stale entry would otherwise be blamed on the commands below.
     await _write('*CLS');
 
-    // The firmware silently ignores serial source writes for analog channels
-    // that are switched off. Enabling the channels the bus uses keeps the
-    // sources writable in both directions (analog and digital).
+    // The firmware silently ignores serial source writes for channels that
+    // are switched off. Analog channels only need `:TRA ON`; digital sources
+    // additionally require the digital mode (measured: with `DI:SW OFF` the
+    // source falls back to CH1) and their line switched on (measured: a write
+    // to a hidden line is ignored). The pause after `TRSE` below gives the
+    // digital subsystem time to start before the sources are written.
     if (config.type == TriggerType.serial) {
-      for (final TriggerSource channel in config.serial.analogChannels) {
-        final String command = '${channel.scpiToken}:TRA ON';
+      final List<String> enableCommands = <String>[
+        for (final TriggerSource channel in config.serial.analogChannels)
+          '${channel.scpiToken}:TRA ON',
+        if (config.serial.digitalChannels.isNotEmpty) 'DI:SW ON',
+        for (final int channel in config.serial.digitalChannels)
+          'D$channel:TRA ON',
+      ];
+      for (final String command in enableCommands) {
         sent.add(command);
         final bool ok = await _write(command);
         if (!ok) {
@@ -222,6 +251,9 @@ class TriggerDriver {
       }
       if (await _checkErrorQueue() == null) {
         _patternSelectSupported = true;
+        // The pattern states are written by the next commands; give the
+        // firmware the same settling time as after the serial type switch.
+        await _settle(triggerTypeSelectSettle);
       } else {
         _patternSelectSupported = false;
         warnings.add(
@@ -337,9 +369,20 @@ class TriggerDriver {
       sent.add(command);
       final bool ok = await _write(command);
       if (!ok) return 'Failed to send "$command".';
+      if (_selectsTriggerType(command)) {
+        // The firmware switches the trigger engine asynchronously. Settings
+        // that depend on the new type are silently dropped when they arrive
+        // before the switch has completed (measured with `TRIIC:SDA D1` right
+        // after `TRSE SERIAL`).
+        await _settle(triggerTypeSelectSettle);
+      }
     }
     return null;
   }
+
+  /// Whether [command] changes the trigger type and needs a settling pause.
+  static bool _selectsTriggerType(String command) =>
+      command.trimLeft().toUpperCase().startsWith('TRSE');
 
   Future<TriggerMode?> _readMode(List<String> warnings) async {
     try {
