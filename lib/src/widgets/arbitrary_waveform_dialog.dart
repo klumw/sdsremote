@@ -64,6 +64,13 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
   /// Height the dialog keeps when the window cannot provide its full height.
   static const double _minimumDialogHeight = 320;
 
+  /// Share of the dialog height used by the waveform preview.
+  static const double _previewHeightFactor = 0.30;
+
+  /// Bounds that keep the preview readable and proportionate.
+  static const double _minimumPreviewHeight = 140;
+  static const double _maximumPreviewHeight = 320;
+
   late TabController _tabs;
   late final ArbitraryWaveformController _arb;
   late final ArbitraryWaveformChatController _chat;
@@ -413,6 +420,11 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
       _minimumDialogHeight,
       windowSize.height - 2 * _dialogInset,
     );
+    // The preview grows and shrinks with the dialog so the diagram keeps a
+    // consistent share of the window on every window size.
+    final previewHeight = (dialogHeight * _previewHeightFactor)
+        .clamp(_minimumPreviewHeight, _maximumPreviewHeight)
+        .toDouble();
     return PopScope(
       canPop: !_arb.uploading,
       child: Dialog(
@@ -442,7 +454,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
                       ? null
                       : const NeverScrollableScrollPhysics(),
                   children: [
-                    _buildFormulaTab(),
+                    _buildFormulaTab(previewHeight),
                     if (_aiEnabled)
                       ArbitraryWaveformChatPanel(
                         controller: _chat,
@@ -521,7 +533,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
     );
   }
 
-  Widget _buildFormulaTab() {
+  Widget _buildFormulaTab(double previewHeight) {
     final generator = _panel.generator;
     final editingEnabled = !_arb.uploading;
     final uploadEnabled =
@@ -698,8 +710,10 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
           ),
           const SizedBox(height: 10),
           ArbWaveformPreview(
+            key: const Key('arb-preview'),
             samples: result?.normalizedSamples ?? const <double>[],
             color: _channel == 1 ? Colors.yellow : const Color(0xFFFF20FF),
+            height: previewHeight,
           ),
           if (result != null) ...[
             const SizedBox(height: 8),

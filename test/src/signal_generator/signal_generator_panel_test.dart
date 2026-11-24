@@ -408,7 +408,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dialog height follows the window height', (tester) async {
+  testWidgets('dialog and preview heights follow the window height', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(760, 699);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -420,12 +422,18 @@ void main() {
     await tester.pumpAndSettle();
 
     final frame = find.byKey(const Key('arb-dialog-frame'));
-    expect(tester.getSize(frame), const Size(720, 675));
+    final preview = find.byKey(const Key('arb-preview'));
+    double previewShare() =>
+        tester.getSize(preview).height / tester.getSize(frame).height;
 
-    // Resizing the window while the dialog is open updates its height.
+    expect(tester.getSize(frame), const Size(720, 675));
+    expect(previewShare(), closeTo(0.30, 0.01));
+
+    // Resizing the window while the dialog is open updates both heights.
     tester.view.physicalSize = const Size(760, 750);
     await tester.pumpAndSettle();
     expect(tester.getSize(frame), const Size(720, 726));
+    expect(previewShare(), closeTo(0.30, 0.01));
     expect(tester.takeException(), isNull);
   });
 
