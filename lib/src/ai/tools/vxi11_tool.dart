@@ -19,6 +19,15 @@ typedef ScopeWriteHandler =
 /// Builds the VXI-11 transport. Overridable in tests.
 typedef Vxi11InstrumentBuilder = Vxi11Instrument Function(String host);
 
+/// Returns the application's already-open instrument, or null when none is
+/// available.
+///
+/// The SDS1000X-E firmware answers queries on a second VXI-11 link with I/O
+/// timeouts, so AI tools must reuse the connection the application already
+/// holds instead of opening their own. The provider returns null before the
+/// first connect; the tool then opens and closes its own link.
+typedef SharedInstrumentProvider = Future<Vxi11Instrument?> Function();
+
 /// A static callback that is invoked for every SCPI command sent through
 /// the vxi11 tool. Set this from the macro recorder to capture AI-driven
 /// SCPI commands into the recorded macro.
@@ -41,6 +50,7 @@ Tool<Map<String, dynamic>> createVxi11Tool({
   DeviceCommandGate? commandGate,
   ScopeWriteHandler? afterWrite,
   Vxi11InstrumentBuilder? instrumentBuilder,
+  SharedInstrumentProvider? sharedInstrument,
 }) {
   return Tool<Map<String, dynamic>>(
     name: 'vxi11',
@@ -111,12 +121,17 @@ Tool<Map<String, dynamic>> createVxi11Tool({
       // refresh) without disturbing the global recorder callback.
       onCommandSent?.call(command, operation);
 
+      final Vxi11Instrument? shared = await sharedInstrument?.call();
       final instrument =
+          shared ??
           instrumentBuilder?.call(effectiveHost) ??
           Vxi11Instrument(effectiveHost, sourceLabel: 'AI-tool($agentName)');
+      final bool ownsInstrument = shared == null;
 
       try {
-        await instrument.open(timeoutSeconds: 10.0);
+        if (ownsInstrument) {
+          await instrument.open(timeoutSeconds: 10.0);
+        }
 
         Map<String, dynamic> result;
         switch (operation) {
@@ -197,7 +212,7 @@ Tool<Map<String, dynamic>> createVxi11Tool({
         logger.logToolCall(input: args, output: errorResult);
         return errorResult;
       } finally {
-        await instrument.close();
+        if (ownsInstrument) await instrument.close();
       }
     },
   );

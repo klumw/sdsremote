@@ -14,6 +14,7 @@ import '../help/help_link_history.dart';
 import '../help/help_sections.dart';
 import '../voice/voice_input_binding.dart';
 import '../voice/voice_input_service.dart';
+import 'ai_assistant_button.dart';
 import 'animated_sync_icon.dart';
 import 'markdown_table_width.dart';
 import 'osci_chat_window.dart';
@@ -782,34 +783,18 @@ class _HelpWindowState extends State<HelpWindow>
   /// a white icon while the assistant is closed, a cyan icon while it is open.
   Widget _buildHelpAssistantButton() {
     final enabled = widget.aiSettings?.isConfigured == true;
-    final borderColor = enabled ? Colors.cyanAccent : Colors.white24;
-    // The frame makes the icon read as a button rather than a decoration.
     return ListenableBuilder(
       listenable: _helpChatController,
       builder: (context, _) {
         final open = enabled && _helpChatController.isOpen;
-        return Container(
-          key: const ValueKey('help-ai-button-frame'),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.2),
-            border: Border.all(color: borderColor, width: 1),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: IconButton(
-            icon: Icon(
-              Icons.auto_awesome,
-              size: 20,
-              color: enabled
-                  ? (open ? Colors.cyanAccent : Colors.white70)
-                  : Colors.white24,
-            ),
-            tooltip: enabled
-                ? (open ? 'Close AI Help Assistant' : 'AI Help Assistant')
-                : 'AI Help Assistant (configure the AI settings first)',
-            onPressed: enabled ? _helpChatController.toggleOpen : null,
-            padding: const EdgeInsets.all(4),
-            constraints: const BoxConstraints(),
-          ),
+        return AiAssistantButton(
+          frameKey: const ValueKey('help-ai-button-frame'),
+          tooltip: enabled
+              ? (open ? 'Close AI Help Assistant' : 'AI Help Assistant')
+              : 'AI Help Assistant (configure the AI settings first)',
+          enabled: enabled,
+          open: open,
+          onPressed: enabled ? _helpChatController.toggleOpen : null,
         );
       },
     );

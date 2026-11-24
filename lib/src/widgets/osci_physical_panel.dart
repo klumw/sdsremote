@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'ai_assistant_button.dart';
 import 'animated_sync_icon.dart';
 import 'osci_knob_widgets.dart';
 import 'section_frame.dart';
@@ -157,19 +159,36 @@ class PhysicalControlPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        // Left Side: Display Area (now contains the actual screenshot)
-        Expanded(
-          flex: 6,
-          child: Container(
-            color: const Color(0xFF0A192F),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(child: _buildDisplayArea()),
-                // Bottom Bar (Soft keys)
-                Container(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double totalWidth = constraints.maxWidth;
+        final double totalHeight = constraints.maxHeight;
+        final double leftWidth = totalWidth * 0.6;
+        return SizedBox(
+          width: totalWidth,
+          height: totalHeight,
+          child: CustomMultiChildLayout(
+            delegate: _PhysicalPanelLayoutDelegate(
+              leftWidth: leftWidth,
+              rightWidth: totalWidth - leftWidth,
+              softKeyHeight: 50,
+            ),
+            children: [
+              // Left Side: Display Area (now contains the actual screenshot)
+              LayoutId(
+                id: _PhysicalPanelSlot.display,
+                child: AspectRatio(
+                  aspectRatio: _displayAspectRatio,
+                  child: Container(
+                    color: const Color(0xFF0A192F),
+                    child: _buildDisplayArea(),
+                  ),
+                ),
+              ),
+              // Bottom Bar (Soft keys)
+              LayoutId(
+                id: _PhysicalPanelSlot.softKeys,
+                child: Container(
                   height: 50, // Reduced height for tighter fit
                   color: const Color(0xFF2C3E50),
                   child: Row(
@@ -209,371 +228,433 @@ class PhysicalControlPanel extends StatelessWidget {
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
+              ),
 
-        // Right Side: Control Panel
-        Expanded(
-          flex: 4,
-          child: Stack(
-            children: [
-              Container(
-                margin: const EdgeInsets.all(4),
-                child: _buildBorderedSectionWithoutTitle(
-                  Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFF172A45), Color(0xFF0A192F)],
-                      ),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              children: [
-                                // Top Section: Intensity and Main Buttons
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _buildKnobSection(
-                                      'Intensity\nAdjust',
-                                      60,
-                                      onChanged: onKnobChanged != null
-                                          ? (v) => onKnobChanged!(
-                                              KnobId.intensityAdjust,
-                                              v,
-                                            )
-                                          : null,
-                                      showCounter: false,
-                                      onTap: onKnobTapped != null
-                                          ? () => onKnobTapped!(
-                                              KnobId.intensityAdjust,
-                                            )
-                                          : null,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(flex: 4, child: _buildMenuGrid()),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      flex: 1,
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 100,
-                                        ),
-                                        child: _buildVerticalButtonGroup([
-                                          'History',
-                                          'Decode',
-                                          'Run/Stop',
-                                          autoSetupButtonLabel,
-                                        ]),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (channelCount >= 4) ...[
-                                  const SizedBox(height: 10),
-                                  _buildFourChannelNavigationRow(),
-                                ],
-                                const SizedBox(height: 10),
-                                // Control Sections Row
-                                IntrinsicHeight(
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
+              // Right Side: Control Panel.
+              LayoutId(
+                id: _PhysicalPanelSlot.controls,
+                child: Stack(
+                  children: [
+                    Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      child: _buildBorderedSectionWithoutTitle(
+                        Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFF172A45), Color(0xFF0A192F)],
+                            ),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: SingleChildScrollView(
+                                  child: Column(
                                     children: [
-                                      // Vertical Section
-                                      Expanded(
-                                        flex: 2,
-                                        child: _buildSectionWrapper(
-                                          'Vertical',
-                                          channelCount >= 4
-                                              ? _buildFourChannelVerticalLayout()
-                                              : Row(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
+                                      // Top Section: Intensity and Main Buttons
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          _buildKnobSection(
+                                            'Intensity\nAdjust',
+                                            60,
+                                            onChanged: onKnobChanged != null
+                                                ? (v) => onKnobChanged!(
+                                                    KnobId.intensityAdjust,
+                                                    v,
+                                                  )
+                                                : null,
+                                            showCounter: false,
+                                            onTap: onKnobTapped != null
+                                                ? () => onKnobTapped!(
+                                                    KnobId.intensityAdjust,
+                                                  )
+                                                : null,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            flex: 4,
+                                            child: _buildMenuGrid(),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            flex: 1,
+                                            child: ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 100,
+                                              ),
+                                              child: _buildVerticalButtonGroup([
+                                                'History',
+                                                'Decode',
+                                                'Run/Stop',
+                                                autoSetupButtonLabel,
+                                              ]),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (channelCount >= 4) ...[
+                                        const SizedBox(height: 10),
+                                        _buildFourChannelNavigationRow(),
+                                      ],
+                                      const SizedBox(height: 10),
+                                      // Control Sections Row
+                                      IntrinsicHeight(
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            // Vertical Section
+                                            Expanded(
+                                              flex: 2,
+                                              child: _buildSectionWrapper(
+                                                'Vertical',
+                                                channelCount >= 4
+                                                    ? _buildFourChannelVerticalLayout()
+                                                    : Row(
+                                                        mainAxisAlignment:
+                                                            MainAxisAlignment
+                                                                .center,
+                                                        children: [
+                                                          _buildChannelColumn(
+                                                            'CH1',
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 20,
+                                                          ),
+                                                          _buildChannelColumn(
+                                                            'CH2',
+                                                          ),
+                                                        ],
+                                                      ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            // Horizontal Section
+                                            Expanded(
+                                              flex: 1,
+                                              child: _buildSectionWrapper(
+                                                'Horizontal',
+                                                Column(
                                                   children: [
-                                                    _buildChannelColumn('CH1'),
-                                                    const SizedBox(width: 20),
-                                                    _buildChannelColumn('CH2'),
+                                                    const Text(
+                                                      's <-> ns',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 8),
+                                                    _buildKnob(
+                                                      70,
+                                                      onChanged:
+                                                          onKnobChanged != null
+                                                          ? (
+                                                              v,
+                                                            ) => onKnobChanged!(
+                                                              KnobId
+                                                                  .horizontalTime,
+                                                              v,
+                                                            )
+                                                          : null,
+                                                      showCounter: false,
+                                                      invertArrows: true,
+                                                      onTap:
+                                                          onKnobTapped != null
+                                                          ? () => onKnobTapped!(
+                                                              KnobId
+                                                                  .horizontalTime,
+                                                            )
+                                                          : null,
+                                                    ),
+                                                    const SizedBox(height: 25),
+                                                    _buildOscButton(
+                                                      'Roll',
+                                                      onTap:
+                                                          (isOnline &&
+                                                              onHorizontalButtonPressed !=
+                                                                  null &&
+                                                              !_inputLocked)
+                                                          ? () =>
+                                                                onHorizontalButtonPressed!(
+                                                                  'Roll',
+                                                                )
+                                                          : null,
+                                                    ),
+                                                    if (channelCount >= 4) ...[
+                                                      const SizedBox(
+                                                        height: 10,
+                                                      ),
+                                                      _buildOscButton(
+                                                        'Search',
+                                                        onTap:
+                                                            (isOnline &&
+                                                                onHorizontalButtonPressed !=
+                                                                    null &&
+                                                                !_inputLocked)
+                                                            ? () =>
+                                                                  onHorizontalButtonPressed!(
+                                                                    'Search',
+                                                                  )
+                                                            : null,
+                                                      ),
+                                                    ],
+                                                    const Spacer(),
+                                                    const Text(
+                                                      'Position',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 8),
+                                                    _buildKnob(
+                                                      50,
+                                                      onChanged:
+                                                          onKnobChanged != null
+                                                          ? (
+                                                              v,
+                                                            ) => onKnobChanged!(
+                                                              KnobId
+                                                                  .horizontalPosition,
+                                                              v,
+                                                            )
+                                                          : null,
+                                                      showCounter: false,
+                                                      onTap:
+                                                          onKnobTapped != null
+                                                          ? () => onKnobTapped!(
+                                                              KnobId
+                                                                  .horizontalPosition,
+                                                            )
+                                                          : null,
+                                                    ),
                                                   ],
                                                 ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      // Horizontal Section
-                                      Expanded(
-                                        flex: 1,
-                                        child: _buildSectionWrapper(
-                                          'Horizontal',
-                                          Column(
-                                            children: [
-                                              const Text(
-                                                's <-> ns',
-                                                style: TextStyle(fontSize: 10),
                                               ),
-                                              const SizedBox(height: 8),
-                                              _buildKnob(
-                                                70,
-                                                onChanged: onKnobChanged != null
-                                                    ? (v) => onKnobChanged!(
-                                                        KnobId.horizontalTime,
-                                                        v,
-                                                      )
-                                                    : null,
-                                                showCounter: false,
-                                                invertArrows: true,
-                                                onTap: onKnobTapped != null
-                                                    ? () => onKnobTapped!(
-                                                        KnobId.horizontalTime,
-                                                      )
-                                                    : null,
-                                              ),
-                                              const SizedBox(height: 25),
-                                              _buildOscButton(
-                                                'Roll',
-                                                onTap:
-                                                    (isOnline &&
-                                                        onHorizontalButtonPressed !=
-                                                            null &&
-                                                        !_inputLocked)
-                                                    ? () =>
-                                                          onHorizontalButtonPressed!(
-                                                            'Roll',
-                                                          )
-                                                    : null,
-                                              ),
-                                              if (channelCount >= 4) ...[
-                                                const SizedBox(height: 10),
-                                                _buildOscButton(
-                                                  'Search',
-                                                  onTap:
-                                                      (isOnline &&
-                                                          onHorizontalButtonPressed !=
-                                                              null &&
-                                                          !_inputLocked)
-                                                      ? () =>
-                                                            onHorizontalButtonPressed!(
-                                                              'Search',
+                                            ),
+                                            const SizedBox(width: 8),
+                                            // Trigger Section
+                                            Expanded(
+                                              flex: 1,
+                                              child: _buildSectionWrapper(
+                                                'Trigger',
+                                                Column(
+                                                  children: [
+                                                    _buildOscButton(
+                                                      'Setup',
+                                                      onTap:
+                                                          (isOnline &&
+                                                              onTriggerButtonPressed !=
+                                                                  null &&
+                                                              !_inputLocked)
+                                                          ? () =>
+                                                                onTriggerButtonPressed!(
+                                                                  'Setup',
+                                                                )
+                                                          : null,
+                                                    ),
+                                                    const SizedBox(height: 10),
+                                                    _buildOscButton(
+                                                      'Auto',
+                                                      onTap:
+                                                          (isOnline &&
+                                                              onTriggerButtonPressed !=
+                                                                  null &&
+                                                              !_inputLocked)
+                                                          ? () =>
+                                                                onTriggerButtonPressed!(
+                                                                  'Auto',
+                                                                )
+                                                          : null,
+                                                    ),
+                                                    const SizedBox(height: 10),
+                                                    _buildOscButton(
+                                                      'Normal',
+                                                      onTap:
+                                                          (isOnline &&
+                                                              onTriggerButtonPressed !=
+                                                                  null &&
+                                                              !_inputLocked)
+                                                          ? () =>
+                                                                onTriggerButtonPressed!(
+                                                                  'Normal',
+                                                                )
+                                                          : null,
+                                                    ),
+                                                    const SizedBox(height: 10),
+                                                    _buildOscButton(
+                                                      'Single',
+                                                      onTap:
+                                                          (isOnline &&
+                                                              onTriggerButtonPressed !=
+                                                                  null &&
+                                                              !_inputLocked)
+                                                          ? () =>
+                                                                onTriggerButtonPressed!(
+                                                                  'Single',
+                                                                )
+                                                          : null,
+                                                    ),
+                                                    if (channelCount >= 4) ...[
+                                                      const SizedBox(
+                                                        height: 10,
+                                                      ),
+                                                      _buildOscButton(
+                                                        'Digital',
+                                                        onTap:
+                                                            (isOnline &&
+                                                                onTriggerButtonPressed !=
+                                                                    null &&
+                                                                !_inputLocked)
+                                                            ? () =>
+                                                                  onTriggerButtonPressed!(
+                                                                    'Digital',
+                                                                  )
+                                                            : null,
+                                                      ),
+                                                    ],
+                                                    const Spacer(),
+                                                    const Text(
+                                                      'Level',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 8),
+                                                    _buildKnob(
+                                                      50,
+                                                      onChanged:
+                                                          onKnobChanged != null
+                                                          ? (
+                                                              v,
+                                                            ) => onKnobChanged!(
+                                                              KnobId
+                                                                  .triggerLevel,
+                                                              v,
                                                             )
-                                                      : null,
-                                                ),
-                                              ],
-                                              const Spacer(),
-                                              const Text(
-                                                'Position',
-                                                style: TextStyle(fontSize: 10),
-                                              ),
-                                              const SizedBox(height: 8),
-                                              _buildKnob(
-                                                50,
-                                                onChanged: onKnobChanged != null
-                                                    ? (v) => onKnobChanged!(
-                                                        KnobId
-                                                            .horizontalPosition,
-                                                        v,
-                                                      )
-                                                    : null,
-                                                showCounter: false,
-                                                onTap: onKnobTapped != null
-                                                    ? () => onKnobTapped!(
-                                                        KnobId
-                                                            .horizontalPosition,
-                                                      )
-                                                    : null,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      // Trigger Section
-                                      Expanded(
-                                        flex: 1,
-                                        child: _buildSectionWrapper(
-                                          'Trigger',
-                                          Column(
-                                            children: [
-                                              _buildOscButton(
-                                                'Setup',
-                                                onTap:
-                                                    (isOnline &&
-                                                        onTriggerButtonPressed !=
-                                                            null &&
-                                                        !_inputLocked)
-                                                    ? () =>
-                                                          onTriggerButtonPressed!(
-                                                            'Setup',
-                                                          )
-                                                    : null,
-                                              ),
-                                              const SizedBox(height: 10),
-                                              _buildOscButton(
-                                                'Auto',
-                                                onTap:
-                                                    (isOnline &&
-                                                        onTriggerButtonPressed !=
-                                                            null &&
-                                                        !_inputLocked)
-                                                    ? () =>
-                                                          onTriggerButtonPressed!(
-                                                            'Auto',
-                                                          )
-                                                    : null,
-                                              ),
-                                              const SizedBox(height: 10),
-                                              _buildOscButton(
-                                                'Normal',
-                                                onTap:
-                                                    (isOnline &&
-                                                        onTriggerButtonPressed !=
-                                                            null &&
-                                                        !_inputLocked)
-                                                    ? () =>
-                                                          onTriggerButtonPressed!(
-                                                            'Normal',
-                                                          )
-                                                    : null,
-                                              ),
-                                              const SizedBox(height: 10),
-                                              _buildOscButton(
-                                                'Single',
-                                                onTap:
-                                                    (isOnline &&
-                                                        onTriggerButtonPressed !=
-                                                            null &&
-                                                        !_inputLocked)
-                                                    ? () =>
-                                                          onTriggerButtonPressed!(
-                                                            'Single',
-                                                          )
-                                                    : null,
-                                              ),
-                                              if (channelCount >= 4) ...[
-                                                const SizedBox(height: 10),
-                                                _buildOscButton(
-                                                  'Digital',
-                                                  onTap:
-                                                      (isOnline &&
-                                                          onTriggerButtonPressed !=
-                                                              null &&
-                                                          !_inputLocked)
-                                                      ? () =>
-                                                            onTriggerButtonPressed!(
-                                                              'Digital',
+                                                          : null,
+                                                      showCounter: false,
+                                                      onTap:
+                                                          onKnobTapped != null
+                                                          ? () => onKnobTapped!(
+                                                              KnobId
+                                                                  .triggerLevel,
                                                             )
-                                                      : null,
+                                                          : null,
+                                                    ),
+                                                  ],
                                                 ),
-                                              ],
-                                              const Spacer(),
-                                              const Text(
-                                                'Level',
-                                                style: TextStyle(fontSize: 10),
                                               ),
-                                              const SizedBox(height: 8),
-                                              _buildKnob(
-                                                50,
-                                                onChanged: onKnobChanged != null
-                                                    ? (v) => onKnobChanged!(
-                                                        KnobId.triggerLevel,
-                                                        v,
-                                                      )
-                                                    : null,
-                                                showCounter: false,
-                                                onTap: onKnobTapped != null
-                                                    ? () => onKnobTapped!(
-                                                        KnobId.triggerLevel,
-                                                      )
-                                                    : null,
-                                              ),
-                                            ],
-                                          ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            children: [
-                              if (isOnline) _buildAiButton(),
-                              const Spacer(),
-                              if (showLiveButton) ...[
-                                _buildLiveToggle(),
-                                const SizedBox(width: 6),
-                              ],
-                              _buildTimelapseButton(),
-                              const SizedBox(width: 6),
-                              _buildAutoCaptureToggle(),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Row(
+                                  children: [
+                                    const Spacer(),
+                                    if (showLiveButton) ...[
+                                      _buildLiveToggle(),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    _buildTimelapseButton(),
+                                    const SizedBox(width: 6),
+                                    _buildAutoCaptureToggle(),
+                                  ],
+                                ),
+                              ),
                             ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (!isOnline)
-                Positioned.fill(
-                  child: Container(
-                    margin: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black,
-                          border: Border.all(color: Colors.redAccent, width: 2),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          'OFFLINE',
-                          style: TextStyle(
-                            color: Colors.redAccent,
-                            fontSize: 32,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 4,
                           ),
                         ),
                       ),
                     ),
-                  ),
+                    if (!isOnline)
+                      Positioned.fill(
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black,
+                                border: Border.all(
+                                  color: Colors.redAccent,
+                                  width: 2,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'OFFLINE',
+                                style: TextStyle(
+                                  color: Colors.redAccent,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 4,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    // Keep the AI assistant reachable while the controls are covered
+                    // by the OFFLINE overlay.
+                    if (!isOnline && chatController != null)
+                      Positioned(top: 12, right: 12, child: _buildAiButton()),
+                    if (chatController != null)
+                      Positioned.fill(
+                        child: ControlPanelChatOverlay(
+                          controller: chatController!,
+                          aiSettings: aiSettings,
+                          vxi11Host: vxi11Host,
+                          instrumentDeviceContext: instrumentDeviceContext,
+                          voiceInput: voiceInput,
+                        ),
+                      ),
+                  ],
                 ),
-              // Keep the AI assistant reachable while the controls are covered
-              // by the OFFLINE overlay.
-              if (!isOnline && chatController != null)
-                Positioned(left: 12, bottom: 12, child: _buildAiButton()),
-              if (chatController != null)
-                Positioned.fill(
-                  child: ControlPanelChatOverlay(
-                    controller: chatController!,
-                    aiSettings: aiSettings,
-                    vxi11Host: vxi11Host,
-                    instrumentDeviceContext: instrumentDeviceContext,
-                    voiceInput: voiceInput,
-                  ),
+              ),
+              // The AI assistant floats above the bordered button
+              // panel, at the top right of the panel area.
+              if (isOnline)
+                LayoutId(
+                  id: _PhysicalPanelSlot.aiButton,
+                  child: _buildAiButton(),
                 ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
+  }
+
+  /// Aspect ratio of the image shown in the screenshot window.
+  ///
+  /// The live frame's dimensions are known synchronously. For a screenshot
+  /// the PNG header provides the dimensions before the image is decoded, so
+  /// the display keeps its final size on the first frame. The default matches
+  /// the SDS1000X-E screen size.
+  double get _displayAspectRatio {
+    final ui.Image? live = liveEnabled ? liveScreen : null;
+    if (live != null && live.height > 0) {
+      return live.width / live.height;
+    }
+    final double? png = _pngAspectRatio(screenshot);
+    if (png != null && png.isFinite && png > 0) return png;
+    return 800 / 480;
   }
 
   /// Builds the display area and rebuilds it when the timelapse playback
@@ -1308,44 +1389,18 @@ class PhysicalControlPanel extends StatelessWidget {
     required bool open,
     required String unavailableTooltip,
   }) {
-    final Color accent = open
-        ? Colors.cyanAccent
-        : (available ? Colors.white70 : Colors.white24);
-
-    return Tooltip(
-      message: available
+    return AiAssistantButton(
+      tooltip: available
           ? (open ? 'Collapse AI Control Assistant' : 'AI Control Assistant')
           : unavailableTooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: available
-              ? () {
-                  timelapsePlayback?.dismiss();
-                  controller!.toggleOpen();
-                }
-              : null,
-          borderRadius: BorderRadius.circular(4),
-          child: Ink(
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              // Same frame colors as the ai button in the help window:
-              // translucent black background, cyan border while available.
-              color: Colors.black.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: available ? Colors.cyanAccent : Colors.white24,
-                width: 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [Icon(Icons.auto_awesome, size: 16, color: accent)],
-            ),
-          ),
-        ),
-      ),
+      enabled: available,
+      open: open,
+      onPressed: available && controller != null
+          ? () {
+              timelapsePlayback?.dismiss();
+              controller.toggleOpen();
+            }
+          : null,
     );
   }
 
@@ -1559,4 +1614,102 @@ class PhysicalControlPanel extends StatelessWidget {
   Widget _buildSectionWrapper(String title, Widget child) {
     return SectionFrame(title: title, child: child);
   }
+}
+
+/// PNG aspect ratio from the IHDR header, or `null` for other data.
+double? _pngAspectRatio(Uint8List bytes) {
+  const List<int> signature = <int>[
+    0x89,
+    0x50,
+    0x4E,
+    0x47,
+    0x0D,
+    0x0A,
+    0x1A,
+    0x0A,
+  ];
+  if (bytes.length < 24) return null;
+  for (var index = 0; index < signature.length; index++) {
+    if (bytes[index] != signature[index]) return null;
+  }
+  final int width =
+      (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+  final int height =
+      (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+  if (width <= 0 || height <= 0) return null;
+  return width / height;
+}
+
+/// Slots laid out by [_PhysicalPanelLayoutDelegate].
+enum _PhysicalPanelSlot { display, softKeys, controls, aiButton }
+
+/// Lays out the screenshot, the soft-key bar and the control panel.
+///
+/// The screenshot keeps its natural height for the available width (the image
+/// is fitted with `BoxFit.contain`). The control panel starts at the
+/// screenshot's top edge and reaches down to the bottom of the soft-key bar,
+/// so its lower edge is flush with the menu function buttons.
+class _PhysicalPanelLayoutDelegate extends MultiChildLayoutDelegate {
+  _PhysicalPanelLayoutDelegate({
+    required this.leftWidth,
+    required this.rightWidth,
+    required this.softKeyHeight,
+  });
+
+  final double leftWidth;
+  final double rightWidth;
+  final double softKeyHeight;
+
+  @override
+  void performLayout(Size size) {
+    final double maxDisplayHeight = math.max(0, size.height - softKeyHeight);
+    final Size display = layoutChild(
+      _PhysicalPanelSlot.display,
+      BoxConstraints(maxWidth: leftWidth, maxHeight: maxDisplayHeight),
+    );
+    // The display and the soft-key bar form one centered group, matching the
+    // previous centered column.
+    final double groupHeight = display.height + softKeyHeight;
+    final double top = groupHeight < size.height
+        ? (size.height - groupHeight) / 2
+        : 0;
+    positionChild(_PhysicalPanelSlot.display, Offset(0, top));
+    layoutChild(
+      _PhysicalPanelSlot.softKeys,
+      BoxConstraints.tightFor(width: leftWidth, height: softKeyHeight),
+    );
+    positionChild(_PhysicalPanelSlot.softKeys, Offset(0, top + display.height));
+    // The control panel starts at the screenshot's top edge and extends to
+    // the bottom of the soft-key bar, so its lower edge is flush with the
+    // menu function buttons.
+    layoutChild(
+      _PhysicalPanelSlot.controls,
+      BoxConstraints.tightFor(
+        width: rightWidth,
+        height: display.height + softKeyHeight,
+      ),
+    );
+    positionChild(_PhysicalPanelSlot.controls, Offset(leftWidth, top));
+    if (hasChild(_PhysicalPanelSlot.aiButton)) {
+      final Size button = layoutChild(
+        _PhysicalPanelSlot.aiButton,
+        BoxConstraints(maxWidth: rightWidth),
+      );
+      // Keep the button near the top and clear of the panel frame.
+      final double buttonTop = math.max(
+        0,
+        math.min(8, top - button.height - 4),
+      );
+      positionChild(
+        _PhysicalPanelSlot.aiButton,
+        Offset(size.width - button.width - 8, buttonTop),
+      );
+    }
+  }
+
+  @override
+  bool shouldRelayout(_PhysicalPanelLayoutDelegate oldDelegate) =>
+      leftWidth != oldDelegate.leftWidth ||
+      rightWidth != oldDelegate.rightWidth ||
+      softKeyHeight != oldDelegate.softKeyHeight;
 }

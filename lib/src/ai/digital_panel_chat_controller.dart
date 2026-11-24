@@ -8,9 +8,11 @@ import 'ai_settings.dart';
 import 'chat_choice.dart';
 import 'digital_panel_ai_service.dart';
 import 'input_history.dart';
+import 'measurement_form.dart';
 import 'tools/analyzer_data_tool.dart';
 import 'tools/analyzer_measure_tool.dart';
 import 'tools/macro_tools.dart';
+import 'tools/trigger_settings_tool.dart';
 import 'tools/vxi11_tool.dart';
 
 /// Owns the Digital Panel's AI conversation.
@@ -23,7 +25,8 @@ import 'tools/vxi11_tool.dart';
 /// The agent is configured from the same [AiSettings] as the other AI features
 /// and reads the current digital acquisition through the attached
 /// [AnalyzerDataProvider] and [AnalyzerMeasureProvider]. Instrument changes
-/// require a structured confirmation through [choicePrompt].
+/// require a structured confirmation through [choicePrompt]. The bundled input
+/// form and the confirmation prompt are rendered at the bottom of the chat.
 class DigitalPanelChatController extends ChangeNotifier {
   /// Creates a controller.
   ///
@@ -32,6 +35,7 @@ class DigitalPanelChatController extends ChangeNotifier {
   DigitalPanelChatController({DigitalPanelAiService Function()? serviceFactory})
     : _serviceFactory = serviceFactory ?? DigitalPanelAiService.new {
     _choicePrompt.addListener(notifyListeners);
+    _measurementForm.addListener(notifyListeners);
   }
 
   final DigitalPanelAiService Function() _serviceFactory;
@@ -41,6 +45,13 @@ class DigitalPanelChatController extends ChangeNotifier {
 
   /// The pending confirmation prompt, if any.
   ChatChoicePromptController get choicePrompt => _choicePrompt;
+
+  /// Owns the pending bundled input form and its answers.
+  final MeasurementFormController _measurementForm =
+      MeasurementFormController();
+
+  /// The pending bundled input form, if any.
+  MeasurementFormController get measurementForm => _measurementForm;
 
   final List<Map<String, String>> _messages = <Map<String, String>>[];
   final InputHistory _inputHistory = InputHistory();
@@ -53,6 +64,9 @@ class DigitalPanelChatController extends ChangeNotifier {
   ScpiCommandCallback? _onCommandSent;
   AnalyzerDataProvider? _analyzerData;
   AnalyzerMeasureProvider? _analyzerMeasure;
+  TriggerSettingsReader? _triggerRead;
+  TriggerSettingsWriter? _triggerWrite;
+  SharedInstrumentProvider? _sharedInstrument;
 
   /// Markdown of `assets/manuals/sds_manual.md` for the `help_agent` tool.
   String? _helpManual;
@@ -103,6 +117,29 @@ class DigitalPanelChatController extends ChangeNotifier {
   /// [configure].
   void attachAnalyzerMeasure(AnalyzerMeasureProvider provider) {
     _analyzerMeasure = provider;
+  }
+
+  /// Registers the trigger settings reader and writer (`trigger_settings`).
+  ///
+  /// They use the same TriggerDriver path and persistence as the Trigger
+  /// Setup window. The callbacks are read dynamically, so they may be
+  /// registered before or after [configure].
+  void attachTriggerSettings({
+    required TriggerSettingsReader read,
+    required TriggerSettingsWriter write,
+  }) {
+    _triggerRead = read;
+    _triggerWrite = write;
+  }
+
+  /// Registers the application's shared instrument connection for the
+  /// instrument sub-agent.
+  ///
+  /// The SDS1000X-E answers SCPI queries on a second VXI-11 link with I/O
+  /// timeouts, so the sub-agent must reuse the connection the application
+  /// already holds. The provider returns null before the first connect.
+  void attachSharedInstrument(SharedInstrumentProvider provider) {
+    _sharedInstrument = provider;
   }
 
   /// Registers the live oscilloscope connection/model source used by the
@@ -157,6 +194,7 @@ class DigitalPanelChatController extends ChangeNotifier {
     if (completer != null && !completer.isCompleted) completer.complete();
     if (subscription != null) unawaited(subscription.cancel());
     _choicePrompt.dismissPending();
+    _measurementForm.dismissPending();
   }
 
   /// Creates or updates the agent for [settings] and the instrument address
@@ -219,7 +257,11 @@ class DigitalPanelChatController extends ChangeNotifier {
       },
       analyzerData: _analyzerData,
       analyzerMeasure: _analyzerMeasure,
+      triggerRead: _triggerRead,
+      triggerWrite: _triggerWrite,
+      requestInputForm: _measurementForm.requestForm,
       requestUserChoice: _choicePrompt.requestChoice,
+      sharedInstrument: _sharedInstrument,
       helpManual: _helpManual,
     );
     _service = service;
@@ -319,6 +361,7 @@ class DigitalPanelChatController extends ChangeNotifier {
     _sendCompleter = null;
     if (completer != null && !completer.isCompleted) completer.complete();
     _choicePrompt.dismissPending();
+    _measurementForm.dismissPending();
     notifyListeners();
 
     await subscription?.cancel();
@@ -337,6 +380,8 @@ class DigitalPanelChatController extends ChangeNotifier {
     }
     _messages.clear();
     _choicePrompt.clearSession();
+    _measurementForm.dismissPending();
+    _measurementForm.clearSession();
     _service?.clearSession();
     notifyListeners();
   }
@@ -348,6 +393,8 @@ class DigitalPanelChatController extends ChangeNotifier {
     _cancelActiveRequest();
     _choicePrompt.removeListener(notifyListeners);
     _choicePrompt.dispose();
+    _measurementForm.removeListener(notifyListeners);
+    _measurementForm.dispose();
     _service?.dispose();
     _service = null;
     super.dispose();

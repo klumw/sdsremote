@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -57,6 +58,12 @@ class ArbitraryWaveformDialog extends StatefulWidget {
 
 class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
     with TickerProviderStateMixin {
+  /// Distance between the dialog and the window edges.
+  static const double _dialogInset = 12;
+
+  /// Height the dialog keeps when the window cannot provide its full height.
+  static const double _minimumDialogHeight = 320;
+
   late TabController _tabs;
   late final ArbitraryWaveformController _arb;
   late final ArbitraryWaveformChatController _chat;
@@ -397,14 +404,24 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
 
   @override
   Widget build(BuildContext context) {
+    // Use the available window height instead of a fixed dialog height, so
+    // the formula editor and the waveform preview do not have to scroll on
+    // the usual signal-generator window sizes. The height follows the window
+    // when it is resized while the dialog is open.
+    final windowSize = MediaQuery.sizeOf(context);
+    final dialogHeight = math.max(
+      _minimumDialogHeight,
+      windowSize.height - 2 * _dialogInset,
+    );
     return PopScope(
       canPop: !_arb.uploading,
       child: Dialog(
-        insetPadding: const EdgeInsets.all(12),
+        insetPadding: const EdgeInsets.all(_dialogInset),
         backgroundColor: const Color(0xFF0B1A2F),
         child: SizedBox(
+          key: const Key('arb-dialog-frame'),
           width: 720,
-          height: 560,
+          height: dialogHeight,
           child: Column(
             children: [
               _buildHeader(),

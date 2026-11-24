@@ -20,6 +20,7 @@ import '../calculator/calc_formulas.dart';
 import '../calculator/calc_session.dart';
 import '../calculator/calc_value.dart';
 import '../calculator/calculator_controller.dart';
+import 'ai_assistant_button.dart';
 import 'animated_sync_icon.dart';
 import 'calculator_chat_panel.dart';
 import 'calculator_dialogs.dart';
@@ -265,23 +266,11 @@ class _CalculatorPanelState extends State<CalculatorPanel>
   }
 
   Widget _buildAiButton() {
-    final active = _chatController.isOpen;
-    return Container(
-      margin: const EdgeInsets.only(right: 4),
-      decoration: BoxDecoration(
-        color: active
-            ? Colors.cyanAccent.withValues(alpha: 0.14)
-            : Colors.transparent,
-        border: Border.all(
-          color: active ? Colors.cyanAccent : AppColors.border,
-        ),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: IconButton(
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: AiAssistantButton(
         tooltip: 'Calculator AI assistant',
-        visualDensity: VisualDensity.compact,
-        icon: const Icon(Icons.auto_awesome, size: 20),
-        color: active ? Colors.cyanAccent : Colors.white70,
+        open: _chatController.isOpen,
         onPressed: _toggleCalculatorChat,
       ),
     );

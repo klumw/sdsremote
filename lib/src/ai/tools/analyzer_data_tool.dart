@@ -108,7 +108,7 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
         'active during a transfer, or whether a line is stable at the sample '
         'edge. Set window_seconds to receive the nearest-edge statistics; '
         'with 0 only the levels are reported; '
-        '"decode" — the current I2S, I2C or SPI decode with frame count, '
+        '"decode" — the current I2S, I2C, SPI or UART decode with frame count, '
         'frame rate, word length, decoded values and decoder warnings. '
         'This tool is read-only; it never changes the acquisition. Values '
         'come from the last acquisition, not from the live instrument. If '

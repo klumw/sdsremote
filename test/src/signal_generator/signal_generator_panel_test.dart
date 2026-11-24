@@ -42,7 +42,7 @@ Future<SignalGeneratorPanelController> _pumpPanel(
 
 void main() {
   testWidgets('fits the minimum window size without overflow', (tester) async {
-    tester.view.physicalSize = const Size(760, 600);
+    tester.view.physicalSize = const Size(760, 750);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -276,21 +276,25 @@ void main() {
     expect(controller.draft.frequencyText, '2');
 
     await tester.ensureVisible(find.byTooltip('Decrease Amplitude'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Decrease Amplitude'));
     await tester.pumpAndSettle();
     expect(controller.draft.amplitudeVpp, closeTo(0.9, 1e-9));
 
     await tester.ensureVisible(find.byTooltip('Increase DC Offset'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Increase DC Offset'));
     await tester.pumpAndSettle();
     expect(controller.draft.offsetV, closeTo(0.1, 1e-9));
 
     await tester.ensureVisible(find.byTooltip('Increase Duty Cycle'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Increase Duty Cycle'));
     await tester.pumpAndSettle();
     expect(controller.draft.dutyText, '51');
 
     await tester.ensureVisible(find.byTooltip('Increase Phase'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Increase Phase'));
     await tester.pumpAndSettle();
     expect(controller.draft.phaseText, '1');
@@ -401,6 +405,27 @@ void main() {
     expect(find.text('FORMULA'), findsOneWidget);
     expect(find.text('WAVEFORM ASSISTANT'), findsOneWidget);
     expect(find.byKey(const Key('arb-upload-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dialog height follows the window height', (tester) async {
+    tester.view.physicalSize = const Size(760, 699);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pumpPanel(tester);
+    await tester.ensureVisible(find.byKey(const Key('arb-open-button')));
+    await tester.tap(find.byKey(const Key('arb-open-button')));
+    await tester.pumpAndSettle();
+
+    final frame = find.byKey(const Key('arb-dialog-frame'));
+    expect(tester.getSize(frame), const Size(720, 675));
+
+    // Resizing the window while the dialog is open updates its height.
+    tester.view.physicalSize = const Size(760, 750);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(frame), const Size(720, 726));
     expect(tester.takeException(), isNull);
   });
 

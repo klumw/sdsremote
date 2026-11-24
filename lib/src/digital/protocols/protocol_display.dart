@@ -5,6 +5,7 @@ import 'i2c_protocol.dart';
 import 'i2s_protocol.dart';
 import 'protocol_models.dart';
 import 'spi_protocol.dart';
+import 'uart_protocol.dart';
 
 /// Conventional short name of the detected data format.
 ///
@@ -19,8 +20,9 @@ String detectedProtocolFormatLabel(ProtocolDecodeResult decode) {
       return _i2cFormatLabel(decode);
     case DigitalProtocol.spi:
       return 'SPI ${SpiMode.fromName(decode.assignment.settings['mode']).label}';
-    case DigitalProtocol.tdm:
     case DigitalProtocol.uart:
+      return 'UART ${uartFrameFormatLabel(UartDecoderSettings.fromAssignment(decode.assignment))}';
+    case DigitalProtocol.tdm:
     case DigitalProtocol.can:
     case DigitalProtocol.lin:
       return decode.assignment.protocol.label;
@@ -66,6 +68,7 @@ String decodedRateLabel(ProtocolDecodeResult decode) =>
     switch (decode.assignment.protocol) {
       DigitalProtocol.i2c => 'Bus rate',
       DigitalProtocol.spi => 'Clock rate',
+      DigitalProtocol.uart => 'Baud rate',
       _ => 'Sample rate',
     };
 
@@ -87,6 +90,10 @@ List<ProtocolRole> protocolRoles(DigitalProtocol protocol) =>
         ProtocolRole.mosi,
         ProtocolRole.miso,
       ],
+      DigitalProtocol.uart => const <ProtocolRole>[
+        ProtocolRole.rx,
+        ProtocolRole.tx,
+      ],
       _ => const <ProtocolRole>[ProtocolRole.data],
     };
 
@@ -99,5 +106,7 @@ String protocolRoleShortLabel(ProtocolRole role) => switch (role) {
   ProtocolRole.chipSelect => 'CS',
   ProtocolRole.mosi => 'MOSI',
   ProtocolRole.miso => 'MISO',
+  ProtocolRole.rx => 'RX',
+  ProtocolRole.tx => 'TX',
   _ => role.label,
 };

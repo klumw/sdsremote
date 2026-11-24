@@ -6,12 +6,15 @@
 /// application.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../signal_generator/models.dart';
 import '../signal_generator/siggen_window_controller.dart';
+import 'ai_assistant_button.dart';
 import 'animated_sync_icon.dart';
 import 'arbitrary_waveform_dialog.dart';
 
@@ -178,16 +181,6 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
               ],
             ),
           ),
-          IconButton(
-            key: const Key('arb-ai-button'),
-            tooltip: 'Generator Settings Assistant',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.auto_awesome, size: 20),
-            color: Colors.cyanAccent,
-            onPressed: generator.configured
-                ? () => _openArbitraryDialog(ArbDialogTab.assistant)
-                : null,
-          ),
           if (connected)
             const Icon(Icons.link, color: Colors.greenAccent, size: 18)
           else
@@ -206,6 +199,15 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
             const SizedBox(width: 12),
             const AnimatedSyncIcon(size: 16, color: Colors.cyanAccent),
           ],
+          const SizedBox(width: 10),
+          AiAssistantButton(
+            buttonKey: const Key('arb-ai-button'),
+            tooltip: 'Generator Settings Assistant',
+            enabled: generator.configured,
+            onPressed: generator.configured
+                ? () => _openArbitraryDialog(ArbDialogTab.assistant)
+                : null,
+          ),
         ],
       ),
     );
@@ -317,158 +319,250 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
     final enabled = _controller.directEditingAllowed;
     final draft = _controller.draft;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!generator.connected && generator.configured)
+                  _banner(
+                    'Signal generator offline — controls are disabled.',
+                    Colors.redAccent,
+                  ),
+                if (generator.connected && !generator.mutable)
+                  _banner(
+                    'Bode sweep running — settings cannot be changed.',
+                    Colors.orangeAccent,
+                  ),
+                Row(
+                  children: [
+                    Icon(Icons.circle, size: 11, color: color),
+                    const SizedBox(width: 8),
+                    Text(
+                      'CH$channel',
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _confirmedSummary(channel),
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'OUTPUT',
+                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'OFF',
+                      key: const Key('output-off-label'),
+                      style: TextStyle(
+                        color: generator.outputFor(channel)
+                            ? Colors.white38
+                            : Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 0.7,
+                      child: Switch(
+                        value: generator.outputFor(channel),
+                        activeThumbColor: color,
+                        onChanged: enabled ? _controller.setOutput : null,
+                      ),
+                    ),
+                    Text(
+                      'ON',
+                      key: const Key('output-on-label'),
+                      style: TextStyle(
+                        color: generator.outputFor(channel)
+                            ? Colors.greenAccent
+                            : Colors.white38,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Output switching is immediate; all other values need Apply.',
+                  style: TextStyle(color: Colors.white38, fontSize: 11),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: _buildWaveformField(enabled, draft),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 3,
+                      child: _buildFrequencyField(enabled, draft),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _buildAmplitudeField(enabled, draft)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _buildOffsetField(enabled, draft)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _buildDutyField(enabled, draft)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _buildPhaseField(enabled, draft)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_controller.validationError != null)
+                  Text(
+                    _controller.validationError!,
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 12,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: _controller.canApply
+                          ? () => _controller.applyChanges()
+                          : null,
+                      icon: const Icon(Icons.check, size: 18),
+                      label: const Text('APPLY CHANGES'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.cyan.shade800,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: const Color(0xFF334155),
+                        disabledForegroundColor: Colors.white38,
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: enabled && !_controller.busy
+                          ? () => _controller.refreshFromDevice()
+                          : null,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('REFRESH FROM DEVICE'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.cyanAccent,
+                        side: const BorderSide(color: Colors.cyanAccent),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('arb-open-button'),
+                      onPressed: enabled && !_controller.busy
+                          ? () => _openArbitraryDialog(ArbDialogTab.formula)
+                          : null,
+                      icon: const Icon(Icons.show_chart, size: 18),
+                      label: const Text('ARBITRARY WAVEFORM'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.cyanAccent,
+                        side: const BorderSide(color: Colors.cyanAccent),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          sliver: SliverFillRemaining(
+            hasScrollBody: false,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 150),
+              child: _buildWaveformPreview(draft, color, enabled),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Preview of the waveform selected in the editor.
+  ///
+  /// Drawn as a scope-style trace in the channel color, with the waveform
+  /// name, frequency and amplitude shown in the header line.
+  Widget _buildWaveformPreview(
+    SigGenChannelDraft draft,
+    Color color,
+    bool enabled,
+  ) {
+    final int channel = _controller.selectedChannel;
+    final String label = _waveformLabel(
+      draft.waveform,
+      arbitrarySlot: draft.arbitrarySlot,
+    );
+    final String values =
+        '${draft.frequencyText} ${draft.frequencyUnit} · '
+        '${draft.amplitudeText} Vpp';
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: const Color(0xFF0A192F),
+        border: Border.all(color: const Color(0xFF475569)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Stack(
         children: [
-          if (!generator.connected && generator.configured)
-            _banner(
-              'Signal generator offline — controls are disabled.',
-              Colors.redAccent,
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _WaveformPreviewPainter(
+                waveform: draft.waveform,
+                dutyPercent: draft.dutyPercent ?? 50,
+                color: enabled ? color : color.withValues(alpha: 0.4),
+              ),
             ),
-          if (generator.connected && !generator.mutable)
-            _banner(
-              'Bode sweep running — settings cannot be changed.',
-              Colors.orangeAccent,
+          ),
+          Positioned(
+            left: 12,
+            top: 8,
+            child: Text(
+              'CH$channel · $label',
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          Row(
-            children: [
-              Icon(Icons.circle, size: 11, color: color),
-              const SizedBox(width: 8),
-              Text(
-                'CH$channel',
-                style: TextStyle(
-                  color: color,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  _confirmedSummary(channel),
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
-                ),
-              ),
-              const Text(
-                'OUTPUT',
-                style: TextStyle(color: Colors.white54, fontSize: 11),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'OFF',
-                key: const Key('output-off-label'),
-                style: TextStyle(
-                  color: generator.outputFor(channel)
-                      ? Colors.white38
-                      : Colors.white70,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Transform.scale(
-                scale: 0.7,
-                child: Switch(
-                  value: generator.outputFor(channel),
-                  activeThumbColor: color,
-                  onChanged: enabled ? _controller.setOutput : null,
-                ),
-              ),
-              Text(
-                'ON',
-                key: const Key('output-on-label'),
-                style: TextStyle(
-                  color: generator.outputFor(channel)
-                      ? Colors.greenAccent
-                      : Colors.white38,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Output switching is immediate; all other values need Apply.',
-            style: TextStyle(color: Colors.white38, fontSize: 11),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 2, child: _buildWaveformField(enabled, draft)),
-              const SizedBox(width: 12),
-              Expanded(flex: 3, child: _buildFrequencyField(enabled, draft)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _buildAmplitudeField(enabled, draft)),
-              const SizedBox(width: 12),
-              Expanded(child: _buildOffsetField(enabled, draft)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _buildDutyField(enabled, draft)),
-              const SizedBox(width: 12),
-              Expanded(child: _buildPhaseField(enabled, draft)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (_controller.validationError != null)
-            Text(
-              _controller.validationError!,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+          Positioned(
+            right: 12,
+            top: 8,
+            child: Text(
+              values,
+              style: const TextStyle(
+                color: Colors.white54,
+                fontSize: 11,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ElevatedButton.icon(
-                onPressed: _controller.canApply
-                    ? () => _controller.applyChanges()
-                    : null,
-                icon: const Icon(Icons.check, size: 18),
-                label: const Text('APPLY CHANGES'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.cyan.shade800,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: const Color(0xFF334155),
-                  disabledForegroundColor: Colors.white38,
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: enabled && !_controller.busy
-                    ? () => _controller.refreshFromDevice()
-                    : null,
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('REFRESH FROM DEVICE'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.cyanAccent,
-                  side: const BorderSide(color: Colors.cyanAccent),
-                ),
-              ),
-              OutlinedButton.icon(
-                key: const Key('arb-open-button'),
-                onPressed: enabled && !_controller.busy
-                    ? () => _openArbitraryDialog(ArbDialogTab.formula)
-                    : null,
-                icon: const Icon(Icons.show_chart, size: 18),
-                label: const Text('ARBITRARY WAVEFORM'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.cyanAccent,
-                  side: const BorderSide(color: Colors.cyanAccent),
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -1050,4 +1144,187 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
     }
     return text;
   }
+}
+
+/// Paints the grid and the waveform trace of the editor preview.
+class _WaveformPreviewPainter extends CustomPainter {
+  const _WaveformPreviewPainter({
+    required this.waveform,
+    required this.dutyPercent,
+    required this.color,
+  });
+
+  final Jds6600Waveform waveform;
+  final double dutyPercent;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    const double top = 32;
+    final double bottom = size.height - 10;
+    final Paint grid = Paint()
+      ..color = const Color(0xFF1C3557)
+      ..strokeWidth = 1;
+    for (var index = 1; index < 8; index++) {
+      final double x = 10 + (size.width - 20) * index / 8;
+      canvas.drawLine(Offset(x, top), Offset(x, bottom), grid);
+    }
+    for (var index = 1; index < 4; index++) {
+      final double y = top + (bottom - top) * index / 4;
+      canvas.drawLine(Offset(10, y), Offset(size.width - 10, y), grid);
+    }
+    final double middle = (top + bottom) / 2;
+    canvas.drawLine(
+      Offset(10, middle),
+      Offset(size.width - 10, middle),
+      Paint()
+        ..color = const Color(0xFF2C4A73)
+        ..strokeWidth = 1,
+    );
+
+    const int samples = 480;
+    const double cycles = 2;
+    final double left = 10;
+    final double right = size.width - 10;
+    final double amplitude = (bottom - top) / 2;
+    final Path path = Path();
+    for (var index = 0; index <= samples; index++) {
+      final double t = cycles * index / samples;
+      final double value = _valueAt(t).clamp(-1.0, 1.0).toDouble();
+      final double x = left + (right - left) * index / samples;
+      final double y = middle - value * amplitude;
+      if (index == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withValues(alpha: 0.22)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..strokeJoin = StrokeJoin.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  /// Normalized waveform value in `[-1, 1]` at [t] cycles.
+  double _valueAt(double t) {
+    final double phase = t - t.floorToDouble();
+    final double duty = dutyPercent.clamp(1.0, 99.0).toDouble() / 100.0;
+    final double twoPi = 2 * math.pi;
+    switch (waveform) {
+      case Jds6600Waveform.sine:
+        return math.sin(twoPi * t);
+      case Jds6600Waveform.partialSine:
+        return phase < 0.5 ? math.sin(twoPi * t) : 0;
+      case Jds6600Waveform.square:
+      case Jds6600Waveform.rectangle:
+      case Jds6600Waveform.cmos:
+      case Jds6600Waveform.pulse:
+        return phase < duty ? 1 : -1;
+      case Jds6600Waveform.impulse:
+        return phase < 0.08 ? 1 : 0;
+      case Jds6600Waveform.triangle:
+        if (phase < duty) return -1 + 2 * phase / duty;
+        return 1 - 2 * (phase - duty) / (1 - duty);
+      case Jds6600Waveform.trapezoid:
+        if (phase < 0.2) return -1 + 10 * phase;
+        if (phase < 0.5) return 1;
+        if (phase < 0.7) return 1 - 10 * (phase - 0.5);
+        return -1;
+      case Jds6600Waveform.ramp:
+        return 2 * phase - 1;
+      case Jds6600Waveform.negRamp:
+        return 1 - 2 * phase;
+      case Jds6600Waveform.stairTriangle:
+        return phase < 0.5
+            ? -1 + 2 * (phase * 4).floorToDouble() / 4
+            : 1 - 2 * ((phase - 0.5) * 4).floorToDouble() / 4;
+      case Jds6600Waveform.stairstep:
+      case Jds6600Waveform.positiveLadder:
+        return (phase * 4).floorToDouble() / 2 - 1;
+      case Jds6600Waveform.negStair:
+      case Jds6600Waveform.negativeLadder:
+        return 1 - (phase * 4).floorToDouble() / 2;
+      case Jds6600Waveform.dc:
+        return 0;
+      case Jds6600Waveform.noise:
+      case Jds6600Waveform.awgn:
+        final int index = (t * 96).floor();
+        final int hash = ((index * 1103515245 + 12345) & 0x7fffffff) >> 7;
+        return (hash % 2001) / 1000 - 1;
+      case Jds6600Waveform.halfWave:
+      case Jds6600Waveform.pHalfWave:
+        return math.max(0.0, math.sin(twoPi * t));
+      case Jds6600Waveform.nHalfWave:
+        return math.min(0.0, math.sin(twoPi * t));
+      case Jds6600Waveform.fullWave:
+      case Jds6600Waveform.pFullWave:
+        return math.sin(twoPi * t).abs();
+      case Jds6600Waveform.nFullWave:
+        return -math.sin(twoPi * t).abs();
+      case Jds6600Waveform.expRise:
+      case Jds6600Waveform.posExponential:
+        return 2 * (1 - math.exp(-4 * phase)) - 1;
+      case Jds6600Waveform.expDecay:
+      case Jds6600Waveform.pFallExp:
+        return 2 * math.exp(-4 * phase) - 1;
+      case Jds6600Waveform.negExponential:
+        return 1 - 2 * (1 - math.exp(-4 * phase));
+      case Jds6600Waveform.nFallExp:
+        return 1 - 2 * math.exp(-4 * phase);
+      case Jds6600Waveform.posLogarithm:
+      case Jds6600Waveform.nFallLog:
+        return 2 * math.log(1 + 9 * phase) / math.ln10 - 1;
+      case Jds6600Waveform.negLogarithm:
+      case Jds6600Waveform.pFallLog:
+        return 1 - 2 * math.log(1 + 9 * phase) / math.ln10;
+      case Jds6600Waveform.multiTone:
+        return (math.sin(twoPi * t) + 0.5 * math.sin(3 * twoPi * t)) / 1.5;
+      case Jds6600Waveform.sinc:
+        final double x = (phase - 0.5) * 8 * math.pi;
+        return x == 0 ? 1 : 2 * math.sin(x) / x - 0.5;
+      case Jds6600Waveform.lorenz:
+        final double d = (phase - 0.5) * 10;
+        return -1 + 2 / (1 + d * d);
+      case Jds6600Waveform.ecg:
+        return 0.3 * _gauss(phase, 0.2, 0.05) +
+            0.9 * _gauss(phase, 0.45, 0.02) -
+            0.4 * _gauss(phase, 0.55, 0.02) +
+            0.4 * _gauss(phase, 0.78, 0.08) -
+            0.3;
+      case Jds6600Waveform.am:
+        return math.sin(twoPi * 8 * t) * (0.55 + 0.45 * math.sin(twoPi * t));
+      case Jds6600Waveform.fm:
+      case Jds6600Waveform.chirp:
+        return math.sin(twoPi * (t + t * t));
+      case Jds6600Waveform.arbitrary:
+        return 0.55 * math.sin(twoPi * t) +
+            0.3 * math.sin(4 * math.pi * t + 0.8) +
+            0.15 * math.sin(10 * math.pi * t);
+    }
+  }
+
+  double _gauss(double x, double center, double width) {
+    final double d = (x - center) / width;
+    return math.exp(-0.5 * d * d);
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveformPreviewPainter oldDelegate) =>
+      oldDelegate.waveform != waveform ||
+      oldDelegate.dutyPercent != dutyPercent ||
+      oldDelegate.color != color;
 }

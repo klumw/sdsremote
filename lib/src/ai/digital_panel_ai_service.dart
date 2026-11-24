@@ -5,10 +5,12 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
 import 'agents/digital_panel_agent.dart';
+import 'measurement_form.dart';
 import 'tools/analyzer_data_tool.dart';
 import 'tools/analyzer_measure_tool.dart';
 import 'tools/chat_choice_tool.dart';
 import 'tools/macro_tools.dart';
+import 'tools/trigger_settings_tool.dart';
 import 'tools/vxi11_tool.dart';
 
 /// Service that wraps a [DigitalPanelAgent] and streams the Digital Panel AI
@@ -36,9 +38,11 @@ class DigitalPanelAiService {
   /// [readOscilloscopeStatus] supplies the live connection and model state for
   /// the `read_oscilloscope_status` tool.
   /// [analyzerData] and [analyzerMeasure] read the current digital
-  /// acquisition. [requestUserChoice] renders the structured confirmation
-  /// prompt for instrument changes. [helpManual] is the markdown of
-  /// `assets/manuals/sds_manual.md`; when it is supplied the agent gets the
+  /// acquisition. [triggerRead] and [triggerWrite] read and apply the trigger
+  /// configuration the Trigger Setup window edits. [requestInputForm] renders
+  /// the bundled input form widget. [requestUserChoice] renders the structured
+  /// confirmation prompt for instrument changes. [helpManual] is the markdown
+  /// of `assets/manuals/sds_manual.md`; when it is supplied the agent gets the
   /// `help_agent` tool for Digital Panel operation questions.
   void configure({
     required String apiKey,
@@ -50,7 +54,11 @@ class DigitalPanelAiService {
     ScpiCommandCallback? onCommandSent,
     AnalyzerDataProvider? analyzerData,
     AnalyzerMeasureProvider? analyzerMeasure,
+    TriggerSettingsReader? triggerRead,
+    TriggerSettingsWriter? triggerWrite,
+    MeasurementFormProvider? requestInputForm,
     ChatChoiceProvider? requestUserChoice,
+    SharedInstrumentProvider? sharedInstrument,
     String? helpManual,
   }) {
     if (_isDisposed) return;
@@ -66,6 +74,9 @@ class DigitalPanelAiService {
       'Configuring DigitalPanelAgent: model=$model, vxi11Host=$vxi11Host, '
       'analyzerData=${analyzerData != null}, '
       'analyzerMeasure=${analyzerMeasure != null}, '
+      'triggerRead=${triggerRead != null}, triggerWrite=${triggerWrite != null}, '
+      'inputForm=${requestInputForm != null}, '
+      'sharedInstrument=${sharedInstrument != null}, '
       'helpManual=${helpManual != null && helpManual.trim().isNotEmpty}',
     );
 
@@ -82,7 +93,11 @@ class DigitalPanelAiService {
         onCommandSent: onCommandSent,
         analyzerData: analyzerData,
         analyzerMeasure: analyzerMeasure,
+        triggerRead: triggerRead,
+        triggerWrite: triggerWrite,
+        requestInputForm: requestInputForm,
         requestUserChoice: requestUserChoice,
+        sharedInstrument: sharedInstrument,
         helpManual: helpManual,
       );
       logger.debug(

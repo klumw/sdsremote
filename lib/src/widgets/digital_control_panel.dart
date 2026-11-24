@@ -8,6 +8,7 @@ import '../digital/protocols/i2s_protocol.dart';
 import '../digital/protocols/protocol_display.dart';
 import '../digital/protocols/protocol_models.dart';
 import '../digital/protocols/spi_protocol.dart';
+import '../digital/protocols/uart_protocol.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
 import 'section_frame.dart';
 import 'trigger_section.dart';
@@ -124,13 +125,26 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     DigitalProtocol.i2s,
     DigitalProtocol.i2c,
     DigitalProtocol.spi,
+    DigitalProtocol.uart,
   ];
+
+  /// Drop-down value that switches the UART bit-rate row to the custom field.
+  static const int _customBaudRate = -1;
+
+  /// Drop-down value that selects automatic bit-rate detection.
+  static const int _autoBaudRate = 0;
 
   late final TextEditingController _lowController;
   late final TextEditingController _highController;
+  late final TextEditingController _customBaudController;
   late final FocusNode _lowFocus;
   late final FocusNode _highFocus;
+  late final FocusNode _customBaudFocus;
   bool _decodeDetailsExpanded = false;
+
+  /// Whether the UART bit-rate row shows the custom entry. The stored rate
+  /// alone cannot express this: a custom entry may equal a standard rate.
+  bool _customBaudMode = false;
 
   /// Channel selection and the group buttons work independently of the
   /// scope's digital mode; only the thresholds need the digital subsystem.
@@ -147,8 +161,13 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     _highController = TextEditingController(
       text: widget.highThreshold.customVolts.toStringAsFixed(2),
     );
+    _customBaudController = TextEditingController(
+      text: '${_uartBaudRate(widget.decodeSettings.assignment) ?? 9600}',
+    );
     _lowFocus = FocusNode();
     _highFocus = FocusNode();
+    _customBaudFocus = FocusNode();
+    _customBaudMode = _hasCustomBaudRate(widget.decodeSettings.assignment);
   }
 
   @override
@@ -160,6 +179,25 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       _highFocus,
       widget.highThreshold.customVolts,
     );
+    _syncCustomBaudRate();
+    final int? previousBaud = _uartBaudRate(
+      oldWidget.decodeSettings.assignment,
+    );
+    final int? currentBaud = _uartBaudRate(widget.decodeSettings.assignment);
+    if (currentBaud != previousBaud) {
+      // A new configured rate decides the mode; a standard rate closes the
+      // custom entry, a non-standard rate keeps it.
+      _customBaudMode =
+          currentBaud != null && !uartStandardBaudRates.contains(currentBaud);
+    }
+  }
+
+  void _syncCustomBaudRate() {
+    if (_customBaudFocus.hasFocus) return;
+    final int? rate = _uartBaudRate(widget.decodeSettings.assignment);
+    if (rate == null) return;
+    final String text = '$rate';
+    if (_customBaudController.text != text) _customBaudController.text = text;
   }
 
   void _syncController(
@@ -176,15 +214,20 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   void dispose() {
     _lowController.dispose();
     _highController.dispose();
+    _customBaudController.dispose();
     _lowFocus.dispose();
     _highFocus.dispose();
+    _customBaudFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 12),
+      // The 24 px top and bottom insets match the DeviceParametersPanel and
+      // the main content margin, so both sidebars start and end at the same
+      // vertical positions.
+      padding: const EdgeInsets.only(top: 24, bottom: 24, left: 12),
       child: SizedBox(
         width: DigitalControlPanel.panelWidth,
         child: SectionFrame(
@@ -786,6 +829,26 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     if (protocol == DigitalProtocol.i2c) {
       return <Widget>[_buildDecodeAddressMode(assignment, enabled)];
     }
+    if (protocol == DigitalProtocol.uart) {
+      return <Widget>[
+        _buildDecodeUartBaudRate(assignment, enabled),
+        if (_customBaudMode) ...[
+          const SizedBox(height: 4),
+          _buildDecodeUartCustomBaudRate(enabled),
+        ],
+        const SizedBox(height: 4),
+        _buildDecodeUartDataBits(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeUartParity(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeUartStopBits(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeUartIdleLevel(assignment, enabled),
+        const SizedBox(height: 4),
+        // UART transmits the LSB first unless the bit order is configured.
+        _buildDecodeBitOrder(assignment, enabled, defaultMsbFirst: false),
+      ];
+    }
     if (protocol != DigitalProtocol.i2s) return const <Widget>[];
     return <Widget>[
       _buildDecodeWordLength(assignment, enabled),
@@ -818,6 +881,197 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       ],
       onChanged: enabled
           ? (value) => _updateDecodeSetting('addressBits', value)
+          : null,
+    );
+  }
+
+  /// UART settings of [assignment] with the UI defaults applied.
+  UartDecoderSettings _uartSettings(ProtocolAssignment? assignment) =>
+      UartDecoderSettings.fromAssignment(
+        assignment ??
+            const ProtocolAssignment(
+              protocol: DigitalProtocol.uart,
+              channels: <ProtocolRole, int>{},
+            ),
+      );
+
+  int? _uartBaudRate(ProtocolAssignment? assignment) =>
+      _uartSettings(assignment).baudRate;
+
+  bool _hasCustomBaudRate(ProtocolAssignment? assignment) {
+    final int? rate = _uartBaudRate(assignment);
+    return rate != null && !uartStandardBaudRates.contains(rate);
+  }
+
+  Widget _buildDecodeUartBaudRate(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final int? configured = _uartBaudRate(assignment);
+    return _buildDecodeDropdownRow<int>(
+      key: const ValueKey('digital-decode-uart-baud'),
+      label: 'Baud',
+      value: _customBaudMode ? _customBaudRate : (configured ?? _autoBaudRate),
+      items: [
+        const DropdownMenuItem<int>(value: _autoBaudRate, child: Text('Auto')),
+        for (final rate in uartStandardBaudRates)
+          DropdownMenuItem<int>(value: rate, child: Text('$rate')),
+        const DropdownMenuItem<int>(
+          value: _customBaudRate,
+          child: Text('Custom'),
+        ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value == null) return;
+              if (value == _autoBaudRate) {
+                setState(() => _customBaudMode = false);
+                _updateDecodeSetting('baudRate', null);
+                return;
+              }
+              if (value == _customBaudRate) {
+                setState(() {
+                  _customBaudMode = true;
+                  _customBaudController.text = '${configured ?? 9600}';
+                });
+                return;
+              }
+              setState(() => _customBaudMode = false);
+              _updateDecodeSetting('baudRate', value);
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeUartCustomBaudRate(bool enabled) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('digital-decode-uart-baud-custom'),
+            controller: _customBaudController,
+            focusNode: _customBaudFocus,
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: 'Baud rate',
+              suffixText: 'bit/s',
+              hintStyle: TextStyle(color: Colors.white38),
+            ),
+            onSubmitted: (_) => _applyCustomBaudRate(),
+          ),
+        ),
+        const SizedBox(width: 6),
+        IconButton(
+          key: const ValueKey('digital-decode-uart-baud-apply'),
+          tooltip: 'Apply baud rate',
+          icon: const Icon(Icons.check, size: 16),
+          color: Colors.cyanAccent,
+          onPressed: enabled ? _applyCustomBaudRate : null,
+        ),
+      ],
+    );
+  }
+
+  void _applyCustomBaudRate() {
+    final int? rate = int.tryParse(_customBaudController.text.trim());
+    if (rate == null || rate < 1 || rate > 10000000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a baud rate between 1 and 10,000,000 bit/s.'),
+        ),
+      );
+      return;
+    }
+    _updateDecodeSetting('baudRate', rate);
+  }
+
+  Widget _buildDecodeUartDataBits(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final int configured = _uartSettings(assignment).dataBits;
+    return _buildDecodeDropdownRow<int>(
+      key: const ValueKey('digital-decode-uart-data-bits'),
+      label: 'Data',
+      value: configured,
+      items: [
+        for (final bits in const <int>[5, 6, 7, 8])
+          DropdownMenuItem<int>(value: bits, child: Text('$bits bit')),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) _updateDecodeSetting('dataBits', value);
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeUartParity(ProtocolAssignment? assignment, bool enabled) {
+    final parity = _uartSettings(assignment).parity;
+    return _buildDecodeDropdownRow<UartParity>(
+      key: const ValueKey('digital-decode-uart-parity'),
+      label: 'Parity',
+      value: parity,
+      items: [
+        for (final value in UartParity.values)
+          DropdownMenuItem<UartParity>(value: value, child: Text(value.label)),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) _updateDecodeSetting('parity', value.name);
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeUartStopBits(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final stopBits = _uartSettings(assignment).stopBits;
+    return _buildDecodeDropdownRow<UartStopBits>(
+      key: const ValueKey('digital-decode-uart-stop-bits'),
+      label: 'Stop',
+      value: stopBits,
+      items: [
+        for (final value in UartStopBits.values)
+          DropdownMenuItem<UartStopBits>(
+            value: value,
+            child: Text('${value.label} bit'),
+          ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('stopBits', value.bits);
+              }
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeUartIdleLevel(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final idleHigh = _uartSettings(assignment).idleHigh;
+    return _buildDecodeDropdownRow<bool>(
+      key: const ValueKey('digital-decode-uart-idle'),
+      label: 'Idle',
+      value: idleHigh,
+      items: const [
+        DropdownMenuItem<bool>(value: true, child: Text('High (1)')),
+        DropdownMenuItem<bool>(value: false, child: Text('Low (0)')),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('idleLevel', value ? 1 : 0);
+              }
+            }
           : null,
     );
   }
@@ -862,8 +1116,15 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
-  Widget _buildDecodeBitOrder(ProtocolAssignment? assignment, bool enabled) {
-    final msbFirst = assignment?.settings['bitOrder'] != 'lsbFirst';
+  Widget _buildDecodeBitOrder(
+    ProtocolAssignment? assignment,
+    bool enabled, {
+    bool defaultMsbFirst = true,
+  }) {
+    final Object? setting = assignment?.settings['bitOrder'];
+    final bool msbFirst = setting == null
+        ? defaultMsbFirst
+        : setting == 'msbFirst';
     return _buildDecodeDropdownRow<bool>(
       label: 'Bit',
       value: msbFirst,

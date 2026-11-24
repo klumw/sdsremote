@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../waveform/waveform_compare.dart';
 import '../waveform/waveform_models.dart';
+import 'ai_assistant_button.dart';
 import 'section_frame.dart';
 import 'zoom_section.dart';
 
@@ -162,25 +163,10 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                   ),
                 ),
                 if (widget.onOpenAi != null)
-                  Container(
-                    key: const ValueKey('waveform-ai-button-frame'),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      border: Border.all(
-                        color: Colors.lightBlueAccent,
-                        width: 1,
-                      ),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: IconButton(
-                      tooltip: "Waveform AI assistant",
-                      onPressed: widget.onOpenAi,
-                      icon: const Icon(Icons.auto_awesome, size: 20),
-                      color: Colors.lightBlueAccent,
-                      padding: const EdgeInsets.all(4),
-                      constraints: const BoxConstraints(),
-                      visualDensity: VisualDensity.compact,
-                    ),
+                  AiAssistantButton(
+                    frameKey: const ValueKey('waveform-ai-button-frame'),
+                    tooltip: 'Waveform AI assistant',
+                    onPressed: widget.onOpenAi,
                   ),
               ],
             ),

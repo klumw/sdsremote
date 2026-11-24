@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../ai/ai_settings.dart';
 import '../ai/macro_chat_controller.dart';
+import 'ai_assistant_button.dart';
 import '../app/app_theme.dart';
 import '../macro/macro_debug.dart';
 import '../macro/macro_lint_controller.dart';
@@ -2088,37 +2089,16 @@ class _MacroEditorPanelState extends State<MacroEditorPanel> {
                         // provider, token and model are configured. The frame
                         // makes the icon read as a button rather than a
                         // decoration, matching the help window.
-                        Container(
-                          key: const ValueKey('macro-ai-button-frame'),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            border: Border.all(
-                              color: _isAiAvailable
-                                  ? Colors.cyanAccent
-                                  : Colors.white24,
-                              width: 1,
-                            ),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: IconButton(
-                            icon: Icon(
-                              Icons.auto_awesome,
-                              color: _isAiAvailable
-                                  ? (_chat.isOpen
-                                        ? Colors.cyanAccent
-                                        : Colors.white70)
-                                  : Colors.white24,
-                              size: 20,
-                            ),
-                            tooltip: _isAiAvailable
-                                ? (_chat.isOpen
-                                      ? 'Close AI Macro Assistant'
-                                      : 'AI Macro Assistant')
-                                : 'Configure AI settings first',
-                            onPressed: _isAiAvailable ? _toggleMacroChat : null,
-                            padding: const EdgeInsets.all(4),
-                            constraints: const BoxConstraints(),
-                          ),
+                        AiAssistantButton(
+                          frameKey: const ValueKey('macro-ai-button-frame'),
+                          tooltip: _isAiAvailable
+                              ? (_chat.isOpen
+                                    ? 'Close AI Macro Assistant'
+                                    : 'AI Macro Assistant')
+                              : 'Configure AI settings first',
+                          enabled: _isAiAvailable,
+                          open: _chat.isOpen,
+                          onPressed: _isAiAvailable ? _toggleMacroChat : null,
                         ),
                         const SizedBox(width: 12),
                         IconButton(

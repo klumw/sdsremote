@@ -47,9 +47,9 @@ extension _HomeDigitalAi on _OsciHomePageState {
   /// Resolves a channel token, a protocol role name or a user label.
   ///
   /// The resolution order is: Dn/number, then the protocol role from the
-  /// current decode assignment (SCLK, CS, MOSI, MISO, BCLK, WS, SD), then the
-  /// user-assigned line labels. This prevents the assistant from guessing the
-  /// Dn mapping of a protocol role.
+  /// current decode assignment (SCLK, CS, MOSI, MISO, BCLK, WS, SD, RX, TX),
+  /// then the user-assigned line labels. This prevents the assistant from
+  /// guessing the Dn mapping of a protocol role.
   int? _resolveLineToken(Object? token) => resolveDigitalLineToken(
     token,
     assignment: _digitalController.activeProtocolAssignment,
@@ -420,7 +420,7 @@ extension _HomeDigitalAi on _OsciHomePageState {
       return <String, dynamic>{
         'error':
             'Invalid line "${request.channel ?? ''}". Use D0 to D15, a '
-            'protocol role (SCLK, CS, MOSI, MISO) or the line label. '
+            'protocol role (SCLK, CS, MOSI, MISO, RX, TX) or the line label. '
             '${_availableLinesHint(capture)}',
       };
     }

@@ -78,6 +78,27 @@ extension _HomeTrigger on _OsciHomePageState {
     return snapshot;
   }
 
+  /// Reads the trigger state for the Digital Panel assistant.
+  ///
+  /// Unlike [_readTriggerConfig] this does not merge the digital pattern
+  /// states the app remembers: the assistant must report only what the
+  /// instrument actually returned. The driver records which pattern channels
+  /// the reply contained, and the `trigger_settings` tool omits the rest and
+  /// marks the digital states as unavailable.
+  Future<TriggerSnapshot> _readTriggerConfigForAi() async {
+    final TriggerSnapshot snapshot = await _triggerDriverInstance.read(
+      serialBus: _triggerSerialBus,
+    );
+    if (mounted) {
+      _setState(() {
+        _triggerConfig = snapshot.config;
+        _triggerActiveTypeToken = snapshot.activeTypeToken;
+        _triggerSerialBus = snapshot.config.serial.bus;
+      });
+    }
+    return snapshot;
+  }
+
   /// Restores the digital states the app wrote last.
   ///
   /// The instrument does not report them through `TRPA?`, so an unfilled
@@ -149,6 +170,19 @@ extension _HomeTrigger on _OsciHomePageState {
     // Keep the stored panel state close to the instrument instead of waiting
     // for the next application shutdown.
     if (result.success) unawaited(_persistTriggerSettings());
+    return result;
+  }
+
+  /// Applies trigger settings requested by the Digital Panel assistant.
+  ///
+  /// Uses the same driver, verification and persistence as the Trigger Setup
+  /// window, then schedules a fresh digital acquisition so the assistant sees
+  /// the result of the trigger change.
+  Future<TriggerApplyResult> _applyTriggerConfigForAi(
+    TriggerConfig config,
+  ) async {
+    final TriggerApplyResult result = await _applyTriggerConfig(config);
+    if (result.success) _onDigitalPanelAiCommand('trigger_settings', 'write');
     return result;
   }
 

@@ -405,7 +405,7 @@ The chat window consists of:
 
 * **Message Area** — A scrollable conversation history. User messages appear right-aligned in cyan bubbles. AI responses appear left-aligned with gray backgrounds. The area auto-scrolls as new content arrives.
 * **Streaming Indicator** — While the AI is generating a response, a pulsing cyan cursor (`▊`) might appear at the end of the message, indicating more content is coming.
-* **Input Field** — A text field at the bottom for typing messages. Press **Enter** to send (Shift+Enter for newline is not supported — text wraps automatically).
+* **Input Field** — A text field at the bottom for typing messages. Press **Enter** to send (Shift+Enter for newline is not supported — text wraps automatically). Press **Arrow Up** to load the previous input into the field, and **Arrow Down** to move back towards newer inputs and finally to the draft that was in the field before browsing. Both keys browse the same history as the History Button; modifier keys keep their normal behavior.
 * **Capture Commands** — In the Waveform and Control Panel assistants, the short commands `record`, `update` and `snapshot` request fresh data without a model round trip.
 * **History Button** — A history icon next to the input field expands the last five user inputs. Selecting an entry sends that prompt again. It appears once the chat has at least one user input. The same history is available in the Control Panel, Waveform, Macro Recorder, Help and Calculator AI assistants.
 * **Send Button** — A paper-plane icon to the right of the input field. Disabled while the AI is generating a response.
@@ -1688,14 +1688,14 @@ When a JDS6600 or FY6900 is configured and connected, the assistant can control 
 ## 9. Digital Panel  
 
 **Only available for 4-channel oscilloscopes with Siglent Logic Analyzer**  
-The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C and SPI traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
+The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C, SPI and UART traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
 
 ### 9.1 Purpose and Compatibility
 
 The Digital Panel is the logic-analyzer view of SDS-Remote. It is used for:
 
 * **Timing analysis** — measure periods, pulse widths, duty cycle and the delay between edges on different data lines.
-* **Protocol analysis** — decode I2S, I2C and SPI traffic and inspect addresses, data words, acknowledgements and timing relationships.
+* **Protocol analysis** — decode I2S, I2C, SPI and UART traffic and inspect addresses, data words, acknowledgements, bytes and timing relationships.
 * **Mixed-signal verification** — check idle levels, edge counts and logic thresholds of the data lines and correlate them with the analog channels of the same acquisition.
 * **Documentation** — place up to four labelled time markers and use the decoded values for reports.
 
@@ -1714,7 +1714,7 @@ Digital and analog acquisitions use the same SCPI connection (VXI-11 or USBTMC).
 The header above the chart summarizes the acquisition:
 
 * **Status chips** — digital mode (ON/OFF), the scope sample rate, the record depth and, when it differs, the number of transferred points; the current timebase and the time of the last acquisition. The row scrolls horizontally when the window is narrow.
-* **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock or bus rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
+* **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock, bus or baud rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
 * **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
 * **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Disabled when there is nothing to reset.
 * **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
@@ -1744,8 +1744,8 @@ The sidebar contains the instrument settings, in the same order as the controls.
 * **Decode** — controls the protocol decoding described in [9.6 Protocol Decoding](#96-protocol-decoding):
   * **Decode** — shows or hides the decode strip below the lanes.
   * **Auto detect** — lets the detector determine the line assignment and timing settings for the selected protocol. Switch it off to assign the lines manually.
-  * **Protocol** — I2S, I2C or SPI.
-  * **Line assignment** — each protocol role has its own dropdown that lists the lines carrying data: BCLK, WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI. A line can only be assigned to one role.
+  * **Protocol** — I2S, I2C, SPI or UART.
+  * **Line assignment** — each protocol role has its own dropdown that lists the lines carrying data: BCLK, WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI; RX and TX for UART. A line can only be assigned to one role.
   * **Detect now** — runs the detector again on the current record without changing the manual assignment.
   * **Use detection** — copies the detected assignment into the manual configuration.
   * **Details** — expands the detector's evidence and any decode warnings.
@@ -1801,7 +1801,7 @@ Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar)
 
 ### 9.6 Protocol Decoding
 
-The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digital record; the oscilloscope itself is not asked to decode. The result is drawn as a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The decode settings are application-only, do not change the oscilloscope and are restored on the next start.
+The Digital Panel decodes **I2S, I2C, SPI and UART** entirely from the captured digital record; the oscilloscope itself is not asked to decode. The result is drawn as a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The decode settings are application-only, do not change the oscilloscope and are restored on the next start.
 
 **Detection and assignment**
 
@@ -1831,6 +1831,15 @@ The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digita
 * Settings: word length (Auto, 8, 16, 24 or 32 bit), mode (Mode 0–3), bit order (MSB first, LSB first) and chip-select polarity (Active low, Active high).
 * The decode chip reports the clock rate and the data width. Warnings cover short chip-select frames, incomplete words, constant data lines and a truncated capture.
 
+**UART**
+
+* Roles: **RX** and **TX**. Both lines are decoded independently. The direction is not visible in the signal, so the roles only name the lines; a detected line is assigned to RX and a second line is assigned to TX manually.
+* Decoded items are the received bytes, shown in hexadecimal with the printable ASCII character when it applies. A parity error is marked with `!`.
+* Settings: baud rate (Auto, a standard rate from 110 to 115200 bit/s, or Custom with any rate in bit/s), data bits (5–8), parity (None, Even, Odd), stop bits (1, 1.5, 2), idle level (High (1), Low (0)) and bit order (LSB first, MSB first).
+* With **Auto** the decoder measures the bit rate from the pulse widths and snaps it to the closest standard rate. The detector additionally derives the data bits, parity and stop bits from the frame structure.
+* The decode chip reports the frame format (for example `8N1`), the baud rate and the data width. Warnings cover frames with an invalid stop bit, parity errors, incomplete frames, decimated timing and an undersampled bit rate.
+* The decode strip uses one row for RX and one for TX when both lines carry data. Idle time between frames is normal and is not reported as a gap in the decoded timeline.
+
 **Reading the decode**
 
 * Badge widths follow the decoded item's time span; hover a badge to highlight it and show the value and bit width. Hovering a data lane also appends the decoded value at the pointer position to the period measurement.
@@ -1848,10 +1857,10 @@ The assistant is a protocol and timing specialist for logic-analyzer work. It an
 
 * **Line overview and labels** — which lines D0–D15 carry data, the user-assigned label of each line, edge counts, frequency, period, duty cycle and the logic thresholds.
 * **Signal relationships** — the level of the data and chip-select lines at every edge of a reference clock, including the distance to the nearest target edge.
-* **Protocol decode** — the I2S, I2C or SPI decode of the current acquisition with roles, settings, frame count, frame rate, decoded values and warnings.
+* **Protocol decode** — the I2S, I2C, SPI or UART decode of the current acquisition with roles, settings, frame count, frame rate, decoded values and warnings.
 * **Timing measurements** — edge times, the offset between two edges on different lines, signed edge-delay statistics (mean, minimum, maximum, standard deviation, B-before-A/B-after-A) for signal-delay and runtime analysis, pulse widths and periods.
 
-It also helps with test setup: logic family and threshold, probe grounding, sample rate and timebase, and the expected idle levels of each protocol. Address a line by its Dn name, its label or its protocol role (SCLK, CS, MOSI, MISO, BCLK, WS, SD); a protocol role is resolved through the current decode assignment. When an edge measurement returns no edges, the assistant reports the line's transition count, the acquisition time range and the lines that carry activity so a wrong line name or an unsuitable time window is visible.
+It also helps with test setup: logic family and threshold, probe grounding, sample rate and timebase, and the expected idle levels of each protocol. Address a line by its Dn name, its label or its protocol role (SCLK, CS, MOSI, MISO, BCLK, WS, SD, RX, TX); a protocol role is resolved through the current decode assignment. When an edge measurement returns no edges, the assistant reports the line's transition count, the acquisition time range and the lines that carry activity so a wrong line name or an unsuitable time window is visible.
 
 Example questions:
 * “Check the I2C traffic on D0 and D1.”

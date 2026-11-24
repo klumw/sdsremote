@@ -20,6 +20,7 @@ import 'protocols/i2c_protocol.dart';
 import 'protocols/i2s_protocol.dart';
 import 'protocols/protocol_models.dart';
 import 'protocols/spi_protocol.dart';
+import 'protocols/uart_protocol.dart';
 
 /// One digital channel row of the report.
 class DigitalReportChannel {
@@ -462,6 +463,7 @@ class DigitalReport {
     final String lastColumnHeader = switch (decode.assignment.protocol) {
       DigitalProtocol.i2c => 'Type',
       DigitalProtocol.spi => 'Line',
+      DigitalProtocol.uart => 'Line',
       _ => 'Slot',
     };
     widgets.add(
@@ -492,6 +494,7 @@ class DigitalReport {
               switch (decode.assignment.protocol) {
                 DigitalProtocol.i2c => _i2cElementType(shown[index]),
                 DigitalProtocol.spi => _spiElementLine(shown[index]),
+                DigitalProtocol.uart => _uartElementLine(shown[index]),
                 _ => _text(shown[index].metadata['slot']) ?? 'N/A',
               },
             ],
@@ -569,6 +572,21 @@ class DigitalReport {
         ['Sampling', 'SCL rising edge'],
       ];
     }
+    if (assignment.protocol == DigitalProtocol.uart) {
+      final decoder = UartDecoderSettings.fromAssignment(assignment);
+      return <List<String>>[
+        [
+          'Baud rate',
+          decoder.baudRate == null ? 'Auto' : '${decoder.baudRate} bit/s',
+        ],
+        ['Frame', uartFrameFormatLabel(decoder)],
+        ['Data bits', '${decoder.dataBits} bit'],
+        ['Parity', decoder.parity.label],
+        ['Stop bits', decoder.stopBits.label],
+        ['Idle level', decoder.idleHigh ? 'High (1)' : 'Low (0)'],
+        ['Bit order', decoder.msbFirst ? 'MSB first' : 'LSB first'],
+      ];
+    }
     if (assignment.protocol == DigitalProtocol.i2s) {
       final decoder = I2sDecoderSettings.fromAssignment(assignment);
       return <List<String>>[
@@ -605,6 +623,24 @@ class DigitalReport {
         ['Decoded words', '${decode.items.length}'],
         [
           'Word length',
+          decode.wordLength == null ? 'N/A' : '${decode.wordLength} bit',
+        ],
+      ];
+    } else if (decode.assignment.protocol == DigitalProtocol.uart) {
+      final int parityErrors = decode.items
+          .where((item) => item.metadata['parityOk'] == false)
+          .length;
+      rows = <List<String>>[
+        [
+          'Baud rate',
+          decode.framesPerSecond == null
+              ? 'N/A'
+              : '${decode.framesPerSecond!.round()} bit/s',
+        ],
+        ['Frames', '${decode.frameCount}'],
+        ['Parity errors', '$parityErrors'],
+        [
+          'Data bits',
           decode.wordLength == null ? 'N/A' : '${decode.wordLength} bit',
         ],
       ];
@@ -668,6 +704,13 @@ class DigitalReport {
       switch (item.metadata['line']) {
         'mosi' => 'MOSI',
         'miso' => 'MISO',
+        _ => 'N/A',
+      };
+
+  static String _uartElementLine(DecodedItem item) =>
+      switch (item.metadata['line']) {
+        'rx' => 'RX',
+        'tx' => 'TX',
         _ => 'N/A',
       };
 
@@ -789,7 +832,10 @@ List<String> analyzeDigitalProtocolDeviations({
   final items = decode.items;
   final bool isI2c = decode.assignment.protocol == DigitalProtocol.i2c;
   final bool isSpi = decode.assignment.protocol == DigitalProtocol.spi;
-  if (items.length >= 2) {
+  // Every UART frame is independent; idle time between frames is normal and
+  // is not a missing element in the decoded timeline.
+  final bool isUart = decode.assignment.protocol == DigitalProtocol.uart;
+  if (!isUart && items.length >= 2) {
     final durations = <double>[
       for (final item in items)
         if (item.durationSeconds.isFinite && item.durationSeconds > 0)

@@ -230,16 +230,18 @@ extension _HomeDigitalView on _OsciHomePageState {
                         ),
                       ),
                     ],
+                    // The action buttons follow the decode chip so they stay
+                    // next to the protocol information while it is visible.
+                    const SizedBox(width: 12),
+                    _buildDigitalMarkerButton(),
+                    const SizedBox(width: 10),
+                    _buildDigitalPositionResetButton(),
+                    const SizedBox(width: 12),
+                    _buildDigitalRefreshButton(),
                   ],
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            _buildDigitalMarkerButton(),
-            const SizedBox(width: 10),
-            _buildDigitalPositionResetButton(),
-            const SizedBox(width: 12),
-            _buildDigitalRefreshButton(),
             const SizedBox(width: 10),
             _buildDigitalAiButton(),
           ],
@@ -270,39 +272,16 @@ extension _HomeDigitalView on _OsciHomePageState {
         final configured =
             _aiSettings?.isConfigured == true && controller.isAvailable;
         final open = controller.isOpen;
-        final Color accent = open
-            ? Colors.cyanAccent
-            : (configured ? Colors.white70 : Colors.white24);
-        return Tooltip(
-          message: configured
+        return AiAssistantButton(
+          buttonKey: const ValueKey('digital-ai-button'),
+          tooltip: configured
               ? (open
                     ? 'Collapse AI Digital Assistant'
                     : 'AI Digital Assistant')
               : 'Configure AI settings first',
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: const ValueKey('digital-ai-button'),
-              onTap: configured ? controller.toggleOpen : null,
-              borderRadius: BorderRadius.circular(4),
-              child: Ink(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: configured ? Colors.cyanAccent : Colors.white24,
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [Icon(Icons.auto_awesome, size: 16, color: accent)],
-                ),
-              ),
-            ),
-          ),
+          enabled: configured,
+          open: open,
+          onPressed: configured ? controller.toggleOpen : null,
         );
       },
     );
@@ -819,12 +798,21 @@ extension _HomeDigitalView on _OsciHomePageState {
     final width = decodedDataWidthLabel(decode);
     final parts = <String>[
       detectedProtocolFormatLabel(decode),
-      if (decode.framesPerSecond != null)
-        _formatDigitalDecodeFrequency(decode.framesPerSecond!),
+      if (decode.framesPerSecond != null) _formatDigitalDecodeRate(decode),
       ?width,
       ?layout,
     ];
     return parts.join(' · ');
+  }
+
+  /// Rate of the decode: a baud rate for UART, a frequency otherwise.
+  String _formatDigitalDecodeRate(ProtocolDecodeResult decode) {
+    final double? hertz = decode.framesPerSecond;
+    if (hertz == null) return '—';
+    if (decode.assignment.protocol == DigitalProtocol.uart) {
+      return '${hertz.round()} baud';
+    }
+    return _formatDigitalDecodeFrequency(hertz);
   }
 
   String _formatDigitalDecodeFrequency(double hertz) {
@@ -846,8 +834,7 @@ extension _HomeDigitalView on _OsciHomePageState {
       for (final entry in decode.assignment.channels.entries)
         '${entry.key.label}: D${entry.value}',
       if (decode.framesPerSecond != null)
-        '${decodedRateLabel(decode)}: '
-            '${_formatDigitalDecodeFrequency(decode.framesPerSecond!)}',
+        '${decodedRateLabel(decode)}: ${_formatDigitalDecodeRate(decode)}',
       if (width != null) 'Data width: $width',
       if (layout != null) 'Channels: $layout',
       if (detection != null && identical(decode, detection.decode))

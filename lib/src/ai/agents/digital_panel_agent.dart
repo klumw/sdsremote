@@ -1,10 +1,13 @@
 import '../../devices/device_agent_context.dart';
+import '../measurement_form.dart';
 import '../tools/analyzer_data_tool.dart';
 import '../tools/analyzer_measure_tool.dart';
 import '../tools/chat_choice_tool.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/help_agent_tool.dart';
+import '../tools/input_form_tool.dart';
 import '../tools/macro_tools.dart';
+import '../tools/trigger_settings_tool.dart';
 import '../tools/vxi11_tool.dart';
 import 'frontend_agent.dart';
 import 'help_agent.dart';
@@ -18,6 +21,11 @@ import 'systemprompts.dart';
 ///   levels at another line's edges and the current protocol decode.
 /// - `analyzer_measure` — edge times, cross-line edge delays, pulse widths
 ///   and periods.
+/// - `trigger_settings` — reads and writes the trigger configuration the
+///   Trigger Setup window edits. Writes merge partial changes, are verified
+///   with a read-back and need a confirmation through `request_user_choice`.
+/// - `present_input_form` — shows a bundled form with native chat input
+///   widgets and returns the answers to the agent.
 /// - `help_agent` — delegates application and Digital Panel operation
 ///   questions to the manual-based [HelpAgent].
 /// - `scpi_instrument_agent` — delegated instrument access. Every state
@@ -54,6 +62,17 @@ class DigitalPanelAgent {
   /// acquisition. When they are null the corresponding tool is not
   /// registered.
   ///
+  /// [triggerRead] and [triggerWrite] read and apply the trigger
+  /// configuration that the Trigger Setup window edits. When both are null
+  /// the `trigger_settings` tool is not registered.
+  ///
+  /// [requestInputForm] renders the bundled input form widget and returns the
+  /// answers. Without it the `present_input_form` tool is not registered.
+  ///
+  /// [sharedInstrument] supplies the application's already-open connection to
+  /// the instrument sub-agent, so its SCPI queries do not open a second
+  /// VXI-11 link (which the SDS1000X-E answers with I/O timeouts).
+  ///
   /// [requestUserChoice] shows the structured confirmation prompt in the
   /// chat. Without it the assistant can only ask in plain chat text.
   ///
@@ -69,7 +88,11 @@ class DigitalPanelAgent {
     ScpiCommandCallback? onCommandSent,
     AnalyzerDataProvider? analyzerData,
     AnalyzerMeasureProvider? analyzerMeasure,
+    TriggerSettingsReader? triggerRead,
+    TriggerSettingsWriter? triggerWrite,
+    MeasurementFormProvider? requestInputForm,
     ChatChoiceProvider? requestUserChoice,
+    SharedInstrumentProvider? sharedInstrument,
     String? helpManual,
     int instrumentToolCalls = FrontendAgent.defaultInstrumentToolCalls,
     int searchToolCalls = FrontendAgent.defaultSearchToolCalls,
@@ -83,6 +106,7 @@ class DigitalPanelAgent {
       vxi11Host: vxi11Host,
       systemPrompt: digitalPanelAgentSystemPrompt,
       instrumentDeviceContext: instrumentDeviceContext,
+      sharedInstrument: sharedInstrument,
       onCommandSent: onCommandSent,
       instrumentToolCalls: instrumentToolCalls,
       searchToolCalls: searchToolCalls,
@@ -102,6 +126,17 @@ class DigitalPanelAgent {
         if (analyzerMeasure != null)
           createAnalyzerMeasureTool(
             provider: analyzerMeasure,
+            agentName: 'DigitalPanelAgent',
+          ),
+        if (triggerRead != null || triggerWrite != null)
+          createTriggerSettingsTool(
+            read: triggerRead,
+            write: triggerWrite,
+            agentName: 'DigitalPanelAgent',
+          ),
+        if (requestInputForm != null)
+          createInputFormTool(
+            requestForm: requestInputForm,
             agentName: 'DigitalPanelAgent',
           ),
         if (requestUserChoice != null)

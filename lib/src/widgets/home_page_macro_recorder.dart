@@ -5,83 +5,92 @@ part of 'home_page.dart';
 extension _HomeMacroRecorder on _OsciHomePageState {
   Widget _buildMacroRecorderWindow() {
     if (_showMacroEditor) {
-      return MacroEditorPanel(
-        initialContent: _currentMacroContent,
-        loadedFileName: _loadedMacroFileName,
-        isModified: _isMacroModified,
-        aiSettings: _aiSettings,
-        chatController: _macroChatController,
-        voiceInput: _voiceInputService,
-        layout: _macroEditorLayout,
-        isPlaying: _isMacroPlaying,
-        hasDebugSession: _macroDebugController.hasSession,
-        isDebugPaused: _macroDebugController.isPaused,
-        isDebugRunning: _macroDebugController.isRunning,
-        debugStatus: _macroDebugController.status,
-        debugCurrentLine: _macroDebugController.currentLine,
-        debugVariables: _macroDebugController.variables,
-        printController: _macroPrintController,
-        breakpoints: _macroDebugController.breakpoints,
-        inactiveBreakpoints: _macroDebugController.inactiveBreakpoints,
-        onBreakpointsChanged: _macroDebugController.updateBreakpoints,
-        onDeleteBreakpoint: _macroDebugController.deleteBreakpoint,
-        onSetBreakpointEnabled: _macroDebugController.setBreakpointEnabled,
-        onSetAllBreakpointsEnabled:
-            _macroDebugController.setAllBreakpointsEnabled,
-        onDeleteAllBreakpoints: _macroDebugController.deleteAllBreakpoints,
-        onPlay: _macroDebugController.onPlay,
-        onStep: _macroDebugController.onStep,
-        onContinue: _macroDebugController.onContinue,
-        onStop: _onMacroStop,
-        errorMessage: _macroHadPlaybackError ? _macroStatusMessage : null,
-        onContentChanged: (content) {
-          _currentMacroContent = content;
-          // Editing invalidates a paused debug session because its AST no
-          // longer matches the editor content.
-          if (_macroDebugController.hasSession) {
-            unawaited(
-              _macroDebugController.stop(status: 'Stopped (macro edited)'),
-            );
-          }
-          // Line numbers and variable values are stale after an edit.
-          _macroDebugController.clearCursor();
-          // When a loaded file is edited, enable the Save button.
-          if (_loadedMacroFileName != null && !_isMacroModified) {
-            _setState(() => _isMacroModified = true);
-          }
-        },
-        onSave: _currentMacroContent.trim().isNotEmpty ? _onMacroSave : null,
-        onClose: () {
-          unawaited(_macroDebugController.stop());
-          _setState(() {
-            _showMacroEditor = false;
-          });
-        },
+      // The same 24 px top and bottom inset as the Digital Panel sidebar.
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: MacroEditorPanel(
+          initialContent: _currentMacroContent,
+          loadedFileName: _loadedMacroFileName,
+          isModified: _isMacroModified,
+          aiSettings: _aiSettings,
+          chatController: _macroChatController,
+          voiceInput: _voiceInputService,
+          layout: _macroEditorLayout,
+          isPlaying: _isMacroPlaying,
+          hasDebugSession: _macroDebugController.hasSession,
+          isDebugPaused: _macroDebugController.isPaused,
+          isDebugRunning: _macroDebugController.isRunning,
+          debugStatus: _macroDebugController.status,
+          debugCurrentLine: _macroDebugController.currentLine,
+          debugVariables: _macroDebugController.variables,
+          printController: _macroPrintController,
+          breakpoints: _macroDebugController.breakpoints,
+          inactiveBreakpoints: _macroDebugController.inactiveBreakpoints,
+          onBreakpointsChanged: _macroDebugController.updateBreakpoints,
+          onDeleteBreakpoint: _macroDebugController.deleteBreakpoint,
+          onSetBreakpointEnabled: _macroDebugController.setBreakpointEnabled,
+          onSetAllBreakpointsEnabled:
+              _macroDebugController.setAllBreakpointsEnabled,
+          onDeleteAllBreakpoints: _macroDebugController.deleteAllBreakpoints,
+          onPlay: _macroDebugController.onPlay,
+          onStep: _macroDebugController.onStep,
+          onContinue: _macroDebugController.onContinue,
+          onStop: _onMacroStop,
+          errorMessage: _macroHadPlaybackError ? _macroStatusMessage : null,
+          onContentChanged: (content) {
+            _currentMacroContent = content;
+            // Editing invalidates a paused debug session because its AST no
+            // longer matches the editor content.
+            if (_macroDebugController.hasSession) {
+              unawaited(
+                _macroDebugController.stop(status: 'Stopped (macro edited)'),
+              );
+            }
+            // Line numbers and variable values are stale after an edit.
+            _macroDebugController.clearCursor();
+            // When a loaded file is edited, enable the Save button.
+            if (_loadedMacroFileName != null && !_isMacroModified) {
+              _setState(() => _isMacroModified = true);
+            }
+          },
+          onSave: _currentMacroContent.trim().isNotEmpty ? _onMacroSave : null,
+          onClose: () {
+            unawaited(_macroDebugController.stop());
+            _setState(() {
+              _showMacroEditor = false;
+            });
+          },
+        ),
       );
     }
 
-    return MacroRecorderPanel(
-      macroFiles: _macroFiles,
-      isRecording: _isMacroRecording,
-      isPlaying: _isMacroPlaying,
-      // Saving is a local file operation; content alone decides whether the
-      // button is available, not the device connection.
-      isSaveEnabled: _currentMacroContent.trim().isNotEmpty,
-      hasContent: _currentMacroContent.trim().isNotEmpty,
-      macroStatus: _macroStatus,
-      macroStatusMessage: _macroStatusMessage,
-      printController: _macroPrintController,
-      loadedFileName: _loadedMacroFileName,
-      isModified: _isMacroModified,
-      onRecord: _onMacroStart,
-      onNewFromTemplate: _showMacroTemplatePicker,
-      onStop: _onMacroStop,
-      onPlay: _onMacroPlay,
-      onEdit: _onMacroEdit,
-      onSave: _onMacroSave,
-      onLoad: _onMacroLoad,
-      onDelete: _onMacroDelete,
-      onClose: () => _togglePanel(ActivePanel.macroRecorder),
+    // The same 24 px top and bottom inset as the Digital Panel sidebar, so
+    // the panel does not touch the surrounding main content frame.
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: MacroRecorderPanel(
+        macroFiles: _macroFiles,
+        isRecording: _isMacroRecording,
+        isPlaying: _isMacroPlaying,
+        // Saving is a local file operation; content alone decides whether the
+        // button is available, not the device connection.
+        isSaveEnabled: _currentMacroContent.trim().isNotEmpty,
+        hasContent: _currentMacroContent.trim().isNotEmpty,
+        macroStatus: _macroStatus,
+        macroStatusMessage: _macroStatusMessage,
+        printController: _macroPrintController,
+        loadedFileName: _loadedMacroFileName,
+        isModified: _isMacroModified,
+        onRecord: _onMacroStart,
+        onNewFromTemplate: _showMacroTemplatePicker,
+        onStop: _onMacroStop,
+        onPlay: _onMacroPlay,
+        onEdit: _onMacroEdit,
+        onSave: _onMacroSave,
+        onLoad: _onMacroLoad,
+        onDelete: _onMacroDelete,
+        onClose: () => _togglePanel(ActivePanel.macroRecorder),
+      ),
     );
   }
 

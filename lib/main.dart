@@ -157,8 +157,9 @@ Future<String> _currentWindowArguments() async {
 Future<void> _runSignalGeneratorWindow() async {
   AppLogger().info('SDS-Remote: signal generator window starting');
   const windowOptions = WindowOptions(
-    size: Size(760, 600),
-    minimumSize: Size(760, 600),
+    // 25 % taller than the former 760×600 window.
+    size: Size(760, 750),
+    minimumSize: Size(760, 750),
     title: 'Signal Generator',
     center: true,
   );

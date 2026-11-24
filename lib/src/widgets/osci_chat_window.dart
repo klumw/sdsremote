@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -184,6 +185,13 @@ class _ChatWindowState extends State<ChatWindow> {
   int _previousLastMessageLength = 0;
   bool _showHistory = false;
 
+  /// Index into [ChatWindow.inputHistory] while the user browses it with the
+  /// arrow keys, or -1 while the field shows the normal draft text.
+  int _historyIndex = -1;
+
+  /// Draft text that was in the field before history browsing started.
+  String _historyDraft = '';
+
   @override
   void initState() {
     super.initState();
@@ -191,6 +199,7 @@ class _ChatWindowState extends State<ChatWindow> {
     _ownsChatController = widget.inputController == null;
     _previousMessageCount = widget.chatMessages.length;
     _previousLastMessageLength = _lastMessageContentLength();
+    HardwareKeyboard.instance.addHandler(_handleHistoryKey);
     if (widget.chatMessages.isNotEmpty) {
       // An existing conversation opens at its latest answer.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -265,10 +274,81 @@ class _ChatWindowState extends State<ChatWindow> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHistoryKey);
     if (_ownsChatController) _chatController.dispose();
     _chatScrollController.dispose();
     _chatFocusNode.dispose();
     super.dispose();
+  }
+
+  /// Browses the input history with the Up and Down arrow keys.
+  ///
+  /// The handler runs only while this chat's input field has focus. Up loads
+  /// the most recent previous input first and continues to older entries;
+  /// Down moves back towards the newest entry and finally restores the draft
+  /// that was in the field before browsing started. Modifier keys and an
+  /// active IME composition keep their normal arrow-key behavior.
+  bool _handleHistoryKey(KeyEvent event) {
+    if (!_chatFocusNode.hasFocus) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    final bool isUp = event.logicalKey == LogicalKeyboardKey.arrowUp;
+    final bool isDown = event.logicalKey == LogicalKeyboardKey.arrowDown;
+    if (!isUp && !isDown) return false;
+    if (HardwareKeyboard.instance.isShiftPressed ||
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isMetaPressed) {
+      return false;
+    }
+    if (_chatController.value.composing.isValid) return false;
+
+    final List<String> history = widget.inputHistory;
+    if (history.isEmpty) {
+      _historyIndex = -1;
+      return false;
+    }
+    if (_historyIndex >= history.length) _historyIndex = history.length - 1;
+
+    if (isUp) {
+      if (_historyIndex < 0) {
+        _historyDraft = _chatController.text;
+        _historyIndex = 0;
+      } else if (_historyIndex < history.length - 1) {
+        _historyIndex++;
+      } else {
+        // Already at the oldest entry; keep it and consume the key.
+        return true;
+      }
+    } else {
+      if (_historyIndex < 0) return false;
+      if (_historyIndex > 0) {
+        _historyIndex--;
+      } else {
+        _historyIndex = -1;
+        _setChatText(_historyDraft);
+        return true;
+      }
+    }
+
+    _setChatText(history[_historyIndex]);
+    if (_showHistory) setState(() => _showHistory = false);
+    return true;
+  }
+
+  /// Replaces the input text and puts the caret at its end.
+  ///
+  /// The update is queued as a microtask: the text field's own key handling
+  /// runs during the current event dispatch and would otherwise restore the
+  /// previous editing value before the user sees the history entry.
+  void _setChatText(String text) {
+    final value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      _chatController.value = value;
+    });
   }
 
   /// Dispatches a tap on a link inside a message.
@@ -290,6 +370,8 @@ class _ChatWindowState extends State<ChatWindow> {
     if (text.isEmpty || widget.isChatting || !widget.isInitialized) return;
 
     if (_showHistory) setState(() => _showHistory = false);
+    _historyIndex = -1;
+    _historyDraft = '';
     _chatController.clear();
     widget.onSendMessage(text);
     _scrollToBottom();

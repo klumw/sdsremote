@@ -111,6 +111,10 @@ class FrontendAgent {
   /// user input for the knowledgebase search sub-agent.
   /// Defaults to [defaultSearchToolCalls] (10).
   ///
+  /// [sharedInstrument] supplies the application's already-open instrument
+  /// connection to the instrument sub-agent, so its SCPI queries do not open
+  /// a second VXI-11 link (which the SDS1000X-E answers with I/O timeouts).
+  ///
   /// Note: [maxToolCalls] (frontend-level) has been removed — the sub-agents'
   /// limits are sufficient. The frontend agent streams all responses as-is.
   factory FrontendAgent({
@@ -127,6 +131,7 @@ class FrontendAgent {
     SignalGeneratorActionProvider? controlSignalGenerator,
     SignalGeneratorIntentCheck? isSignalGeneratorIntentEnabled,
     DeviceAgentContext? instrumentDeviceContext,
+    SharedInstrumentProvider? sharedInstrument,
     int instrumentToolCalls = defaultInstrumentToolCalls,
     int searchToolCalls = defaultSearchToolCalls,
   }) {
@@ -143,6 +148,7 @@ class FrontendAgent {
             applySignalGenerator: applySignalGenerator,
             controlSignalGenerator: controlSignalGenerator,
             isSignalGeneratorIntentEnabled: isSignalGeneratorIntentEnabled,
+            sharedInstrument: sharedInstrument,
           );
     return FrontendAgent._(
       model: model,

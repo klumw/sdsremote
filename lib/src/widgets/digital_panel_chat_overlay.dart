@@ -9,6 +9,7 @@ import '../voice/voice_input_binding.dart';
 import '../voice/voice_input_service.dart';
 import 'chat_choice_prompt.dart';
 import 'digital_control_panel.dart';
+import 'measurement_form_prompt.dart';
 import 'osci_chat_window.dart';
 
 /// Overlay that hosts the Digital Panel's AI chat on top of the chart.
@@ -201,6 +202,30 @@ class _DigitalPanelChatOverlayState extends State<DigitalPanelChatOverlay>
     );
   }
 
+  /// Returns the structured input widget shown directly above the chat input.
+  ///
+  /// The bundled form and the choice prompt share this bottom slot, matching
+  /// the Waveform assistant. Only one tool prompt is active at a time; the
+  /// order below is the priority if that ever changes.
+  Widget? _buildInputBanner() {
+    if (widget.controller.measurementForm.isVisible) {
+      return MeasurementFormPrompt(
+        controller: widget.controller.measurementForm,
+      );
+    }
+    if (widget.controller.choicePrompt.isVisible) {
+      return ChatChoicePrompt(
+        request: widget.controller.choicePrompt.request!,
+        onSelect: widget.controller.choicePrompt.selectAndSubmit,
+        onTextChanged: widget.controller.choicePrompt.setText,
+        onSubmit: widget.controller.choicePrompt.submit,
+        canSubmit: widget.controller.choicePrompt.canSubmit,
+        selectedValue: widget.controller.choicePrompt.selectedValue,
+      );
+    }
+    return null;
+  }
+
   Widget _buildChatCard() {
     return Container(
       margin: const EdgeInsets.all(4),
@@ -258,18 +283,6 @@ class _DigitalPanelChatOverlayState extends State<DigitalPanelChatOverlay>
               ],
             ),
           ),
-          if (widget.controller.choicePrompt.isVisible)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-              child: ChatChoicePrompt(
-                request: widget.controller.choicePrompt.request!,
-                onSelect: widget.controller.choicePrompt.selectAndSubmit,
-                onTextChanged: widget.controller.choicePrompt.setText,
-                onSubmit: widget.controller.choicePrompt.submit,
-                canSubmit: widget.controller.choicePrompt.canSubmit,
-                selectedValue: widget.controller.choicePrompt.selectedValue,
-              ),
-            ),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
@@ -282,6 +295,7 @@ class _DigitalPanelChatOverlayState extends State<DigitalPanelChatOverlay>
                 voiceInput: _voice,
                 inputHistory: widget.controller.inputHistory,
                 onHistorySelected: widget.controller.send,
+                inputBanner: _buildInputBanner(),
                 hintText: 'Ask the digital panel assistant...',
                 emptyStateText:
                     'Ask me about the data lines D0-D15, protocol decoding '

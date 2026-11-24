@@ -101,6 +101,7 @@ import '../devices/device_profile_store.dart';
 import '../devices/firmware_compatibility.dart';
 import '../devices/profile_controller.dart';
 import '../devices/flutter_device_asset_source.dart';
+import 'ai_assistant_button.dart';
 import 'osci_physical_panel.dart';
 import 'section_frame.dart';
 import 'osci_chat_window.dart';
@@ -870,6 +871,11 @@ class _OsciHomePageState extends State<OsciHomePage>
     _digitalPanelChatController.attachCommandListener(_onDigitalPanelAiCommand);
     _digitalPanelChatController.attachAnalyzerData(_analyzerDataForAi);
     _digitalPanelChatController.attachAnalyzerMeasure(_analyzerMeasureForAi);
+    _digitalPanelChatController.attachTriggerSettings(
+      read: _readTriggerConfigForAi,
+      write: _applyTriggerConfigForAi,
+    );
+    _digitalPanelChatController.attachSharedInstrument(_getInstrument);
     unawaited(_loadDigitalPanelHelpManual());
     _voiceInputService.status.addListener(_onVoiceStatusChanged);
     windowManager.addListener(this);

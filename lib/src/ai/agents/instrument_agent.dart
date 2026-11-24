@@ -125,6 +125,10 @@ class InstrumentAgent with MaxToolCallsHandler {
   ///
   /// The [maxToolCalls] parameter limits the number of tool calls per
   /// user input. Defaults to [defaultMaxToolCalls] (3).
+  ///
+  /// [sharedInstrument] supplies the application's already-open connection.
+  /// The tool reuses it instead of opening a second VXI-11 link; without it a
+  /// new connection is opened and closed per command.
   factory InstrumentAgent({
     String model = 'deepseek:deepseek-flash',
     String? systemPrompt,
@@ -139,6 +143,7 @@ class InstrumentAgent with MaxToolCallsHandler {
     SignalGeneratorApplyProvider? applySignalGenerator,
     SignalGeneratorActionProvider? controlSignalGenerator,
     SignalGeneratorIntentCheck? isSignalGeneratorIntentEnabled,
+    SharedInstrumentProvider? sharedInstrument,
     int maxToolCalls = defaultMaxToolCalls,
   }) {
     final gate =
@@ -163,6 +168,7 @@ class InstrumentAgent with MaxToolCallsHandler {
           agentName: 'InstrumentAgent',
           onCommandSent: onCommandSent,
           commandGate: gate,
+          sharedInstrument: sharedInstrument,
           afterWrite: acquireWaveform == null
               ? null
               : (command) async {

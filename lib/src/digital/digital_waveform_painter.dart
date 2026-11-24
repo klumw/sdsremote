@@ -152,6 +152,8 @@ class DigitalWaveformPainter extends CustomPainter {
       switch (key) {
         'mosi' => 'MOSI',
         'miso' => 'MISO',
+        'rx' => 'RX',
+        'tx' => 'TX',
         _ => result.assignment.protocol.label,
       };
 
@@ -713,10 +715,10 @@ class DigitalWaveformPainter extends CustomPainter {
   }
 
   static Color _decodeItemColor(DecodedItem item) {
-    // SPI data lines use their own row and colour.
+    // SPI data lines and the two UART lines use their own row and colour.
     final Object? line = item.metadata['line'];
-    if (line == 'mosi') return const Color(0xFF26A69A);
-    if (line == 'miso') return const Color(0xFFFFB74D);
+    if (line == 'mosi' || line == 'rx') return const Color(0xFF26A69A);
+    if (line == 'miso' || line == 'tx') return const Color(0xFFFFB74D);
     // I2C elements identify their kind in metadata: addresses are teal, data
     // bytes stay green and a missing acknowledgement is highlighted.
     final Object? kind = item.metadata['kind'];
