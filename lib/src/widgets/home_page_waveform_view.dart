@@ -462,6 +462,12 @@ extension _HomeWaveformView on _OsciHomePageState {
   }
 
   Widget _buildWelcomeScreen() {
+    final FirmwareCompatibility? firmware = _firmwareCompatibility;
+    // An unsupported model never has a firmware check result, so the two
+    // warnings are mutually exclusive.
+    final String? unsupportedWarning = _isOnline
+        ? unsupportedOscilloscopeWarning(_deviceModel)
+        : null;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -482,6 +488,50 @@ extension _HomeWaveformView on _OsciHomePageState {
               fontSize: 16,
               fontWeight: FontWeight.w300,
               letterSpacing: 1.5,
+            ),
+          ),
+          if (_isOnline && firmware != null && firmware.isOutdated) ...[
+            const SizedBox(height: 20),
+            _buildWarning(firmware.warningMessage),
+          ],
+          if (unsupportedWarning != null) ...[
+            const SizedBox(height: 20),
+            _buildWarning(unsupportedWarning),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Warning below the version label, shared by the outdated-firmware and
+  /// unsupported-model cases.
+  Widget _buildWarning(String message) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 620),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.orangeAccent.withValues(alpha: 0.08),
+        border: Border.all(color: Colors.orangeAccent.withValues(alpha: 0.6)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            color: Colors.orangeAccent,
+            size: 22,
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Colors.orangeAccent,
+                fontSize: 13,
+                height: 1.4,
+              ),
             ),
           ),
         ],

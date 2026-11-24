@@ -1838,7 +1838,7 @@ The Digital Panel decodes **I2S, I2C and SPI** entirely from the captured digita
 * Decoding runs on the transferred record, not only on the visible window. If the bus clock is too fast for the scope's sample rate, the decode can be incomplete or inaccurate; increase the sample rate or timebase and refresh.
 
 **Capturing a single protocol message**
-For capturing e.g. SPI data use the pattern trigger. For SPI set the CS data line trigger (e.g. D1) to LOW and logic to AND. If CS goes LOW the trigger fires and the data stream is captured. This also works with the 4 analog inputs.
+For capturing e.g. SPI data you can use the pattern trigger. For SPI set the CS data line trigger (e.g. D1) to LOW and logic to AND. If CS goes LOW the trigger fires and the data stream is captured. This also works with the 4 analog inputs.
 
 ### 9.7 Digital Panel AI Assistant
 

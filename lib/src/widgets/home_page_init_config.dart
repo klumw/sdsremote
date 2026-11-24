@@ -102,6 +102,9 @@ extension _HomeInitConfig on _OsciHomePageState {
       'digital_channel_labels',
     );
     final digitalDecode = await AppPreferences.getString('digital_decode');
+    final triggerPanel = await AppPreferences.getString(
+      'digital_trigger_panel',
+    );
     final screenSettings = await ScreenSettingsStore.load();
     _setState(() {
       _ipAddress = ip ?? '192.168.1.100';
@@ -122,6 +125,7 @@ extension _HomeInitConfig on _OsciHomePageState {
       _restoreDigitalChannelOffsets(digitalChannelOffsets);
       _restoreDigitalAnnotations(digitalMarkers, digitalChannelLabels);
       _restoreDigitalDecodeSettings(digitalDecode);
+      _restoreTriggerSettings(triggerPanel);
     });
     await _spectrumController.loadSettings();
   }
@@ -271,6 +275,42 @@ extension _HomeInitConfig on _OsciHomePageState {
     } catch (_) {
       // Ignore malformed persisted state.
     }
+  }
+
+  /// Restores the trigger setup panel state from [stored].
+  ///
+  /// The instrument keeps the applied trigger itself; this restores the cached
+  /// configuration and the values it cannot report back: the active serial
+  /// bus and the digital pattern states. Malformed state is ignored.
+  void _restoreTriggerSettings(String? stored) {
+    if (stored == null || stored.isEmpty) return;
+    try {
+      final settings = TriggerPanelSettings.tryFromJson(jsonDecode(stored));
+      if (settings == null) return;
+      _triggerConfig = settings.config;
+      _triggerActiveTypeToken = settings.activeTypeToken;
+      _triggerSerialBus = settings.config.serial.bus;
+      _triggerDigitalPattern
+        ..clear()
+        ..addAll(settings.digitalPattern);
+    } catch (_) {
+      // Ignore malformed persisted state.
+    }
+  }
+
+  /// Persists the trigger setup panel state for the next start.
+  Future<void> _persistTriggerSettings() async {
+    final settings = TriggerPanelSettings(
+      config: _triggerConfig ?? TriggerConfig.defaults,
+      activeTypeToken: _triggerActiveTypeToken,
+      digitalPattern: Map<PatternChannel, PatternState>.of(
+        _triggerDigitalPattern,
+      ),
+    );
+    await AppPreferences.setString(
+      'digital_trigger_panel',
+      jsonEncode(settings.toJson()),
+    );
   }
 
   void _showConfigDialog(BuildContext context) {

@@ -146,6 +146,9 @@ extension _HomeTrigger on _OsciHomePageState {
         _triggerSerialBus = verified.config.serial.bus;
       });
     }
+    // Keep the stored panel state close to the instrument instead of waiting
+    // for the next application shutdown.
+    if (result.success) unawaited(_persistTriggerSettings());
     return result;
   }
 

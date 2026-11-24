@@ -22,6 +22,7 @@ import '../waveform/cursor_geometry.dart';
 import '../trigger/decode_scpi.dart';
 import '../trigger/trigger_driver.dart';
 import '../trigger/trigger_models.dart';
+import '../trigger/trigger_preferences.dart';
 import 'animated_sync_icon.dart';
 import 'home_page_status_bar.dart';
 import 'home_page_top_bar.dart';
@@ -97,6 +98,7 @@ import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
 import '../devices/device_profile_models.dart';
 import '../devices/device_profile_store.dart';
+import '../devices/firmware_compatibility.dart';
 import '../devices/profile_controller.dart';
 import '../devices/flutter_device_asset_source.dart';
 import 'osci_physical_panel.dart';
@@ -221,6 +223,12 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// vendor prefix of [_deviceName]. This is what the AI searches for and what
   /// the knowledge base uses.
   String? _deviceModel;
+
+  /// Firmware compatibility of the connected instrument.
+  ///
+  /// Null while the identity is unknown, for an unsupported model or when the
+  /// reported firmware version cannot be parsed.
+  FirmwareCompatibility? _firmwareCompatibility;
 
   /// Analog channel count of the detected instrument (2 or 4).
   int _numChannels = 2;
@@ -1042,6 +1050,15 @@ class _OsciHomePageState extends State<OsciHomePage>
     }
     closeLog.debug(
       'Annotations saved after ${closeWatch.elapsedMilliseconds} ms',
+    );
+    // Remember the trigger setup panel state for the next launch.
+    try {
+      await _persistTriggerSettings();
+    } catch (_) {
+      // Never block the close on a persistence failure.
+    }
+    closeLog.debug(
+      'Trigger settings saved after ${closeWatch.elapsedMilliseconds} ms',
     );
     // The generator outputs are deliberately left in their current state:
     // shutting them off here would also switch the channels off on the next

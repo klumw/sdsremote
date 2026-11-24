@@ -39,6 +39,7 @@ extension _HomeConnection on _OsciHomePageState {
       _isOnline = false;
       _deviceName = null;
       _deviceModel = null;
+      _firmwareCompatibility = null;
       _numChannels = 2;
       _digitalSupported = null;
       _digitalAcquired = false;
@@ -170,6 +171,23 @@ extension _HomeConnection on _OsciHomePageState {
       // name is not part of the model and does not appear in the knowledge
       // base text, so it must not be used for searching.
       final model = parts.length >= 2 ? parts[1].trim() : idn;
+      // The fourth field carries the firmware version, e.g. `8.1.6.1.37R17`.
+      // The start page warns when it is older than the supported minimum.
+      final firmwareVersion = parts.length >= 4 ? parts[3].trim() : null;
+      final firmwareCompatibility = checkFirmwareCompatibility(
+        model: model,
+        firmwareVersion: firmwareVersion,
+      );
+      if (firmwareCompatibility != null && firmwareCompatibility.isOutdated) {
+        AppLogger().warning(
+          'Outdated oscilloscope firmware: '
+          '${firmwareCompatibility.warningMessage}',
+        );
+      }
+      final String? unsupportedWarning = unsupportedOscilloscopeWarning(model);
+      if (unsupportedWarning != null) {
+        AppLogger().warning('Unsupported oscilloscope: $unsupportedWarning');
+      }
       // The instrument reports its available channels directly; fall back to
       // the model number when the query is unavailable.
       int? chsChannels;
@@ -183,6 +201,7 @@ extension _HomeConnection on _OsciHomePageState {
         _setState(() {
           _deviceName = name;
           _deviceModel = model;
+          _firmwareCompatibility = firmwareCompatibility;
           _sdsDeviceContext = _sdsDeviceContext?.withInstrumentModel(model);
           _numChannels = chsChannels ?? channelCountForModel(model);
           if (_selectedChannel > _numChannels) _selectedChannel = 1;

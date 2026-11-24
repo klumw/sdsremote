@@ -68,6 +68,7 @@ extension _HomeSettings on _OsciHomePageState {
             _llmModel = newModel;
             _deviceName = null;
             _deviceModel = null;
+            _firmwareCompatibility = null;
             _numChannels = 2;
             _selectedChannel = 1;
             _showSettings = false;
