@@ -25,6 +25,9 @@ import '../instrument/dart_vxi11.dart';
 /// Accent color for the Gain (dB) measurement, matching the plot line color.
 const Color _gainColor = Color(0xFF00E5FF);
 
+/// One clickable measurement chip in the Data Logger legend.
+typedef _LegendChipSpec = ({String label, String id, Color color});
+
 /// The main Data Logger panel widget.
 ///
 /// Manages the logger lifecycle: idle → configuring → running → stopped.
@@ -689,14 +692,7 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
           accentColor: Colors.cyanAccent,
           onTap: _onNew,
         ),
-      if (!running)
-        _buildActionRow(
-          icon: Icons.trending_up,
-          label: 'Deltas',
-          accentColor: Colors.cyanAccent,
-          highlighted: _showDeltasPanel,
-          onTap: _toggleDeltasPanel,
-        ),
+      if (!running) _buildDeltasRow(),
       if (_hasAlarms)
         _buildActionRow(
           icon: Icons.warning_amber_rounded,
@@ -716,6 +712,45 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
             rows[i],
           ],
         ],
+      ),
+    );
+  }
+
+  /// The Deltas toggle, styled exactly like the Wave Tools panel's
+  /// 'Math Setup' action row in `osci_device_params_panel.dart`.
+  Widget _buildDeltasRow() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF172A45).withValues(alpha: 0.3),
+        border: Border.all(color: const Color(0xFF475569)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: InkWell(
+        onTap: _toggleDeltasPanel,
+        borderRadius: BorderRadius.circular(8),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.trending_up, size: 16, color: Color(0xB4FFFFFF)),
+              SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Deltas',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1121,8 +1156,8 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
   /// Chips are grouped per channel; each channel's probe divider label sits
   /// directly underneath its chips. Gain has no channel of its own, so when
   /// CH1/CH2 have no chips of their own, their probe labels are shown under
-  /// the Gain chip that reads them. The groups stack vertically so the
-  /// legend fits the side panel width.
+  /// the Gain chip that reads them. The groups stack vertically, separated by
+  /// a thin divider, so the legend fits the side panel width.
   Widget _buildMeasurementChips() {
     final config = _config;
     if (config == null) return const SizedBox.shrink();
@@ -1148,7 +1183,13 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
 
     void addGroup(List<Widget> chips, List<Widget> probeLabels) {
       if (chips.isEmpty && probeLabels.isEmpty) return;
-      if (groups.isNotEmpty) groups.add(const SizedBox(height: 8));
+      if (groups.isNotEmpty) {
+        // Thin separator between the chip groups of different channels; the
+        // height leaves 8 px above and below the 1 px line.
+        groups.add(
+          const Divider(color: Color(0xFF475569), height: 17, thickness: 1),
+        );
+      }
       groups.add(
         Column(
           mainAxisSize: MainAxisSize.min,
@@ -1166,57 +1207,80 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       );
     }
 
-    final ch1Chips = <Widget>[
+    final ch1Specs = <_LegendChipSpec>[
       if (config.ch1VppEnabled)
-        _legendChip('CH1 Vpp', 'ch1_vpp', const Color(0xFFFFFF00)),
+        (label: 'CH1 Vpp', id: 'ch1_vpp', color: const Color(0xFFFFFF00)),
       if (config.ch1MeanEnabled)
-        _legendChip('CH1 Mean', 'ch1_mean', const Color(0xFF00E676)),
+        (label: 'CH1 Mean', id: 'ch1_mean', color: const Color(0xFF00E676)),
       if (config.ch1RmsEnabled)
-        _legendChip('CH1 Rms', 'ch1_rms', const Color(0xFF00E676)),
+        (label: 'CH1 Rms', id: 'ch1_rms', color: const Color(0xFF00E676)),
       if (config.ch1DutyEnabled)
-        _legendChip('CH1 Duty', 'ch1_duty', const Color(0xFFFFFF00)),
+        (label: 'CH1 Duty', id: 'ch1_duty', color: const Color(0xFFFFFF00)),
       if (config.ch1FreqEnabled)
-        _legendChip('CH1 Freq', 'ch1_freq', const Color(0xFFFFFF00)),
+        (label: 'CH1 Freq', id: 'ch1_freq', color: const Color(0xFFFFFF00)),
     ];
-    final ch2Chips = <Widget>[
+    final ch2Specs = <_LegendChipSpec>[
       if (config.ch2VppEnabled)
-        _legendChip('CH2 Vpp', 'ch2_vpp', const Color(0xFFFF20FF)),
+        (label: 'CH2 Vpp', id: 'ch2_vpp', color: const Color(0xFFFF20FF)),
       if (config.ch2MeanEnabled)
-        _legendChip('CH2 Mean', 'ch2_mean', const Color(0xFFFF5252)),
+        (label: 'CH2 Mean', id: 'ch2_mean', color: const Color(0xFFFF5252)),
       if (config.ch2RmsEnabled)
-        _legendChip('CH2 Rms', 'ch2_rms', const Color(0xFFFF5252)),
+        (label: 'CH2 Rms', id: 'ch2_rms', color: const Color(0xFFFF5252)),
       if (config.ch2DutyEnabled)
-        _legendChip('CH2 Duty', 'ch2_duty', const Color(0xFFFF20FF)),
+        (label: 'CH2 Duty', id: 'ch2_duty', color: const Color(0xFFFF20FF)),
       if (config.ch2FreqEnabled)
-        _legendChip('CH2 Freq', 'ch2_freq', const Color(0xFFFF20FF)),
+        (label: 'CH2 Freq', id: 'ch2_freq', color: const Color(0xFFFF20FF)),
     ];
-    final ch3Chips = <Widget>[
+    final ch3Specs = <_LegendChipSpec>[
       if (config.ch3VppEnabled)
-        _legendChip('CH3 Vpp', 'ch3_vpp', const Color(0xFF4FC3F7)),
+        (label: 'CH3 Vpp', id: 'ch3_vpp', color: const Color(0xFF4FC3F7)),
       if (config.ch3MeanEnabled)
-        _legendChip('CH3 Mean', 'ch3_mean', const Color(0xFF00B0FF)),
+        (label: 'CH3 Mean', id: 'ch3_mean', color: const Color(0xFF00B0FF)),
       if (config.ch3RmsEnabled)
-        _legendChip('CH3 Rms', 'ch3_rms', const Color(0xFF00B0FF)),
+        (label: 'CH3 Rms', id: 'ch3_rms', color: const Color(0xFF00B0FF)),
       if (config.ch3DutyEnabled)
-        _legendChip('CH3 Duty', 'ch3_duty', const Color(0xFF4FC3F7)),
+        (label: 'CH3 Duty', id: 'ch3_duty', color: const Color(0xFF4FC3F7)),
       if (config.ch3FreqEnabled)
-        _legendChip('CH3 Freq', 'ch3_freq', const Color(0xFF4FC3F7)),
+        (label: 'CH3 Freq', id: 'ch3_freq', color: const Color(0xFF4FC3F7)),
     ];
-    final ch4Chips = <Widget>[
+    final ch4Specs = <_LegendChipSpec>[
       if (config.ch4VppEnabled)
-        _legendChip('CH4 Vpp', 'ch4_vpp', const Color(0xFF66BB6A)),
+        (label: 'CH4 Vpp', id: 'ch4_vpp', color: const Color(0xFF66BB6A)),
       if (config.ch4MeanEnabled)
-        _legendChip('CH4 Mean', 'ch4_mean', const Color(0xFFFFA726)),
+        (label: 'CH4 Mean', id: 'ch4_mean', color: const Color(0xFFFFA726)),
       if (config.ch4RmsEnabled)
-        _legendChip('CH4 Rms', 'ch4_rms', const Color(0xFFFFA726)),
+        (label: 'CH4 Rms', id: 'ch4_rms', color: const Color(0xFFFFA726)),
       if (config.ch4DutyEnabled)
-        _legendChip('CH4 Duty', 'ch4_duty', const Color(0xFF66BB6A)),
+        (label: 'CH4 Duty', id: 'ch4_duty', color: const Color(0xFF66BB6A)),
       if (config.ch4FreqEnabled)
-        _legendChip('CH4 Freq', 'ch4_freq', const Color(0xFF66BB6A)),
+        (label: 'CH4 Freq', id: 'ch4_freq', color: const Color(0xFF66BB6A)),
     ];
-    final gainChips = <Widget>[
-      if (config.gainDbEnabled) _legendChip('Gain (dB)', 'gain_db', _gainColor),
+    final gainSpecs = <_LegendChipSpec>[
+      if (config.gainDbEnabled)
+        (label: 'Gain (dB)', id: 'gain_db', color: _gainColor),
     ];
+
+    // Every chip uses the width of the longest label, so the rows stay
+    // aligned regardless of the label text.
+    final allSpecs = <_LegendChipSpec>[
+      ...ch1Specs,
+      ...ch2Specs,
+      ...ch3Specs,
+      ...ch4Specs,
+      ...gainSpecs,
+    ];
+    final chipWidth = _legendChipWidth(allSpecs.map((spec) => spec.label));
+
+    List<Widget> chipsFor(List<_LegendChipSpec> specs) => [
+      for (final spec in specs)
+        _legendChip(spec.label, spec.id, spec.color, width: chipWidth),
+    ];
+
+    final ch1Chips = chipsFor(ch1Specs);
+    final ch2Chips = chipsFor(ch2Specs);
+    final ch3Chips = chipsFor(ch3Specs);
+    final ch4Chips = chipsFor(ch4Specs);
+    final gainChips = chipsFor(gainSpecs);
 
     final showCh1Probe =
         config.ch1VppEnabled ||
@@ -1264,10 +1328,41 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     return '${value.toStringAsFixed(1)}x';
   }
 
-  Widget _legendChip(String label, String id, Color color) {
+  /// Width shared by every legend chip, sized to the widest label.
+  double _legendChipWidth(Iterable<String> labels) {
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    var maxTextWidth = 0.0;
+    for (final label in labels) {
+      painter.text = TextSpan(
+        text: label,
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+      );
+      painter.layout();
+      if (painter.width > maxTextWidth) maxTextWidth = painter.width;
+    }
+    painter.dispose();
+    // 8 px horizontal padding and 1 px border per side, plus a little room
+    // for the button theme's letter spacing.
+    return (maxTextWidth + 18).ceilToDouble();
+  }
+
+  /// A clickable legend chip that toggles its plot line.
+  ///
+  /// Uses a [TextButton] so the chip shows the same mouse-over highlight as
+  /// the Time domain button in the Wave Tools panel. [width] is shared by all
+  /// chips so the legend rows stay aligned regardless of the label text.
+  Widget _legendChip(
+    String label,
+    String id,
+    Color color, {
+    required double width,
+  }) {
     final hidden = _hiddenLines.contains(id);
-    return GestureDetector(
-      onTap: () {
+    return TextButton(
+      onPressed: () {
         setState(() {
           if (hidden) {
             _hiddenLines.remove(id);
@@ -1276,26 +1371,29 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
           }
         });
       },
-      child: Container(
+      style: TextButton.styleFrom(
+        foregroundColor: hidden ? Colors.white38 : Colors.white,
+        backgroundColor: hidden
+            ? const Color(0xFF172A45).withValues(alpha: 0.3)
+            : color.withValues(alpha: 0.15),
+        minimumSize: Size(width, 0),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: hidden
-              ? const Color(0xFF172A45).withValues(alpha: 0.3)
-              : color.withValues(alpha: 0.15),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(4),
-          border: Border.all(
+          side: BorderSide(
             color: hidden
                 ? const Color(0xFF475569).withValues(alpha: 0.3)
                 : color.withValues(alpha: 0.5),
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: hidden ? FontWeight.normal : FontWeight.bold,
-            color: hidden ? Colors.white38 : Colors.white,
-          ),
+      ),
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: hidden ? FontWeight.normal : FontWeight.bold,
         ),
       ),
     );

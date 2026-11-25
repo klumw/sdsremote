@@ -43,6 +43,13 @@ class PhysicalControlPanel extends StatelessWidget {
   final ValueChanged<int>? onSoftKeyPressed;
   final VoidCallback? onMenuPressed;
   final void Function(KnobId knob, double newValue)? onKnobChanged;
+
+  /// Reports a finished knob drag as signed 30° steps.
+  ///
+  /// Positive steps turn the knob clockwise. [newValue] is the visual value
+  /// after the drag.
+  final void Function(KnobId knob, int steps, double newValue)? onKnobStepped;
+
   final void Function(KnobId knob)? onKnobTapped;
   final ValueChanged<String>? onMenuButtonPressed;
   final ValueChanged<String>? onVerticalButtonPressed;
@@ -127,6 +134,7 @@ class PhysicalControlPanel extends StatelessWidget {
     this.onSoftKeyPressed,
     this.onMenuPressed,
     this.onKnobChanged,
+    this.onKnobStepped,
     this.onKnobTapped,
     this.onMenuButtonPressed,
     this.onVerticalButtonPressed,
@@ -267,6 +275,13 @@ class PhysicalControlPanel extends StatelessWidget {
                                                     v,
                                                   )
                                                 : null,
+                                            onStepped: onKnobStepped != null
+                                                ? (steps, v) => onKnobStepped!(
+                                                    KnobId.intensityAdjust,
+                                                    steps,
+                                                    v,
+                                                  )
+                                                : null,
                                             showCounter: false,
                                             onTap: onKnobTapped != null
                                                 ? () => onKnobTapped!(
@@ -359,6 +374,18 @@ class PhysicalControlPanel extends StatelessWidget {
                                                               v,
                                                             )
                                                           : null,
+                                                      onStepped:
+                                                          onKnobStepped != null
+                                                          ? (
+                                                              steps,
+                                                              v,
+                                                            ) => onKnobStepped!(
+                                                              KnobId
+                                                                  .horizontalTime,
+                                                              steps,
+                                                              v,
+                                                            )
+                                                          : null,
                                                       showCounter: false,
                                                       invertArrows: true,
                                                       onTap:
@@ -418,6 +445,18 @@ class PhysicalControlPanel extends StatelessWidget {
                                                             ) => onKnobChanged!(
                                                               KnobId
                                                                   .horizontalPosition,
+                                                              v,
+                                                            )
+                                                          : null,
+                                                      onStepped:
+                                                          onKnobStepped != null
+                                                          ? (
+                                                              steps,
+                                                              v,
+                                                            ) => onKnobStepped!(
+                                                              KnobId
+                                                                  .horizontalPosition,
+                                                              steps,
                                                               v,
                                                             )
                                                           : null,
@@ -532,6 +571,18 @@ class PhysicalControlPanel extends StatelessWidget {
                                                             ) => onKnobChanged!(
                                                               KnobId
                                                                   .triggerLevel,
+                                                              v,
+                                                            )
+                                                          : null,
+                                                      onStepped:
+                                                          onKnobStepped != null
+                                                          ? (
+                                                              steps,
+                                                              v,
+                                                            ) => onKnobStepped!(
+                                                              KnobId
+                                                                  .triggerLevel,
+                                                              steps,
                                                               v,
                                                             )
                                                           : null,
@@ -865,6 +916,7 @@ class PhysicalControlPanel extends StatelessWidget {
     String label,
     double size, {
     ValueChanged<double>? onChanged,
+    void Function(int steps, double newValue)? onStepped,
     bool showCounter = true,
     VoidCallback? onTap,
   }) {
@@ -880,6 +932,7 @@ class PhysicalControlPanel extends StatelessWidget {
           _buildKnob(
             size,
             onChanged: onChanged,
+            onStepped: onStepped,
             showCounter: showCounter,
             onTap: onTap,
           ),
@@ -892,6 +945,7 @@ class PhysicalControlPanel extends StatelessWidget {
     double size, {
     bool enabled = true,
     ValueChanged<double>? onChanged,
+    void Function(int steps, double newValue)? onStepped,
     bool showCounter = true,
     VoidCallback? onTap,
     bool invertArrows = false,
@@ -901,6 +955,7 @@ class PhysicalControlPanel extends StatelessWidget {
       size: size,
       enabled: !isDisabled,
       onChanged: isDisabled ? null : onChanged,
+      onStepped: isDisabled ? null : onStepped,
       showCounter: showCounter,
       onTap: isDisabled ? null : onTap,
       invertArrowDirection: invertArrows,
@@ -1027,6 +1082,13 @@ class PhysicalControlPanel extends StatelessWidget {
                       v,
                     )
                   : null,
+              onStepped: onKnobStepped != null
+                  ? (steps, v) => onKnobStepped!(
+                      ch == 'CH1' ? KnobId.ch1Voltage : KnobId.ch2Voltage,
+                      steps,
+                      v,
+                    )
+                  : null,
               onTap: onKnobTapped != null
                   ? () => onKnobTapped!(
                       ch == 'CH1' ? KnobId.ch1Voltage : KnobId.ch2Voltage,
@@ -1071,6 +1133,13 @@ class PhysicalControlPanel extends StatelessWidget {
               onChanged: onKnobChanged != null
                   ? (v) => onKnobChanged!(
                       ch == 'CH1' ? KnobId.ch1Position : KnobId.ch2Position,
+                      v,
+                    )
+                  : null,
+              onStepped: onKnobStepped != null
+                  ? (steps, v) => onKnobStepped!(
+                      ch == 'CH1' ? KnobId.ch1Position : KnobId.ch2Position,
+                      steps,
                       v,
                     )
                   : null,
@@ -1159,6 +1228,10 @@ class PhysicalControlPanel extends StatelessWidget {
           onChanged: onKnobChanged != null
               ? (v) => onKnobChanged!(_voltageKnobFor(_activeChannel), v)
               : null,
+          onStepped: onKnobStepped != null
+              ? (steps, v) =>
+                    onKnobStepped!(_voltageKnobFor(_activeChannel), steps, v)
+              : null,
           onTap: onKnobTapped != null
               ? () => onKnobTapped!(_voltageKnobFor(_activeChannel))
               : null,
@@ -1212,6 +1285,10 @@ class PhysicalControlPanel extends StatelessWidget {
           showCounter: false,
           onChanged: onKnobChanged != null
               ? (v) => onKnobChanged!(_positionKnobFor(_activeChannel), v)
+              : null,
+          onStepped: onKnobStepped != null
+              ? (steps, v) =>
+                    onKnobStepped!(_positionKnobFor(_activeChannel), steps, v)
               : null,
           onTap: onKnobTapped != null
               ? () => onKnobTapped!(_positionKnobFor(_activeChannel))

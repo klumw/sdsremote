@@ -1015,7 +1015,11 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                     },
                   ),
                 ),
-                const SizedBox(width: 12),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
                 const Text(
                   'Measure phase',
                   style: TextStyle(color: Colors.white70, fontSize: 12),
@@ -1023,6 +1027,7 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                 Transform.scale(
                   scale: 0.7,
                   child: Switch(
+                    key: const ValueKey('bode_measure_phase_toggle'),
                     value: _draft.measurePhase,
                     activeThumbColor: Colors.cyanAccent,
                     onChanged: (value) => setState(
@@ -1030,6 +1035,8 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                     ),
                   ),
                 ),
+                const SizedBox(width: 20),
+                _buildOutputsOffSwitch(),
               ],
             ),
           ] else ...[
@@ -1110,51 +1117,24 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
             ),
           ],
           const SizedBox(height: 8),
-          Row(
-            children: [
-              OutlinedButton.icon(
-                key: const ValueKey('bode_output_off_toggle'),
-                onPressed: () => setState(
-                  () => _draft = _draft.copyWith(
-                    turnOffOutputsAfterSweep: !_draft.turnOffOutputsAfterSweep,
-                  ),
-                ),
-                icon: Icon(
-                  _draft.turnOffOutputsAfterSweep
-                      ? Icons.power_settings_new
-                      : Icons.power,
-                  size: 16,
-                ),
-                label: Text(
-                  _draft.turnOffOutputsAfterSweep
-                      ? 'Outputs off after sweep'
-                      : 'Outputs stay on after sweep',
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _draft.turnOffOutputsAfterSweep
-                      ? Colors.cyanAccent
-                      : Colors.orangeAccent,
-                  side: BorderSide(
-                    color: _draft.turnOffOutputsAfterSweep
-                        ? Colors.cyanAccent
-                        : Colors.orangeAccent,
-                  ),
-                ),
+          // In a frequency sweep the output switch sits next to Measure phase;
+          // an amplitude sweep has no phase row, so it keeps its own line.
+          if (_draft.mode != BodeMode.frequencySweep) ...[
+            _buildOutputsOffSwitch(),
+            const SizedBox(height: 8),
+          ],
+          FractionallySizedBox(
+            widthFactor: 0.5,
+            child: ElevatedButton.icon(
+              onPressed: ready && validation == null ? _start : null,
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('START SWEEP'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.cyan.shade800,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: ready && validation == null ? _start : null,
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('START SWEEP'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.cyan.shade800,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
           if (!ready) ...[
             const SizedBox(height: 6),
@@ -1171,6 +1151,31 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
           _buildPurposeNote(),
         ],
       ),
+    );
+  }
+
+  /// The post-sweep output switch, shown next to 'Measure phase' in a
+  /// frequency sweep and on its own in an amplitude sweep.
+  Widget _buildOutputsOffSwitch() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Outputs off after sweep',
+          style: TextStyle(color: Colors.white70, fontSize: 12),
+        ),
+        Transform.scale(
+          scale: 0.7,
+          child: Switch(
+            key: const ValueKey('bode_output_off_toggle'),
+            value: _draft.turnOffOutputsAfterSweep,
+            activeThumbColor: Colors.cyanAccent,
+            onChanged: (value) => setState(
+              () => _draft = _draft.copyWith(turnOffOutputsAfterSweep: value),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

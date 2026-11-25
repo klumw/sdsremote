@@ -826,14 +826,23 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
   }
 
   Widget _switchItem(String label, bool value, ValueChanged<bool>? onChanged) {
+    // Label on the left of the compact cyan switch; both option switches
+    // share one row via the surrounding Wrap.
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        Text(
+          label,
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        ),
         Transform.scale(
           scale: 0.7,
-          child: Switch(value: value, onChanged: onChanged),
+          child: Switch(
+            value: value,
+            activeThumbColor: Colors.cyanAccent,
+            onChanged: onChanged,
+          ),
         ),
-        Text(label, style: const TextStyle(fontSize: 12)),
       ],
     );
   }

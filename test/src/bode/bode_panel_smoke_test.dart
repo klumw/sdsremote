@@ -81,7 +81,19 @@ void main() {
     expect(find.byKey(const Key('bode-sweep-purpose')), findsOneWidget);
     expect(find.text('START SWEEP'), findsOneWidget);
     expect(find.text('CH1'), findsWidgets);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    final measurePhaseSwitch = tester.widget<Switch>(
+      find.byKey(const ValueKey('bode_measure_phase_toggle')),
+    );
+    expect(measurePhaseSwitch.value, isFalse);
+    final outputsSwitch = tester.widget<Switch>(
+      find.byKey(const ValueKey('bode_output_off_toggle')),
+    );
+    expect(outputsSwitch.value, isTrue);
+    // The output switch sits next to the Measure phase switch.
+    expect(
+      tester.getTopLeft(find.text('Outputs off after sweep')).dy,
+      closeTo(tester.getTopLeft(find.text('Measure phase')).dy, 0.5),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -236,7 +248,15 @@ void main() {
       find.byKey(const ValueKey('bode-spacing-amplitude')),
       findsOneWidget,
     );
-    expect(find.byType(Switch), findsNothing);
+    // Amplitude sweeps do not measure phase; the outputs switch stays.
+    expect(
+      find.byKey(const ValueKey('bode_measure_phase_toggle')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('bode_output_off_toggle')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const Key('bode-amplitude-sweep-purpose')),
       findsOneWidget,

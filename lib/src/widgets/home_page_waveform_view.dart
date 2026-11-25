@@ -474,6 +474,7 @@ extension _HomeWaveformView on _OsciHomePageState {
       onSoftKeyPressed: _handleSoftKeyPress,
       onMenuPressed: _handleMenuPress,
       onKnobChanged: _handleKnobChanged,
+      onKnobStepped: _handleKnobStepped,
       onKnobTapped: _handleKnobTapped,
       onMenuButtonPressed: _handleButtonPress,
       onVerticalButtonPressed: _handleButtonPress,

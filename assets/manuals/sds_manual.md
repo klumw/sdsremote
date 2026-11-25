@@ -574,7 +574,7 @@ Click the **Profiles** button in the top toolbar to open the Profiles panel. The
 **Save Area**
 
 * A text input field labeled "Create New Profile" for entering a profile name.
-* **Name restrictions**: Maximum 30 characters. Only alphanumeric characters (`a–z`, `A–Z`, `0–9`), underscores (`_`), and hyphens (`-`) are allowed.
+* **Name restrictions**: Maximum 100 characters. Only alphanumeric characters (`a–z`, `A–Z`, `0–9`), underscores (`_`), and hyphens (`-`) are allowed.
 * A **Save** button that reads the current oscilloscope configuration and stores it as an `.lss` file.
 * During the save operation (which can take up to 15 seconds for large configurations),  
   the Save button is disabled and shows a progress indicator.
@@ -2062,10 +2062,10 @@ The **Trigger** section provides four trigger mode buttons and a level knob:
 
 ### 10.6 Knob Interaction
 
-Virtual knobs support two interaction modes:
+Virtual knobs support these interaction modes:
 
-* **Drag** — Click and drag a knob up/down or left/right to adjust the value continuously.  
-  The knob rotates visually to reflect the change.
+* **Zone drag** — Press the left mouse button on or near a knob and move the mouse. The drag area is divided into three zones of half the knob size each. Moving into the first, second or third zone previews a 30°, 60° or 90° rotation; releasing the button sends exactly one, two or three knob commands. Dragging left or up turns the knob clockwise, dragging right or down turns it counter-clockwise; a horizontal drag started above the knob center or a vertical drag started right of the center is inverted. The rotation stays after release.
+* **Arrow buttons** — The up and down buttons next to a knob send one knob step per click.
 * **Tap** — Click a knob without dragging to set a specific value. This executes the knob specific tap function.
 
 ### 10.7 Event Processing

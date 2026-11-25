@@ -102,7 +102,7 @@ class _ProfilesPanelState extends State<ProfilesPanel> {
     final sortedList = _sortedFiles;
 
     return Container(
-      width: 450,
+      width: 720,
       decoration: BoxDecoration(
         color: const Color(0xFF0A192F),
         border: Border.all(color: const Color(0xFF475569)),
@@ -191,7 +191,7 @@ class _ProfilesPanelState extends State<ProfilesPanel> {
                           ),
                           child: TextField(
                             controller: _nameController,
-                            maxLength: 30,
+                            maxLength: 100,
                             inputFormatters: [
                               FilteringTextInputFormatter.allow(
                                 RegExp(r'[a-zA-Z0-9_-]'),

@@ -11,15 +11,26 @@ extension _HomeScpiEvents on _OsciHomePageState {
     String command, {
     String? errorContext,
     Duration extraProcessingDelay = Duration.zero,
+    int repeat = 1,
   }) async {
     _dismissTimelapsePlayback();
-    if (_isProcessingEvent || !_isOnline) return false;
+    if (_isProcessingEvent || !_isOnline || repeat < 1) return false;
 
     _isProcessingEvent = true;
     if (mounted) _setState(() {});
 
     try {
-      if (await _sendCommand(command)) {
+      var sent = false;
+      for (var i = 0; i < repeat; i++) {
+        if (!await _sendCommand(command)) break;
+        sent = true;
+        // Give the front panel time to consume each queued knob step before
+        // the next one arrives. The display is refreshed once after the batch.
+        if (i < repeat - 1) {
+          await Future.delayed(const Duration(milliseconds: 100));
+        }
+      }
+      if (sent) {
         // Wait for oscilloscope to process the command. Auto Setup passes a
         // longer delay because a full acquisition setup takes extra time.
         await Future.delayed(
@@ -74,6 +85,26 @@ extension _HomeScpiEvents on _OsciHomePageState {
     await _processScpiEvent(
       '\$\$SY_FP ${knob.scpiCommandNumber},$dir',
       errorContext: '${knob.name} knob',
+    );
+    _knobPreviousValues[knob] = newValue;
+  }
+
+  /// Handles a knob drag that previewed signed 30° steps.
+  ///
+  /// The steps are sent as one batch of front-panel commands: positive steps
+  /// turn clockwise (`1`), negative steps counter-clockwise (`-1`). The knob
+  /// value is synced afterwards so later arrow steps keep their direction.
+  Future<void> _handleKnobStepped(
+    KnobId knob,
+    int steps,
+    double newValue,
+  ) async {
+    if (steps == 0) return;
+    final direction = steps.isNegative ? -1 : 1;
+    await _processScpiEvent(
+      '\$\$SY_FP ${knob.scpiCommandNumber},$direction',
+      errorContext: '${knob.name} knob',
+      repeat: steps.abs(),
     );
     _knobPreviousValues[knob] = newValue;
   }

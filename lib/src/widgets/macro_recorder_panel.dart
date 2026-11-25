@@ -306,9 +306,10 @@ class _MacroRecorderPanelState extends State<MacroRecorderPanel>
 
     return Container(
       // With the print panel the recorder fills the window so the print
-      // panel can grow to the left; the file list keeps its 680 px. Without
-      // print output the recorder keeps its usual 680 px width.
-      width: showPrint ? double.infinity : 680,
+      // panel can grow to the left; the file list keeps its 720 px. Without
+      // print output the recorder keeps its usual 720 px width, matching the
+      // Device Profiles panel.
+      width: showPrint ? double.infinity : 720,
       decoration: BoxDecoration(
         color: const Color(0xFF0A192F),
         border: Border.all(color: const Color(0xFF475569)),
@@ -426,7 +427,7 @@ class _MacroRecorderPanelState extends State<MacroRecorderPanel>
                 final available = constraints.maxWidth;
                 // The file list keeps its width; the print panel fills the
                 // space to its left and follows window resizes.
-                final recorderWidth = showPrint ? 680.0 : available;
+                final recorderWidth = showPrint ? 720.0 : available;
                 final printWidth = showPrint
                     ? (available - recorderWidth - 12)
                           .clamp(0.0, double.infinity)

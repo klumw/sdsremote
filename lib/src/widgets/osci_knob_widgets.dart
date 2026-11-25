@@ -1,5 +1,6 @@
-import 'dart:math' show atan2, pi;
+import 'dart:math' show pi;
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
 
 // ===========================================================================
@@ -14,6 +15,13 @@ class KnobWithDisplay extends StatefulWidget {
   final bool showCounter;
   final VoidCallback? onTap;
 
+  /// Reports a finished zone drag as signed 30° steps.
+  ///
+  /// Positive steps turn the knob clockwise, negative steps counter-clockwise.
+  /// [newValue] is the visual value after the drag. Commands are only sent
+  /// when the mouse button is released, not while dragging.
+  final void Function(int steps, double newValue)? onStepped;
+
   /// Swaps the arrow-button steps. Scale knobs on the oscilloscope count a
   /// positive front-panel step as a decrease, so their arrows are inverted.
   final bool invertArrowDirection;
@@ -26,6 +34,7 @@ class KnobWithDisplay extends StatefulWidget {
     this.onChanged,
     this.showCounter = true,
     this.onTap,
+    this.onStepped,
     this.invertArrowDirection = false,
   });
 
@@ -42,13 +51,80 @@ class _KnobWithDisplayState extends State<KnobWithDisplay> {
     _currentValue = widget.initialValue;
   }
 
-  double _lastAngle = 0;
-  bool _isPanning = false;
+  /// Value change of one 30° knob step; one full turn is 1.0.
+  static const double _turnPerStep = 1 / 12;
 
-  double _getAngle(Offset position) {
-    final center = Offset(widget.size / 2, widget.size / 2);
-    final delta = position - center;
-    return atan2(delta.dy, delta.dx);
+  /// Maximum number of steps one drag can preview and send.
+  static const int _maxDragSteps = 3;
+
+  Offset? _dragOrigin;
+  double _dragStartValue = 0.5;
+  int _dragSteps = 0;
+
+  /// Width of one of the three horizontal or vertical drag zones.
+  ///
+  /// Three zones span 1.5× the knob size.
+  double get _zoneSize => widget.size / 2;
+
+  /// Starts the zone drag on a primary-button press on or near the knob.
+  void _startDrag(PointerDownEvent event) {
+    if (!widget.enabled || _dragOrigin != null) return;
+    if ((event.buttons & kPrimaryButton) == 0) return;
+    _dragOrigin = event.localPosition;
+    _dragStartValue = _currentValue;
+    _dragSteps = 0;
+  }
+
+  /// Previews the 30°, 60° or 90° rotation for the zone of the mouse.
+  ///
+  /// The dominant axis selects the direction. By default moving left or up
+  /// turns the knob clockwise, and moving right or down turns it
+  /// counter-clockwise. A horizontal drag started above the knob center is
+  /// inverted, as is a vertical drag started right of the center, so the
+  /// gesture matches grabbing the knob at that point. Each zone is half the
+  /// knob size wide, so the three zones span 1.5× the knob size.
+  ///
+  /// Moving back towards the press point counts the steps down again and
+  /// rotates the knob back. At the press point the preview is zero, so a
+  /// release there reports no steps and sends no commands.
+  void _updateDrag(PointerMoveEvent event) {
+    final origin = _dragOrigin;
+    if (origin == null || !widget.enabled) return;
+    final delta = event.localPosition - origin;
+    final bool horizontal = delta.dx.abs() >= delta.dy.abs();
+    final double travel = horizontal ? delta.dx.abs() : delta.dy.abs();
+    final Offset center = Offset(widget.size / 2, widget.size / 2);
+    final bool invert = horizontal
+        ? origin.dy < center.dy
+        : origin.dx > center.dx;
+    final bool towardNegative = (horizontal ? delta.dx : delta.dy) < 0;
+    final int direction = towardNegative != invert ? 1 : -1;
+    final int magnitude = travel == 0
+        ? 0
+        : (travel / _zoneSize).ceil().clamp(1, _maxDragSteps);
+    final int steps = direction * magnitude;
+    if (steps == _dragSteps) return;
+    setState(() {
+      _dragSteps = steps;
+      _currentValue = _dragStartValue + steps * _turnPerStep;
+    });
+  }
+
+  /// Ends the drag, optionally reporting the previewed steps as commands.
+  ///
+  /// A cancelled gesture restores the angle and sends nothing; a normal
+  /// release keeps the rotation and reports the steps once.
+  void _endDrag({required bool send}) {
+    if (_dragOrigin == null) return;
+    final steps = _dragSteps;
+    if (!send) {
+      setState(() => _currentValue = _dragStartValue);
+    }
+    _dragOrigin = null;
+    _dragSteps = 0;
+    if (send && steps != 0) {
+      widget.onStepped?.call(steps, _currentValue);
+    }
   }
 
   @override
@@ -80,48 +156,18 @@ class _KnobWithDisplayState extends State<KnobWithDisplay> {
                           trackColor: const Color(0xFF1E293B),
                           indicatorColor: Colors.blueAccent,
                         ),
-                        // Gesture handling layer (Listener for pan, InkWell
-                        // for tap). It only covers the knob so the arrow
-                        // buttons next to it stay tappable.
+                        // Gesture handling layer (Listener for the zone drag,
+                        // InkWell for tap). It only covers the knob so the
+                        // arrow buttons next to it stay tappable.
                         Positioned.fill(
                           child: Material(
                             color: Colors.transparent,
                             child: Listener(
                               behavior: HitTestBehavior.translucent,
-                              onPointerDown: (details) {
-                                if (!widget.enabled) return;
-                                _lastAngle = _getAngle(details.localPosition);
-                                _isPanning = true;
-                              },
-                              onPointerMove: (details) {
-                                if (!_isPanning) return;
-                                if (!widget.enabled) return;
-
-                                double currentAngle = _getAngle(
-                                  details.localPosition,
-                                );
-                                double delta = currentAngle - _lastAngle;
-
-                                // Correct for wrap around
-                                if (delta > pi) delta -= 2 * pi;
-                                if (delta < -pi) delta += 2 * pi;
-
-                                // Sensivity adjustment: Increased by 40%
-                                double newValue =
-                                    _currentValue + (delta / (2 * pi)) * 1.4;
-                                setState(() {
-                                  _currentValue = newValue;
-                                });
-                                widget.onChanged?.call(newValue);
-
-                                _lastAngle = currentAngle;
-                              },
-                              onPointerUp: (_) {
-                                _isPanning = false;
-                              },
-                              onPointerCancel: (_) {
-                                _isPanning = false;
-                              },
+                              onPointerDown: _startDrag,
+                              onPointerMove: _updateDrag,
+                              onPointerUp: (_) => _endDrag(send: true),
+                              onPointerCancel: (_) => _endDrag(send: false),
                               child: InkWell(
                                 onTap: widget.onTap,
                                 borderRadius: BorderRadius.circular(

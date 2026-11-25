@@ -405,6 +405,29 @@ void main() {
     expect(find.text('FORMULA'), findsOneWidget);
     expect(find.text('WAVEFORM ASSISTANT'), findsOneWidget);
     expect(find.byKey(const Key('arb-upload-button')), findsOneWidget);
+
+    // Each option label sits left of its switch, and both switches share one
+    // row.
+    final toggleTops = <double>[];
+    for (final label in const ['Remove DC', 'Normalize to peak']) {
+      final row = find
+          .ancestor(of: find.text(label), matching: find.byType(Row))
+          .first;
+      final toggle = find.descendant(of: row, matching: find.byType(Switch));
+      expect(toggle, findsOneWidget);
+      final toggleTopLeft = tester.getTopLeft(toggle);
+      expect(
+        tester.getTopLeft(find.text(label)).dx,
+        lessThan(toggleTopLeft.dx),
+        reason: 'the $label switch must sit right of its label',
+      );
+      toggleTops.add(toggleTopLeft.dy);
+    }
+    expect(
+      toggleTops[0],
+      closeTo(toggleTops[1], 0.5),
+      reason: 'both option switches must share one row',
+    );
     expect(tester.takeException(), isNull);
   });
 
