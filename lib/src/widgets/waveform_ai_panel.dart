@@ -120,7 +120,6 @@ class _WaveformAiPanelState extends State<WaveformAiPanel> {
                     autofocus: _chat.isOpen,
                     inputController: _input,
                     inputHistory: _chat.inputHistory,
-                    onHistorySelected: _chat.send,
                     hintText: 'Ask about the waveform or spectrum...',
                     inputBanner: _buildInputBanner(),
                     emptyStateText:

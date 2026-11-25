@@ -1,8 +1,7 @@
 /// Bounded history of the most recent user inputs of an AI chat.
 ///
-/// The chat window shows these entries behind its history button. Selecting
-/// one sends that prompt again. The behavior matches the Waveform AI
-/// assistant: the newest entry comes first, duplicate entries move to the
+/// The user browses these entries with the Up and Down arrow keys in the chat
+/// input field. The newest entry comes first, duplicate entries move to the
 /// front, and at most [maxEntries] entries are kept.
 class InputHistory {
   InputHistory({this.maxEntries = 5});

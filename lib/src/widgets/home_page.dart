@@ -323,6 +323,12 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Settings active when the panel was opened; Cancel restores them.
   ScreenSettings? _displayAdjustOriginal;
 
+  /// Whether the floating Math Setup panel is open over the waveform panel.
+  bool _showMathPanel = false;
+
+  /// Last top-left position of the floating Math panel; null centers it.
+  Offset? _mathPanelOffset;
+
   // Live screen (VNC) — four-channel instruments connected over IP only.
   //
   /// Owns the live session, its availability probe, and the last frame.
@@ -1148,7 +1154,33 @@ class _OsciHomePageState extends State<OsciHomePage>
                               ),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Center(child: _buildMainContent()),
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: Center(child: _buildMainContent()),
+                                ),
+                                // The floating Math Setup panel stays inside
+                                // the waveform panel and can be dragged there.
+                                if (_showMathPanel &&
+                                    _waveformAcquired &&
+                                    !_digitalAcquired &&
+                                    _activePanel == ActivePanel.none &&
+                                    _deviceParams != null)
+                                  Positioned.fill(
+                                    child: MathTraceFloatingPanel(
+                                      controller: _mathTraceController,
+                                      onSettingsChanged:
+                                          _mathTraceController.updateSlot,
+                                      initialOffset: _mathPanelOffset,
+                                      onMoved: (offset) =>
+                                          _mathPanelOffset = offset,
+                                      onClose: () => _setState(
+                                        () => _showMathPanel = false,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                         if (_digitalAcquired &&
@@ -1235,7 +1267,7 @@ class _OsciHomePageState extends State<OsciHomePage>
                                 ? _useCurrentWaveformAsReference
                                 : null,
                             mathTraces: _mathStatuses(),
-                            onOpenMath: () => unawaited(_openMathDialog()),
+                            onOpenMath: _toggleMathPanel,
                             onMathTraceToggled: _onMathTraceToggled,
                             histogram: _histogramSettings,
                             histogramResult: _histogramResult,

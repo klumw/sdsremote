@@ -15,7 +15,7 @@ import 'trigger_controls.dart';
 /// Settings are applied live: every edit calls [onSettingsChanged], the parent
 /// updates the controller, and the [ListenableBuilder] below refreshes the
 /// readout without an Apply step.
-class MathTraceDialog extends StatefulWidget {
+class MathTraceDialog extends StatelessWidget {
   const MathTraceDialog({
     super.key,
     required this.controller,
@@ -26,10 +26,159 @@ class MathTraceDialog extends StatefulWidget {
   final void Function(int index, MathTraceSettings settings) onSettingsChanged;
 
   @override
-  State<MathTraceDialog> createState() => _MathTraceDialogState();
+  Widget build(BuildContext context) {
+    final windowSize = MediaQuery.sizeOf(context);
+    final dialogHeight = math
+        .min(660.0, windowSize.height - 24)
+        .clamp(420.0, 660.0)
+        .toDouble();
+    return Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      backgroundColor: const Color(0xFF0B1A2F),
+      child: SizedBox(
+        width: 700,
+        height: dialogHeight,
+        child: MathTracePanel(
+          controller: controller,
+          onSettingsChanged: onSettingsChanged,
+          onClose: () => Navigator.of(context).pop(),
+        ),
+      ),
+    );
+  }
 }
 
-class _MathTraceDialogState extends State<MathTraceDialog>
+/// Floating Math Setup panel for the waveform view.
+///
+/// It stays inside the bounds of its parent and is moved by dragging the
+/// header. The parent places it after the plot in a [Stack], so the chart
+/// remains interactive outside the panel.
+class MathTraceFloatingPanel extends StatefulWidget {
+  const MathTraceFloatingPanel({
+    super.key,
+    required this.controller,
+    required this.onSettingsChanged,
+    required this.onClose,
+    this.initialOffset,
+    this.onMoved,
+    this.width = 700,
+    this.height = 660,
+  });
+
+  final MathTraceController controller;
+  final void Function(int index, MathTraceSettings settings) onSettingsChanged;
+  final VoidCallback onClose;
+
+  /// Top-left position inside the parent when the panel opens; null centers
+  /// it. The owner can keep the last position for the next open.
+  final Offset? initialOffset;
+
+  /// Reports the position after every drag so the owner can remember it.
+  final ValueChanged<Offset>? onMoved;
+
+  final double width;
+  final double height;
+
+  @override
+  State<MathTraceFloatingPanel> createState() => _MathTraceFloatingPanelState();
+}
+
+class _MathTraceFloatingPanelState extends State<MathTraceFloatingPanel> {
+  /// Gap to the parent edges so the panel border stays fully visible.
+  static const double _edgeGap = 8;
+
+  /// Top-left position inside the parent; null centers the panel.
+  late Offset? _offset = widget.initialOffset;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final panelWidth = math.min(
+          widget.width,
+          math.max(0.0, constraints.maxWidth - 2 * _edgeGap),
+        );
+        final panelHeight = math.min(
+          widget.height,
+          math.max(0.0, constraints.maxHeight - 2 * _edgeGap),
+        );
+        final maxLeft = math.max(
+          _edgeGap,
+          constraints.maxWidth - panelWidth - _edgeGap,
+        );
+        final maxTop = math.max(
+          _edgeGap,
+          constraints.maxHeight - panelHeight - _edgeGap,
+        );
+        final centered = Offset(
+          (constraints.maxWidth - panelWidth) / 2,
+          (constraints.maxHeight - panelHeight) / 2,
+        );
+        final requested = _offset ?? centered;
+        final left = requested.dx.clamp(_edgeGap, maxLeft);
+        final top = requested.dy.clamp(_edgeGap, maxTop);
+        return Stack(
+          children: [
+            Positioned(
+              left: left,
+              top: top,
+              width: panelWidth,
+              height: panelHeight,
+              child: Material(
+                key: const ValueKey('math-floating-panel'),
+                color: const Color(0xFF0B1A2F),
+                elevation: 12,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFF475569)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: MathTracePanel(
+                  controller: widget.controller,
+                  onSettingsChanged: widget.onSettingsChanged,
+                  onClose: widget.onClose,
+                  onDrag: (delta) {
+                    final next = Offset(
+                      (left + delta.dx).clamp(_edgeGap, maxLeft),
+                      (top + delta.dy).clamp(_edgeGap, maxTop),
+                    );
+                    setState(() => _offset = next);
+                    widget.onMoved?.call(next);
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Content of the Math Setup panel, shared by the popup and the floating
+/// panel inside the waveform view.
+class MathTracePanel extends StatefulWidget {
+  const MathTracePanel({
+    super.key,
+    required this.controller,
+    required this.onSettingsChanged,
+    required this.onClose,
+    this.onDrag,
+  });
+
+  final MathTraceController controller;
+  final void Function(int index, MathTraceSettings settings) onSettingsChanged;
+  final VoidCallback onClose;
+
+  /// Receives the pointer delta while the header is dragged. When null the
+  /// header is static (popup mode).
+  final ValueChanged<Offset>? onDrag;
+
+  @override
+  State<MathTracePanel> createState() => _MathTracePanelState();
+}
+
+class _MathTracePanelState extends State<MathTracePanel>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
 
@@ -51,55 +200,47 @@ class _MathTraceDialogState extends State<MathTraceDialog>
 
   @override
   Widget build(BuildContext context) {
-    final windowSize = MediaQuery.sizeOf(context);
-    final dialogHeight = math
-        .min(660.0, windowSize.height - 24)
-        .clamp(420.0, 660.0)
-        .toDouble();
-    return Dialog(
-      insetPadding: const EdgeInsets.all(12),
-      backgroundColor: const Color(0xFF0B1A2F),
-      child: SizedBox(
-        width: 700,
-        height: dialogHeight,
-        child: Column(
-          children: [
-            _buildHeader(),
-            TabBar(
-              controller: _tabs,
-              labelColor: Colors.cyanAccent,
-              unselectedLabelColor: Colors.white54,
-              indicatorColor: Colors.cyanAccent,
-              tabs: [
-                for (var i = 0; i < MathTraceController.slotCount; i++)
-                  Tab(text: 'M${i + 1}'),
-              ],
-            ),
-            Expanded(
-              child: ListenableBuilder(
-                listenable: widget.controller,
-                builder: (context, _) => TabBarView(
-                  controller: _tabs,
-                  children: [
-                    for (var i = 0; i < MathTraceController.slotCount; i++)
-                      _buildSlotTab(i),
-                  ],
-                ),
-              ),
-            ),
-            _buildFooter(),
+    return Column(
+      children: [
+        _buildHeader(),
+        TabBar(
+          controller: _tabs,
+          labelColor: Colors.cyanAccent,
+          unselectedLabelColor: Colors.white54,
+          indicatorColor: Colors.cyanAccent,
+          tabs: [
+            for (var i = 0; i < MathTraceController.slotCount; i++)
+              Tab(text: 'M${i + 1}'),
           ],
         ),
-      ),
+        Expanded(
+          child: ListenableBuilder(
+            listenable: widget.controller,
+            builder: (context, _) => TabBarView(
+              controller: _tabs,
+              children: [
+                for (var i = 0; i < MathTraceController.slotCount; i++)
+                  _buildSlotTab(i),
+              ],
+            ),
+          ),
+        ),
+        _buildFooter(),
+      ],
     );
   }
 
   Widget _buildHeader() {
-    return Container(
+    final onDrag = widget.onDrag;
+    final header = Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
       color: const Color(0xFF10233D),
       child: Row(
         children: [
+          if (onDrag != null) ...[
+            const Icon(Icons.drag_indicator, color: Colors.white38, size: 18),
+            const SizedBox(width: 4),
+          ],
           const Icon(Icons.functions, color: Color(0xFF64FFDA), size: 22),
           const SizedBox(width: 10),
           const Expanded(
@@ -126,9 +267,18 @@ class _MathTraceDialogState extends State<MathTraceDialog>
           IconButton(
             tooltip: 'Close',
             icon: const Icon(Icons.close, color: Colors.white70),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: widget.onClose,
           ),
         ],
+      ),
+    );
+    if (onDrag == null) return header;
+    return MouseRegion(
+      cursor: SystemMouseCursors.move,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanUpdate: (details) => onDrag(details.delta),
+        child: header,
       ),
     );
   }
@@ -152,7 +302,7 @@ class _MathTraceDialogState extends State<MathTraceDialog>
                 borderRadius: BorderRadius.circular(6),
               ),
             ),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: widget.onClose,
             child: const Text('Close'),
           ),
         ],
@@ -432,12 +582,14 @@ class _MathTraceDialogState extends State<MathTraceDialog>
               if (value) {
                 _update(index, settings.copyWith(autoScale: true));
               } else {
+                // Turning auto scale off starts from a neutral scale of one
+                // unit per division and zero offset.
                 _update(
                   index,
                   settings.copyWith(
                     autoScale: false,
-                    manualVdiv: result.vdiv,
-                    manualVoffset: result.voffset,
+                    manualVdiv: 1,
+                    manualVoffset: 0,
                   ),
                 );
               }

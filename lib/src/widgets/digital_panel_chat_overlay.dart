@@ -294,7 +294,6 @@ class _DigitalPanelChatOverlayState extends State<DigitalPanelChatOverlay>
                 onCancel: widget.controller.cancel,
                 voiceInput: _voice,
                 inputHistory: widget.controller.inputHistory,
-                onHistorySelected: widget.controller.send,
                 inputBanner: _buildInputBanner(),
                 hintText: 'Ask the digital panel assistant...',
                 emptyStateText:

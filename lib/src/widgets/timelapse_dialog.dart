@@ -70,8 +70,11 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
     super.dispose();
   }
 
-  /// Largest accepted interval (24 hours).
-  static const int _maxIntervalSeconds = 86400;
+  /// Smallest accepted interval, in seconds.
+  static final int _minIntervalSeconds = minTimelapseInterval.inSeconds;
+
+  /// Largest accepted interval (5 minutes), in seconds.
+  static final int _maxIntervalSeconds = maxTimelapseInterval.inSeconds;
 
   Future<void> _loadRuns() async {
     if (!mounted) return;
@@ -137,10 +140,13 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
   void _submit() {
     final seconds = int.tryParse(_interval.text.trim());
     final frames = int.tryParse(_frames.text.trim());
-    if (seconds == null || seconds < 1 || seconds > _maxIntervalSeconds) {
+    if (seconds == null ||
+        seconds < _minIntervalSeconds ||
+        seconds > _maxIntervalSeconds) {
       setState(
         () => _error =
-            'Enter a positive whole number of seconds (1–$_maxIntervalSeconds).',
+            'Enter an interval between '
+            '$_minIntervalSeconds and $_maxIntervalSeconds s.',
       );
       return;
     }
@@ -170,7 +176,8 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
     if (plan == null || plan.frameCount != frames) {
       setState(
         () => _error =
-            'Enter a positive whole number of seconds (1–$_maxIntervalSeconds).',
+            'Enter an interval between '
+            '$_minIntervalSeconds and $_maxIntervalSeconds s.',
       );
       return;
     }
@@ -182,7 +189,7 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
     final seconds = int.tryParse(_interval.text.trim());
     final frames = int.tryParse(_frames.text.trim());
     if (seconds == null ||
-        seconds < 1 ||
+        seconds < _minIntervalSeconds ||
         seconds > _maxIntervalSeconds ||
         frames == null ||
         frames < 1 ||
@@ -205,15 +212,16 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
   String? get _limitWarning {
     final seconds = int.tryParse(_interval.text.trim());
     final frames = int.tryParse(_frames.text.trim());
+    if (seconds != null &&
+        (seconds < _minIntervalSeconds || seconds > _maxIntervalSeconds)) {
+      return 'Interval must be between '
+          '$_minIntervalSeconds and $_maxIntervalSeconds s.';
+    }
     if (frames != null && frames > maxTimelapseFrames) {
       return 'Frames exceed the $maxTimelapseFrames-frame limit.';
     }
-    if (seconds == null || frames == null || seconds < 1 || frames < 1) {
+    if (seconds == null || frames == null || frames < 1) {
       return null;
-    }
-    if (seconds > maxTimelapseDuration.inSeconds) {
-      return 'Total recording time exceeds the '
-          '${maxTimelapseDuration.inHours} h limit.';
     }
     final total = Duration(seconds: seconds * frames);
     if (total > maxTimelapseDuration) {
@@ -256,9 +264,10 @@ class _TimelapseDialogState extends State<TimelapseDialog> {
             Text(
               'Captures the oscilloscope screen at a fixed interval and writes '
               'the frames as PNG files. Auto capture and the live screen are '
-              'stopped while the timelapse runs. The total recording time is '
-              'limited to ${maxTimelapseDuration.inHours} hours and each run '
-              'to $maxTimelapseFrames frames.',
+              'stopped while the timelapse runs. The interval is limited to '
+              '$_minIntervalSeconds–$_maxIntervalSeconds seconds, the total '
+              'recording time to ${maxTimelapseDuration.inHours} hours and '
+              'each run to $maxTimelapseFrames frames.',
               style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
             const SizedBox(height: 12),

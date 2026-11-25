@@ -20,7 +20,6 @@ extension _HomeChat on _OsciHomePageState {
             onCancel: _cancelChat,
             voiceInput: _aiChatVoice,
             inputHistory: _chatInputHistory.entries,
-            onHistorySelected: _onChatSendMessage,
           ),
         ),
       ],

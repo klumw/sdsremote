@@ -259,7 +259,6 @@ class _ControlPanelChatOverlayState extends State<ControlPanelChatOverlay>
                 onCancel: widget.controller.cancel,
                 voiceInput: _voice,
                 inputHistory: widget.controller.inputHistory,
-                onHistorySelected: widget.controller.send,
                 hintText: 'Ask the control panel assistant...',
                 emptyStateText:
                     'Ask me to configure the oscilloscope.\n'

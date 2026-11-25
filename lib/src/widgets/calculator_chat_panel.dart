@@ -82,7 +82,6 @@ class _CalculatorChatPanelState extends State<CalculatorChatPanel> {
                     onSendMessage: _chat.send,
                     onCancel: _chat.cancel,
                     inputHistory: _chat.inputHistory,
-                    onHistorySelected: _chat.send,
                     autofocus: _chat.isOpen,
                     inputController: _input,
                     markdownBuilders: {

@@ -83,7 +83,6 @@ class _ArbitraryWaveformChatPanelState
                           onSendMessage: _sendMessage,
                           onCancel: _chat.cancel,
                           inputHistory: _chat.inputHistory,
-                          onHistorySelected: _sendMessage,
                           autofocus: true,
                           inputController: _input,
                           useSelectionArea: false,

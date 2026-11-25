@@ -869,7 +869,6 @@ class _HelpWindowState extends State<HelpWindow>
                   onCancel: _helpChatController.cancel,
                   voiceInput: _voice,
                   inputHistory: _helpChatController.inputHistory,
-                  onHistorySelected: _helpChatController.send,
                   onLinkTap: _handleHelpChatLink,
                   hintText: 'Ask about SDS-Remote...',
                   emptyStateText:

@@ -405,9 +405,8 @@ The chat window consists of:
 
 * **Message Area** — A scrollable conversation history. User messages appear right-aligned in cyan bubbles. AI responses appear left-aligned with gray backgrounds. The area auto-scrolls as new content arrives.
 * **Streaming Indicator** — While the AI is generating a response, a pulsing cyan cursor (`▊`) might appear at the end of the message, indicating more content is coming.
-* **Input Field** — A text field at the bottom for typing messages. Press **Enter** to send (Shift+Enter for newline is not supported — text wraps automatically). Press **Arrow Up** to load the previous input into the field, and **Arrow Down** to move back towards newer inputs and finally to the draft that was in the field before browsing. Both keys browse the same history as the History Button; modifier keys keep their normal behavior.
+* **Input Field** — A text field at the bottom for typing messages. Press **Enter** to send (Shift+Enter for newline is not supported — text wraps automatically). Press **Arrow Up** to load the previous input into the field, and **Arrow Down** to move back towards newer inputs and finally to the draft that was in the field before browsing. Every AI chat window in the application browses its own input history this way; modifier keys keep their normal behavior.
 * **Capture Commands** — In the Waveform and Control Panel assistants, the short commands `record`, `update` and `snapshot` request fresh data without a model round trip.
-* **History Button** — A history icon next to the input field expands the last five user inputs. Selecting an entry sends that prompt again. It appears once the chat has at least one user input. The same history is available in the Control Panel, Waveform, Macro Recorder, Help and Calculator AI assistants.
 * **Send Button** — A paper-plane icon to the right of the input field. Disabled while the AI is generating a response.
 * **Stop Button** — While the AI is generating a response, the send button changes to a square stop button.  
   Pressing it aborts the response immediately and marks it as `terminated by user`.
@@ -1673,11 +1672,11 @@ The **Histogram** section of the Wave Tools panel contains:
 * **Source** — CH1–CH4; the histogram uses that channel's displayed samples.
 * **Bins** — number of amplitude bins (8…512).
 * **Window** — **Full record** uses the whole acquisition; **Visible view** follows the current zoom and pan window and updates while zooming or panning.
-* **Gaussian fit** — fits a Gaussian to the bin counts and overlays the curve; the fitted μ and σ are shown below the statistics.
+* **Gaussian fit** — fits a Gaussian to the bin counts and overlays the curve; the fitted μ and σ are shown below the statistics. When the least-squares fit is not valid (for example, for a sine wave, whose amplitude distribution is U-shaped), the curve is drawn **dashed** and falls back to the sample mean and standard deviation.
 
 #### Statistics
 
-The section shows the number of samples, mean, standard deviation, minimum, maximum and peak-to-peak value. With the Gaussian fit enabled, the fitted mean μ and standard deviation σ are added. The chart panel shows the channel name, the sample count and the maximum bin count.
+The section shows the number of samples, mean, standard deviation, minimum, maximum and peak-to-peak value. With the Gaussian fit enabled, the fitted mean μ and standard deviation σ are added; if no valid fit is possible, the sample mean and standard deviation are used instead and the curve is drawn dashed. The chart panel shows the channel name, the sample count and the maximum bin count.
 
 The histogram is recomputed after every acquisition and whenever the source, bins, window or Gaussian fit changes. It is a display-only analysis: it does not alter the channel data or the measurements, and it is not exported.
 
@@ -1702,7 +1701,7 @@ Click the **Export** button in the top toolbar while a waveform is displayed to 
 
 The clock icon in the bottom bar of the Control Panel, next to the automatic screen capture toggle, opens **Timelapse**:
 
-* Set the interval as a positive whole number of seconds (1–86400), the number of frames (1–1000) and the file-name prefix (max. 40 characters). The dialog shows the resulting total duration; the total recording time is limited to 24 hours. **Start** is disabled while a field is empty or either limit is exceeded.
+* Set the interval as a positive whole number of seconds (2–300), the number of frames (1–1000) and the file-name prefix (max. 40 characters). The dialog shows the resulting total duration; the total recording time is limited to 24 hours. **Start** is disabled while a field is empty or a limit is exceeded.
 * **Start** stops auto capture and the live screen and captures the oscilloscope screen at the chosen interval. Frames are written as PNG files into a timestamped run folder under `timelapse/` in the application directory, for example `timelapse/2026-10-31_14-30-05/timelapse_0001.png`.
 * A snackbar reports the current frame and offers **Stop**; the clock icon also turns into the rotating arrows indicator that stops the run.
 * The clock icon is disabled while no oscilloscope is online; a running timelapse can still be stopped if the connection drops.

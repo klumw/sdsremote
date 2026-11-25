@@ -92,6 +92,10 @@ class HistogramResult {
   final double? fitMean;
   final double? fitSigma;
 
+  /// True when [fitMean]/[fitSigma] are sample statistics used as a fallback
+  /// because no valid least-squares fit was possible.
+  final bool fitIsFallback;
+
   const HistogramResult({
     required this.binEdges,
     required this.counts,
@@ -104,6 +108,7 @@ class HistogramResult {
     required this.maxCount,
     this.fitMean,
     this.fitSigma,
+    this.fitIsFallback = false,
   });
 
   bool get hasData => sampleCount > 0;
@@ -193,6 +198,7 @@ HistogramResult? computeHistogram(
 
   double? fitMean;
   double? fitSigma;
+  var fitIsFallback = false;
   if (gaussianFit) {
     final fit = _fitGaussian(edges, counts);
     if (fit != null) {
@@ -201,6 +207,7 @@ HistogramResult? computeHistogram(
     } else {
       fitMean = mean;
       fitSigma = stdDev > 0 ? stdDev : null;
+      fitIsFallback = true;
     }
   }
 
@@ -216,6 +223,7 @@ HistogramResult? computeHistogram(
     maxCount: maxCount.toDouble(),
     fitMean: fitMean,
     fitSigma: fitSigma,
+    fitIsFallback: fitIsFallback,
   );
 }
 

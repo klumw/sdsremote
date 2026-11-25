@@ -41,6 +41,12 @@ const int maxTimelapseFrames = 1000;
 /// Maximum total recording time of one timelapse run.
 const Duration maxTimelapseDuration = Duration(hours: 24);
 
+/// Minimum interval between two timelapse frames.
+const Duration minTimelapseInterval = Duration(seconds: 2);
+
+/// Maximum interval between two timelapse frames.
+const Duration maxTimelapseInterval = Duration(seconds: 300);
+
 /// Maximum length of the sanitized file-name prefix.
 const int maxTimelapsePrefixLength = 40;
 

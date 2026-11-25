@@ -122,14 +122,11 @@ class ChatWindow extends StatefulWidget {
   /// send button while a response is running.
   final VoidCallback? onCancel;
 
-  /// Recent user inputs offered in the expandable list above the input field.
+  /// Recent user inputs, newest first.
   ///
-  /// The list stays hidden until the user taps the history button. An empty
-  /// list hides the button.
+  /// The user browses them with the Up and Down arrow keys while the input
+  /// field has focus. An empty list leaves the arrow keys untouched.
   final List<String> inputHistory;
-
-  /// Called when the user selects an entry from [inputHistory].
-  final ValueChanged<String>? onHistorySelected;
 
   /// Optional handler for taps on links inside AI answers.
   ///
@@ -166,7 +163,6 @@ class ChatWindow extends StatefulWidget {
     this.emptyStateText,
     this.onCancel,
     this.inputHistory = const [],
-    this.onHistorySelected,
     this.onLinkTap,
     this.voiceInput,
     this.inputBanner,
@@ -183,7 +179,6 @@ class _ChatWindowState extends State<ChatWindow> {
   final FocusNode _chatFocusNode = FocusNode();
   int _previousMessageCount = 0;
   int _previousLastMessageLength = 0;
-  bool _showHistory = false;
 
   /// Index into [ChatWindow.inputHistory] while the user browses it with the
   /// arrow keys, or -1 while the field shows the normal draft text.
@@ -331,7 +326,6 @@ class _ChatWindowState extends State<ChatWindow> {
     }
 
     _setChatText(history[_historyIndex]);
-    if (_showHistory) setState(() => _showHistory = false);
     return true;
   }
 
@@ -369,7 +363,6 @@ class _ChatWindowState extends State<ChatWindow> {
     final text = _chatController.text.trim();
     if (text.isEmpty || widget.isChatting || !widget.isInitialized) return;
 
-    if (_showHistory) setState(() => _showHistory = false);
     _historyIndex = -1;
     _historyDraft = '';
     _chatController.clear();
@@ -462,8 +455,6 @@ class _ChatWindowState extends State<ChatWindow> {
                     },
                   ),
           ),
-          if (_showHistory && widget.inputHistory.isNotEmpty)
-            _buildInputHistory(),
           // Optional banner directly above the input line (for example the
           // radio-button prompt of the waveform assistant).
           if (widget.inputBanner != null) widget.inputBanner!,
@@ -522,16 +513,6 @@ class _ChatWindowState extends State<ChatWindow> {
                     valueListenable: widget.voiceInput!.status,
                     builder: (context, voice, _) =>
                         _buildMicrophoneButton(voice),
-                  ),
-                if (widget.inputHistory.isNotEmpty)
-                  IconButton(
-                    tooltip: _showHistory
-                        ? 'Hide input history'
-                        : 'Show input history',
-                    icon: const Icon(Icons.history, color: Colors.white70),
-                    onPressed: widget.isChatting || !widget.isInitialized
-                        ? null
-                        : () => setState(() => _showHistory = !_showHistory),
                   ),
                 const SizedBox(width: 8),
                 if (widget.isChatting && widget.onCancel != null)
@@ -594,58 +575,6 @@ class _ChatWindowState extends State<ChatWindow> {
       onPressed: widget.isInitialized && !locked
           ? () => unawaited(binding.toggle())
           : null,
-    );
-  }
-
-  /// Expandable list of recent user inputs above the input field.
-  Widget _buildInputHistory() {
-    final enabled = !widget.isChatting && widget.isInitialized;
-    return Container(
-      constraints: const BoxConstraints(maxHeight: 190),
-      decoration: const BoxDecoration(
-        color: Color(0xFF10263D),
-        border: Border(top: BorderSide(color: Colors.white12)),
-      ),
-      child: ListView.builder(
-        shrinkWrap: true,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        itemCount: widget.inputHistory.length,
-        itemBuilder: (context, index) {
-          final entry = widget.inputHistory[index];
-          return InkWell(
-            onTap: enabled
-                ? () {
-                    setState(() => _showHistory = false);
-                    widget.onHistorySelected?.call(entry);
-                  }
-                : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.north_west,
-                    size: 14,
-                    color: enabled ? Colors.white38 : Colors.white24,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      entry,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: enabled ? Colors.white70 : Colors.white30,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 

@@ -7,7 +7,7 @@ import '../../waveform/math_trace.dart';
 /// App-side access to the four Math slots used by the Waveform Agent tool.
 ///
 /// The home page builds this adapter over the same `MathTraceController` that
-/// drives the Math Setup popup and the M1–M4 chips, so an agent change is
+/// drives the Math Setup panel and the M1–M4 chips, so an agent change is
 /// indistinguishable from a user edit in the UI.
 class MathTraceAccess {
   const MathTraceAccess({

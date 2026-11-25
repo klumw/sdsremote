@@ -118,13 +118,15 @@ class HistogramPainter extends CustomPainter {
         }
       }
       if (started) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2
-            ..color = Colors.white70,
-        );
+        final paint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Colors.white70;
+        if (histogram.fitIsFallback) {
+          _drawDashedPath(canvas, path, paint);
+        } else {
+          canvas.drawPath(path, paint);
+        }
       }
     }
 
@@ -147,6 +149,21 @@ class HistogramPainter extends CustomPainter {
       Colors.white54,
     );
     canvas.restore();
+  }
+
+  /// Draws [path] dashed: the fallback curve has no valid least-squares fit
+  /// behind it, so it is visually distinguished from a real fit.
+  void _drawDashedPath(Canvas canvas, Path path, Paint paint) {
+    const dashLength = 5.0;
+    const gapLength = 4.0;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final end = math.min(distance + dashLength, metric.length);
+        canvas.drawPath(metric.extractPath(distance, end), paint);
+        distance = end + gapLength;
+      }
+    }
   }
 
   void _drawText(Canvas canvas, String text, Offset offset, Color color) {

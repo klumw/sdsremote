@@ -73,16 +73,9 @@ extension _HomeMath on _OsciHomePageState {
     _clearHistogram();
   }
 
-  /// Opens the Math popup and refreshes it in place.
-  Future<void> _openMathDialog() async {
+  /// Toggles the floating Math Setup panel inside the waveform panel.
+  void _toggleMathPanel() {
     _mathTraceController.recomputeAll(includeHidden: true);
-    await showDialog<void>(
-      context: context,
-      builder: (_) => MathTraceDialog(
-        controller: _mathTraceController,
-        onSettingsChanged: _mathTraceController.updateSlot,
-      ),
-    );
-    if (mounted) _setState(() {});
+    _setState(() => _showMathPanel = !_showMathPanel);
   }
 }
