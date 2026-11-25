@@ -40,11 +40,13 @@ String formatSpectrumFrequencyForSpan(double hz, double span) {
   return formatSpectrumFrequency(hz);
 }
 
-/// Short label of a spectrum level unit (`dBFS`, `dBV`, `dBm`).
+/// Short label of a spectrum level unit (`dBFS`, `dBV`, `dBm`, PSD).
 String spectrumUnitLabel(SpectrumUnit unit) => switch (unit) {
   SpectrumUnit.dbfs => 'dBFS',
   SpectrumUnit.dbv => 'dBV',
   SpectrumUnit.dbm50 => 'dBm',
+  SpectrumUnit.psdDbmPerHz => 'dBm/Hz',
+  SpectrumUnit.psdV2PerHz => 'dB(V²/Hz)',
 };
 
 /// Paints the overlaid spectra, grid, axis labels and peak markers.
@@ -105,14 +107,16 @@ class SpectrumPainter extends CustomPainter {
 
     var maxDb = -200.0;
     for (final trace in traces) {
-      for (final value in trace.dbfs) {
+      for (final value in trace.levelsDb) {
         if (value.isFinite && value > maxDb) maxDb = value;
       }
     }
+    final psd = result!.settings.unit.isPsd;
     var yMax = maxDb.isFinite ? (maxDb / 10).ceil() * 10.0 : 0.0;
     if (yMax < -150) yMax = 0;
-    var yMin = yMax - 120;
-    if (yMin < -160) yMin = -160;
+    var yMin = yMax - (psd ? 140 : 120);
+    final floor = psd ? -260.0 : -160.0;
+    if (yMin < floor) yMin = floor;
     if (yMax <= yMin) yMax = yMin + 10;
 
     double mapX(double frequency) {
@@ -218,10 +222,10 @@ class SpectrumPainter extends CustomPainter {
   ) {
     final path = Path();
     var started = false;
-    for (var i = 0; i < trace.dbfs.length; i++) {
+    for (var i = 0; i < trace.levelsDb.length; i++) {
       final frequency = trace.frequenciesHz[i];
       if (useLog && frequency <= 0) continue;
-      final value = trace.dbfs[i];
+      final value = trace.levelsDb[i];
       if (!value.isFinite) continue;
       final x = mapX(frequency);
       final y = mapY(value);
@@ -272,7 +276,7 @@ class SpectrumPainter extends CustomPainter {
     for (final peak in trace.peaks) {
       if (peak.frequencyHz < xMin || peak.frequencyHz > xMax) continue;
       final x = mapX(peak.frequencyHz);
-      final y = mapY(peak.dbfs);
+      final y = mapY(peak.levelDb);
       canvas.save();
       canvas.clipRect(plot);
       canvas.drawLine(

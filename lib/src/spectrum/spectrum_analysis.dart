@@ -101,11 +101,18 @@ SpectrumTrace? _analyzeChannel(
     amplitudes[k] = magnitude * factor * amplitudeScale;
     powers[k] = squared[k] * factor * powerScale;
     dbfs[k] = _amplitudeToDbfs(amplitudes[k], fullScale);
-    levels[k] = _levelFromAmplitude(amplitudes[k], settings.unit, fullScale);
+    levels[k] = _levelFromBin(
+      amplitude: amplitudes[k],
+      power: powers[k],
+      binWidthHz: binWidthHz,
+      unit: settings.unit,
+      fullScale: fullScale,
+    );
   }
 
   final peaks = _findPeaks(
     dbfs: dbfs,
+    levels: levels,
     frequencies: frequencies,
     amplitudes: amplitudes,
     fullScale: fullScale,
@@ -134,6 +141,7 @@ SpectrumTrace? _analyzeChannel(
     resolutionHz: binWidthHz,
     frequenciesHz: frequencies,
     levelsDb: levels,
+    enbwHz: windowInfo.enbwBins * binWidthHz,
     dbfs: dbfs,
     amplitudesVpk: amplitudes,
     peaks: peaks,
@@ -143,6 +151,7 @@ SpectrumTrace? _analyzeChannel(
 
 List<SpectrumPeak> _findPeaks({
   required Float64List dbfs,
+  required Float64List levels,
   required Float64List frequencies,
   required Float64List amplitudes,
   required double fullScale,
@@ -193,7 +202,9 @@ List<SpectrumPeak> _findPeaks({
         marker: i + 1,
         frequencyHz: candidate.frequencyHz,
         amplitudeVpk: candidate.amplitudeVpk,
-        levelDb: _levelFromAmplitude(candidate.amplitudeVpk, unit, fullScale),
+        levelDb: unit.isPsd
+            ? levels[candidate.bin]
+            : _levelFromAmplitude(candidate.amplitudeVpk, unit, fullScale),
         dbfs: candidate.dbfs,
         relativeToFundamentalDb: isFundamental
             ? 0.0
@@ -415,6 +426,10 @@ double _amplitudeToDbfs(double amplitude, double fullScale) {
   return db < minSpectrumDb ? minSpectrumDb : db;
 }
 
+/// Level of an amplitude-based unit (dBFS, dBV, dBm) for a peak amplitude.
+///
+/// Kept for the peak markers, which use the parabolically interpolated peak
+/// amplitude rather than the raw bin value.
 double _levelFromAmplitude(
   double amplitude,
   SpectrumUnit unit,
@@ -428,8 +443,49 @@ double _levelFromAmplitude(
     case SpectrumUnit.dbv:
       db = 20.0 * math.log(amplitude / math.sqrt(2.0)) / math.ln10;
     case SpectrumUnit.dbm50:
-      final power = amplitude * amplitude / 2.0;
-      db = 10.0 * math.log(power / 50.0 / 1e-3) / math.ln10;
+      final sinePower = amplitude * amplitude / 2.0;
+      db = 10.0 * math.log(sinePower / 50.0 / 1e-3) / math.ln10;
+    case SpectrumUnit.psdDbmPerHz:
+    case SpectrumUnit.psdV2PerHz:
+      // PSD peaks are read from the per-bin level array instead.
+      return minSpectrumDb;
+  }
+  return db < minSpectrumDb ? minSpectrumDb : db;
+}
+
+/// Converts one FFT bin to the level of the selected [unit].
+///
+/// Amplitude-based units use the coherent-gain-corrected peak amplitude.
+/// PSD units use the one-sided bin power divided by the bin width, so the
+/// window's equivalent noise bandwidth is already contained in [power] and no
+/// additional correction is applied.
+double _levelFromBin({
+  required double amplitude,
+  required double power,
+  required double binWidthHz,
+  required SpectrumUnit unit,
+  required double fullScale,
+}) {
+  double db;
+  switch (unit) {
+    case SpectrumUnit.dbfs:
+      if (amplitude <= 0) return minSpectrumDb;
+      db = 20.0 * math.log(amplitude / fullScale) / math.ln10;
+    case SpectrumUnit.dbv:
+      if (amplitude <= 0) return minSpectrumDb;
+      db = 20.0 * math.log(amplitude / math.sqrt(2.0)) / math.ln10;
+    case SpectrumUnit.dbm50:
+      if (amplitude <= 0) return minSpectrumDb;
+      final sinePower = amplitude * amplitude / 2.0;
+      db = 10.0 * math.log(sinePower / 50.0 / 1e-3) / math.ln10;
+    case SpectrumUnit.psdDbmPerHz:
+      if (power <= 0 || binWidthHz <= 0) return minSpectrumDb;
+      final density = power / binWidthHz;
+      db = 10.0 * math.log(density / 50.0 / 1e-3) / math.ln10;
+    case SpectrumUnit.psdV2PerHz:
+      if (power <= 0 || binWidthHz <= 0) return minSpectrumDb;
+      final density = power / binWidthHz;
+      db = 10.0 * math.log(density) / math.ln10;
   }
   return db < minSpectrumDb ? minSpectrumDb : db;
 }

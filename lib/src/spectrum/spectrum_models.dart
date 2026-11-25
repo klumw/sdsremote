@@ -3,7 +3,20 @@ import 'dart:typed_data';
 import 'windows.dart';
 
 /// Unit used for the displayed spectrum levels.
-enum SpectrumUnit { dbfs, dbv, dbm50 }
+enum SpectrumUnit {
+  dbfs,
+  dbv,
+  dbm50,
+
+  /// Power spectral density in dBm per hertz (50 Ω convention).
+  psdDbmPerHz,
+
+  /// Power spectral density in dB relative to 1 V² per hertz.
+  psdV2PerHz;
+
+  /// Whether the unit is a power spectral density per hertz.
+  bool get isPsd => this == psdDbmPerHz || this == psdV2PerHz;
+}
 
 /// Configuration for one spectrum computation.
 class SpectrumSettings {
@@ -206,6 +219,11 @@ class SpectrumTrace {
   /// Level per bin in [SpectrumSettings.unit].
   final Float64List levelsDb;
 
+  /// Equivalent noise bandwidth of the window in hertz.
+  ///
+  /// Used by the power-spectral-density units and by the spectrum info line.
+  final double enbwHz;
+
   /// Level per bin in dBFS.
   final Float64List dbfs;
 
@@ -223,6 +241,7 @@ class SpectrumTrace {
     required this.resolutionHz,
     required this.frequenciesHz,
     required this.levelsDb,
+    this.enbwHz = 0,
     required this.dbfs,
     required this.amplitudesVpk,
     required this.peaks,

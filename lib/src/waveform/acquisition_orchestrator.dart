@@ -51,6 +51,8 @@ class AcquisitionOrchestrator {
     required this.resetViewMode,
     required this.resetZoom,
     required this.recomputeReferenceAnalysis,
+    required this.clearMathResults,
+    required this.recomputeMathTraces,
     required this.showError,
     required this.notify,
   });
@@ -88,6 +90,8 @@ class AcquisitionOrchestrator {
   final void Function() resetZoom;
 
   final void Function() recomputeReferenceAnalysis;
+  final void Function() clearMathResults;
+  final void Function() recomputeMathTraces;
   final void Function(String message) showError;
   final void Function() notify;
 
@@ -135,6 +139,7 @@ class AcquisitionOrchestrator {
         acquisition.historyCh3.clear();
         acquisition.historyCh4.clear();
         reference.clearAnalysis();
+        clearMathResults();
         setDeviceParams(null);
         setOnline(true);
         setWaveformAcquired(false);
@@ -198,6 +203,7 @@ class AcquisitionOrchestrator {
     acquisition.lastRawData = null;
     spectrum.clearResultSilently();
     reference.clearAnalysis();
+    clearMathResults();
     notify();
 
     try {
@@ -268,6 +274,7 @@ class AcquisitionOrchestrator {
 
       acquisition.logWaveformMeasurements();
       recomputeReferenceAnalysis();
+      recomputeMathTraces();
       if (isSpectrumView()) {
         unawaited(spectrum.recompute());
       }
@@ -323,6 +330,7 @@ class AcquisitionOrchestrator {
     acquisition.lastRawData = null;
     spectrum.clearResultSilently();
     reference.clearAnalysis();
+    clearMathResults();
     setDeviceParams(null);
     notify();
 

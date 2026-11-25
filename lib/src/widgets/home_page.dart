@@ -50,6 +50,10 @@ import '../waveform/waveform_csv_writer.dart';
 import '../data_logger/data_logger_csv_writer.dart';
 import '../waveform/waveform_models.dart';
 import '../waveform/waveform_compare.dart';
+import '../waveform/math_trace.dart';
+import '../waveform/math_trace_controller.dart';
+import '../waveform/histogram.dart';
+import '../waveform/histogram_controller.dart';
 import '../waveform/reference_waveform_controller.dart';
 import '../waveform/reference_timing.dart';
 import '../waveform/waveform_mask.dart';
@@ -108,6 +112,8 @@ import 'osci_chat_window.dart';
 import 'osci_help_window.dart';
 import 'osci_news_notification.dart';
 import 'osci_device_params_panel.dart';
+import 'math_trace_dialog.dart';
+import 'histogram_painter.dart';
 import 'digital_control_panel.dart';
 import 'digital_chart.dart';
 import 'display_adjust_panel.dart';
@@ -178,6 +184,8 @@ part 'home_page_acquisition.dart';
 part 'home_page_spectrum.dart';
 part 'home_page_snapshots.dart';
 part 'home_page_reference.dart';
+part 'home_page_math.dart';
+part 'home_page_histogram.dart';
 part 'home_page_capture_tools.dart';
 part 'home_page_save_export.dart';
 part 'home_page_screenshots.dart';
@@ -370,6 +378,12 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   DeviceParams? _deviceParams;
   bool _waveformAcquired = false;
+
+  /// Owns the Math traces M1–M4.
+  late final MathTraceController _mathTraceController;
+
+  /// Owns the amplitude histogram overlay.
+  late final HistogramController _histogramController;
 
   /// Whether the main content shows the digital (MSO) view.
   bool _digitalAcquired = false;
@@ -739,6 +753,25 @@ class _OsciHomePageState extends State<OsciHomePage>
       acquiredMeasurements: _acquiredMeasurements,
       triggerSourceChannel: () => _triggerSourceChannel,
     );
+    _mathTraceController = MathTraceController(
+      operandFor: (source) => _mathOperand(source),
+      onChanged: () {
+        if (mounted) _setState(() {});
+      },
+    );
+    _histogramController = HistogramController(
+      readChannel: (source) => switch (source) {
+        HistogramSource.ch1 => _waveformCh1,
+        HistogramSource.ch2 => _waveformCh2,
+        HistogramSource.ch3 => _waveformCh3,
+        HistogramSource.ch4 => _waveformCh4,
+      },
+      readParams: () => _deviceParams,
+      readZoom: () => _zoomState,
+      onChanged: () {
+        if (mounted) _setState(() {});
+      },
+    );
     _waveformAiController = WaveformAiController(
       chatController: _waveformChatController,
       readSettings: () => _aiSettings,
@@ -839,6 +872,8 @@ class _OsciHomePageState extends State<OsciHomePage>
       resetViewMode: () => _waveformViewMode = _WaveformViewMode.time,
       resetZoom: () => _zoomState = const ZoomState(),
       recomputeReferenceAnalysis: _recomputeReferenceAnalysis,
+      clearMathResults: () => _clearMathResults(),
+      recomputeMathTraces: () => _recomputeMathTraces(),
       showError: _showErrorSnackBar,
       notify: () => _setState(() {}),
     );
@@ -943,6 +978,8 @@ class _OsciHomePageState extends State<OsciHomePage>
     _digitalAiRefreshTimer = null;
     _digitalPanelChatController.dispose();
     _waveformChatController.dispose();
+    _mathTraceController.dispose();
+    _histogramController.dispose();
     _macroPrintController.dispose();
     _voiceInputService.status.removeListener(_onVoiceStatusChanged);
     unawaited(_voiceInputService.dispose());
@@ -1191,6 +1228,13 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onUseCurrentAsReference: _hasCurrentWaveform()
                                 ? _useCurrentWaveformAsReference
                                 : null,
+                            mathTraces: _mathStatuses(),
+                            onOpenMath: () => unawaited(_openMathDialog()),
+                            onMathTraceToggled: _onMathTraceToggled,
+                            histogram: _histogramSettings,
+                            histogramResult: _histogramResult,
+                            onHistogramSettingsChanged:
+                                _onHistogramSettingsChanged,
                             onOpenAi: _toggleWaveformAi,
                             timeDomainSelected:
                                 _effectiveWaveformViewMode ==

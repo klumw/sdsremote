@@ -43,6 +43,7 @@ extension _HomeCursorsZoom on _OsciHomePageState {
         panY: next == _waveformMinZoom ? 0.5 : null,
       );
     });
+    _recomputeHistogramAfterViewChange();
   }
 
   void _waveformZoomIn() => _onZoomFactorChanged(
@@ -206,6 +207,7 @@ extension _HomeCursorsZoom on _OsciHomePageState {
         }
       }
     });
+    _recomputeHistogramAfterViewChange();
   }
 
   void _onPanXChanged(double panX) {
@@ -219,12 +221,14 @@ extension _HomeCursorsZoom on _OsciHomePageState {
       }
       _zoomState = _zoomState.copyWith(panX: next);
     });
+    _recomputeHistogramAfterViewChange();
   }
 
   void _onPanYChanged(double panY) {
     _setState(() {
       _zoomState = _zoomState.copyWith(panY: panY);
     });
+    _recomputeHistogramAfterViewChange();
   }
 
   Widget _buildHorizontalPanSlider() {
@@ -478,5 +482,6 @@ extension _HomeCursorsZoom on _OsciHomePageState {
             .toDouble(),
       );
     });
+    _recomputeHistogramAfterViewChange();
   }
 }

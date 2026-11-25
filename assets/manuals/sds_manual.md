@@ -397,7 +397,7 @@ For every other provider, use the exact model identifier from that provider's cu
 Click the **AI Chat** button in the top toolbar to open or close the chat interface. The chat replaces the main content area ([Control Panel](#10-control-panel), Waveform, etc.) while open.  
 Your conversation history is preserved while the panel remains open; closing and reopening the chat clears the history. The trash button in the chat header clears the transcript and the AI session, so the next question starts without the previous turns.
 
-The [Help panel](#23-help-panel), the [Control Panel](#1010-ai-assistant), [Acquire Waveform](#812-ai-assistant-experimental), the [Digital Panel](#97-digital-panel-ai-assistant), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#128-ai-assistant) have their own AI assistants that work directly in those views without replacing them.
+The [Help panel](#23-help-panel), the [Control Panel](#1010-ai-assistant), [Acquire Waveform](#814-ai-assistant-experimental), the [Digital Panel](#97-digital-panel-ai-assistant), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#128-ai-assistant) have their own AI assistants that work directly in those views without replacing them.
 
 #### Interface Layout
 
@@ -464,7 +464,7 @@ The device response (for queries) is returned verbatim.
 
 When a JDS6600 or FY6900 is configured and connected, the AI Chat can also control the separate signal generator. The request must contain a signal-generator keyword: **Signal Generator**. In the AI Chat the bare word **Generator** is also accepted. For example: “Signal Generator frequency channel 1 10 kHz”. Without a keyword the AI Chat treats the request as an oscilloscope command or asks for clarification.
 
-When a signal-generator keyword is present, the AI Chat treats the request as a signal-generator command. The keyword only selects the target device; it is not a separate confirmation step. An explicit instruction such as “Signal Generator frequency channel 1 10 kHz” states the requested value, so the AI Chat applies it immediately. It supports channel 1/2, frequency, amplitude (Vpp), DC offset, waveform, duty cycle, phase and output on/off, reading the current settings and device limits, resetting both channels to safe defaults and stopping a running modulation or sweep. The Waveform assistant supports the same generator control, but requires the normal confirmation step before applying a change ([8.12 AI Assistant](#812-ai-assistant-experimental)).
+When a signal-generator keyword is present, the AI Chat treats the request as a signal-generator command. The keyword only selects the target device; it is not a separate confirmation step. An explicit instruction such as “Signal Generator frequency channel 1 10 kHz” states the requested value, so the AI Chat applies it immediately. It supports channel 1/2, frequency, amplitude (Vpp), DC offset, waveform, duty cycle, phase and output on/off, reading the current settings and device limits, resetting both channels to safe defaults and stopping a running modulation or sweep. The Waveform assistant supports the same generator control, but requires the normal confirmation step before applying a change ([8.14 AI Assistant](#814-ai-assistant-experimental)).
 
 Waveform names are validated against the active device profile. A name that the selected generator does not support is rejected with a clear message instead of being guessed. The one documented exception is the FY6900 cross-model mapping: JDS6600-only names map to the closest FY6900 preset, and PULS on channel 2 becomes RECT. The assistant reports the requested and the actual name.
 
@@ -1326,6 +1326,8 @@ The per-channel vertical settings (V/div and offset) are shown on each channel c
 * **Cursors X** — Toggle switch to show/hide vertical (time) cursor lines.
 * **Cursors Y** — Toggle switch to show/hide horizontal (voltage) cursor lines.
 * **Zoom** — Zoom out, Zoom in and Reset zoom controls for the active view (time domain or spectrum); see [8.5 Zoom and Pan](#85-zoom-and-pan).
+* **Math** — **Math Setup** opens the Math popup, and the M1–M4 chips show or hide the computed traces; see [8.10 Math Traces](#810-math-traces).
+* **Histogram** — **Show histogram** overlays the amplitude histogram on the right edge of the time-domain chart, with source, bins, window and Gaussian-fit controls; see [8.11 Histogram](#811-histogram).
 * **Reference** — **Load Reference**, **Use Current as Reference**, **Reset Offset** and **Difference**; see [8.6 Reference Waveforms](#86-reference-waveforms) and [8.8 Measurements, Difference and Mask](#88-measurements-difference-and-mask).
 
 ### 8.4 Cursor Measurements
@@ -1559,7 +1561,7 @@ If the acquisition contains fewer than 20 usable samples, or every measured peri
 | **Channel** | **All channels** overlays every acquired trace; selecting CH1–CH4 shows only that channel. &#10;The selection also determines whose peak markers, metric cards and peak table are shown. |
 | **Window** | Window function applied before the FFT: Rectangular, Hann (default), Hamming, Blackman-Harris or Flat-top.  &#10;The window fixes the trade-off between frequency resolution and leakage;  &#10;selecting Rectangular shows a leakage warning because it is only suitable for coherently sampled signals. |
 | **FFT size** | `Auto` or an explicit upper bound (4096 to 1,048,576 points). The actual size is always the largest power of two that fits the available samples. |
-| **Unit** | Level unit of the chart and peaks: **dBFS** (dB relative to the channel full scale derived from V/div), **dBV** or **dBm** into 50 Ω. |
+| **Unit** | Level unit of the chart and peaks: **dBFS** (dB relative to the channel full scale derived from V/div), **dBV**, **dBm** into 50 Ω, **dBm/Hz** (power spectral density into 50 Ω) or **dB(V²/Hz)** (power spectral density relative to 1 V²/Hz). PSD levels divide the one-sided bin power by the FFT bin width, so the window's equivalent noise bandwidth is included. |
 | **Peak markers** | Number of automatic peak markers (3, 5 or 10). Markers are labeled 1…n; marker 1 is the fundamental. |
 | **Logarithmic** | Switches the frequency axis between linear and logarithmic. In logarithmic mode the DC bin is omitted. |
 | **Zoom** | The Zoom section of the Wave Tools panel (the same Zoom out, Zoom in and Reset zoom buttons as in the time-domain view): **−** and **+** change the zoom factor, &#10;the center value shows the current factor (1.0x … 1000x) and the reset button returns to the full frequency range. |
@@ -1578,9 +1580,9 @@ The frequency axis can be stretched horizontally to make closely spaced peaks an
 #### Chart and Traces
 
 * With **All channels** selected, the chart overlays one color-coded trace per acquired channel; selecting a single channel limits the chart to that trace. In **All channels** mode the peak markers of every displayed channel are drawn; the metric cards and the peak table still describe the channel selected in the **Channel** drop-down.
-* The vertical range starts at the highest level rounded up to the next 10 dB and spans up to 120 dB.
+* The vertical range starts at the highest level rounded up to the next 10 dB and spans up to 120 dB (140 dB for the PSD units); for PSD units the floor extends further down to show low noise densities.
 * Peak markers are drawn as vertical lines with a dot and a `n  frequency` label at the peak level.
-* The info line below the controls shows channel, FFT size, sample rate, frequency resolution, the assumed full scale and the active window.
+* The info line below the controls shows channel, FFT size, sample rate, frequency resolution, the assumed full scale and the active window; with a PSD unit it also shows the window's equivalent noise bandwidth (ENBW).
 
 #### Metric Cards
 
@@ -1611,7 +1613,69 @@ The table lists the automatic markers of the selected channel with marker number
 * When the transfer is sparsely sampled, the spectrum uses the effective sample rate of the transferred record, so the frequency axis, resolution and Nyquist frequency refer to that rate.
 * The same spectrum section is included in the PDF measurement report (see [8.7 Saving Waveform Data](#87-saving-waveform-data)).
 
-### 8.10 Waveform Export
+### 8.10 Math Traces
+
+The Math feature computes up to four synthetic traces (M1–M4) from the acquired channels and the loaded reference. The Math section of the Wave Tools panel shows one color chip per slot and the **Math Setup** button, which opens the Math popup. Clicking a chip shows or hides that trace.
+
+#### Operations
+
+| Operation | Inputs | Result | Unit |
+|:----------|:-------|:-------|:-----|
+| Add, Subtract, Multiply, Divide | A and B | Point-by-point arithmetic on the common time grid | V |
+| Derivative | A | dV/dt with a centered difference inside the record and one-sided differences at the edges; optional smoothing | V/s |
+| Integral | A | Cumulative trapezoid over the actual sample intervals; optional DC removal; reset at the record start or at the trigger | V·s |
+| Square root | A | Square root of each sample; negative samples break the trace or are clamped to zero | √V |
+| Digital filter | A | Butterworth low-pass, high-pass, band-pass or band-stop with order 2…8 (cascaded biquads), cutoff validation and optional zero-phase forward-backward filtering | V |
+| Power | A = voltage, B = current | Instantaneous p(t) = v(t)·i(t) plus the average real power, RMS voltage and current, apparent power and power factor | W |
+| Equation | expression | Sandboxed per-sample expression over CH1–CH4, REF and t with whitelisted arithmetic and functions | V (inferred) |
+
+Operands A and B are any acquired analog channel (CH1–CH4) or the loaded reference (REF). A channel that was not acquired is marked *(no data)*. The REF operand follows the manual reference alignment, so a Math trace using REF matches the white reference ghost and the orange difference trace.
+
+If the two operands do not share the same sample grid, the denser trace supplies the time axis and the other one is interpolated onto it. Values outside the overlapping range are left undefined.
+
+#### Equations
+
+The equation operation evaluates a sandboxed expression once per sample. Variables are **CH1–CH4**, **REF** and **t** (seconds); constants are **pi**, **π**, **tau** and **e**. Supported arithmetic is `+ - * / ^ mod` with parentheses. Per-sample functions are `abs`, `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log10`, `log2`, `sign`, `floor`, `ceil`, `round`, `trunc`, `frac`, `min(a,b)`, `max(a,b)`, `clamp(x,low,high)`, `hypot` and `mod(a,b)`. Whole-trace functions accept a channel name: `mean(CH1)` is a scalar, `rms(CH1)` and `min(CH1)`/`max(CH1)` are scalars, and `integral(CH1)`/`derivative(CH1)` produce per-sample arrays. Assignments, lists, indexing, function definitions and unknown names are rejected with an error message. Write `*` between adjacent names, e.g. `CH1 * 2`.
+
+#### Math Popup
+
+**Math Setup** opens a popup with one tab per slot (M1–M4):
+
+* **Trace** — **Visible** switch, **Operation**, **Source A** and, for the binary operations, **Source B**. The equation operation replaces the source pickers with an expression field.
+* **Options** — **Invert**; **Smoothing** for the derivative; **Remove DC** and **Reset at** (record start or trigger) for the integral; **Negatives** (break the trace, or clamp to zero) for the square root. The digital filter adds **Type**, **Cutoff** (or **Low**/**High** for band filters), **Order** (2, 4, 6 or 8) and **Zero phase**. Cutoffs must stay below the Nyquist frequency.
+* **Scale** — **Auto scale** fits the trace to six of the eight divisions and centers it. Switch it off to enter a manual scale (unit per division) and offset.
+* **Result** — Unit, minimum, maximum, mean and the number of finite samples, plus **Reset Slot**. Power analysis adds **P avg**, **V rms**, **I rms**, **Apparent** and **Power factor**. Equation compile errors are shown here.
+
+The Math traces are recomputed automatically after every waveform acquisition, whenever a setting changes and when a reference is loaded, aligned or reset. The settings are not persisted and reset when the application is restarted.
+
+#### Display
+
+* M1–M4 use dedicated colors (teal, purple, pink and lime) that are distinct from the CH1–CH4, REF and difference-trace colors.
+* Each Math trace has its own vertical scale and offset. The graticule labels still refer to the first displayed analog channel, exactly as for channels that use a different V/div.
+* Undefined results (division by zero, the square root of a negative sample or a range where the operands do not overlap) are left as gaps; the trace is not connected across them and no spikes are drawn.
+* Math traces appear in the chart and therefore in the PDF measurement report image. They are not included in the measurement cards or in the CSV export.
+
+### 8.11 Histogram
+
+The Histogram feature draws an amplitude histogram as a panel at the right edge of the time-domain chart. It is vertically aligned with the amplitude axis of the selected channel.
+
+#### Controls
+
+The **Histogram** section of the Wave Tools panel contains:
+
+* **Show histogram** — toggles the overlay.
+* **Source** — CH1–CH4; the histogram uses that channel's displayed samples.
+* **Bins** — number of amplitude bins (8…512).
+* **Window** — **Full record** uses the whole acquisition; **Visible view** follows the current zoom and pan window and updates while zooming or panning.
+* **Gaussian fit** — fits a Gaussian to the bin counts and overlays the curve; the fitted μ and σ are shown below the statistics.
+
+#### Statistics
+
+The section shows the number of samples, mean, standard deviation, minimum, maximum and peak-to-peak value. With the Gaussian fit enabled, the fitted mean μ and standard deviation σ are added. The chart panel shows the channel name, the sample count and the maximum bin count.
+
+The histogram is recomputed after every acquisition and whenever the source, bins, window or Gaussian fit changes. It is a display-only analysis: it does not alter the channel data or the measurements, and it is not exported.
+
+### 8.12 Waveform Export
 
 Click the **Export** button in the top toolbar while a waveform is displayed to open the export dialog. Formats and options:
 
@@ -1628,7 +1692,7 @@ Click the **Export** button in the top toolbar while a waveform is displayed to 
 * VCD timestamps are normalized so the earliest sample starts at 0.
 * For external CSV data as a reference, place the file in `waveform/csv/` and use **Load Reference** ([8.6 Reference Waveforms](#86-reference-waveforms)); no separate file picker is required.
 
-### 8.11 Timelapse
+### 8.13 Timelapse
 
 The clock icon in the bottom bar of the Control Panel, next to the automatic screen capture toggle, opens **Timelapse**:
 
@@ -1644,7 +1708,7 @@ The clock icon in the bottom bar of the Control Panel, next to the automatic scr
 * The trash icon deletes a saved run after confirmation; the complete run folder is removed and cannot be restored. Runs without frames are listed but cannot be played.
 * The dialog still requires an online instrument; playback reads the locally stored PNG frames.
 
-### 8.12 AI Assistant (experimental) ⚠️
+### 8.14 AI Assistant (experimental) ⚠️
 
 The **AI Agent** button in the header of the **Wave Tools** panel opens the Waveform AI assistant.&#10;The trash button in the panel header clears the session, **always clear the session** before you start a new conversation.
 
@@ -1902,7 +1966,7 @@ While Live is active, automatic screen capture is disabled and no screenshots ar
 
 The live screen is not available over USB connections or on two-channel models.
 
-The **Timelapse** button (clock icon) sits in the bottom bar of the Control Sidebar, next to the automatic screen capture toggle, and starts or stops a timelapse run (see [8.11 Timelapse](#811-timelapse)). The same dialog lists saved runs for playback and deletion.
+The **Timelapse** button (clock icon) sits in the bottom bar of the Control Sidebar, next to the automatic screen capture toggle, and starts or stops a timelapse run (see [8.13 Timelapse](#813-timelapse)). The same dialog lists saved runs for playback and deletion.
 
 #### Brightness and Contrast
 

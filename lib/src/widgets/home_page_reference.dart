@@ -162,6 +162,7 @@ extension _HomeReference on _OsciHomePageState {
       _cacheReferenceGeometry();
     });
     _recomputeReferenceAnalysis();
+    _recomputeMathTraces();
   }
 
   /// Recomputes difference trace, deviation metrics and the mask test.
@@ -201,6 +202,7 @@ extension _HomeReference on _OsciHomePageState {
   void _onRefReset() {
     _setState(() => _refOffset = const ReferenceOffset());
     _recomputeReferenceAnalysis();
+    _recomputeMathForReferenceDrag();
   }
 
   /// Lists CSV waveform files in the waveform/csv directory and shows a
@@ -295,7 +297,7 @@ extension _HomeReference on _OsciHomePageState {
 
       final points = channels[channel]!;
 
-      final (liveFirstTime, _) = _waveformTimeBounds();
+      final (liveFirstTime, _) = _waveformChannelTimeBounds();
       final alignedPoints = _alignReferencePoints(points, liveFirstTime);
       final channelSettings = csv.metadata?.channels[channel];
 
@@ -314,6 +316,7 @@ extension _HomeReference on _OsciHomePageState {
         _cacheReferenceGeometry();
       });
       _recomputeReferenceAnalysis();
+      _recomputeMathTraces();
     } catch (e) {
       _showErrorSnackBar('Error loading reference: $e');
     }
@@ -433,10 +436,13 @@ extension _HomeReference on _OsciHomePageState {
         maxDivY: _OsciHomePageState._refMaxDivY / _zoomState.zoomFactor,
       );
     });
-    // Only the difference trace and the mask depend on the offset; skip the
-    // resampling work while both are hidden.
+    // The difference trace, the mask and REF-using Math traces depend on the
+    // offset; skip the resampling work while all of them are inactive.
     if (_diffVisible || _maskSettings.enabled) {
       _recomputeReferenceAnalysis();
+    }
+    if (_mathTraceController.usesReference) {
+      _recomputeMathForReferenceDrag();
     }
   }
 }

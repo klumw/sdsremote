@@ -3297,6 +3297,8 @@ Wave Tools panel on the right:
 - Spectrum — FFT/spectrum view; enabled when sufficient spectrum data is available. The button shares the rounded box with Time domain.
 - Cursors X and Cursors Y switches — enable the cursor pairs; drag a cursor line in the chart to move it. The cursor info panel itself is draggable.
 - Zoom out, Zoom in and Reset zoom (Zoom section) — the same buttons control the active view: in the time-domain view they zoom between 1.0x and 4.0x, in the spectrum view they zoom the frequency axis up to 1000x. Zoom out halves and Zoom in doubles the factor. In the time-domain view the mouse wheel over the chart zooms the time axis around the pointer; while zoomed, grabbing and dragging the chart pans it in both directions (grabbing a cursor line moves the cursor instead). Above 1.0x a horizontal pan slider appears below the chart and a vertical pan slider on its right edge, and the chart widens to the full waveform area.
+- Math — the M1 … M4 chips show or hide the computed traces. Math Setup opens the popup for arithmetic, derivative, integral, square root, Butterworth low-/high-/band-pass/band-stop filters, power analysis (voltage × current) and sandboxed equations over CH1–CH4 and REF.
+- Histogram — Show histogram draws the amplitude histogram on the right edge of the time-domain chart. Source (CH1–CH4), Bins, Window (full record or visible view), Gaussian fit and the statistics (mean, standard deviation, min, max, peak-to-peak) are in the Histogram section.
 - Move Reference switch — while on, drag the reference in the plot to align it; hold Shift to snap to the grid. Requires a visible REF.
 - Reset Offset — restores the reference to its loaded position; highlighted while an offset is active.
 - Difference switch — shows the live-minus-reference difference trace and, where the data overlap, the metrics RMS error, max deviation, mean error and coverage. Enabled as soon as a reference is loaded.
@@ -3305,7 +3307,7 @@ Wave Tools panel on the right:
 - The reference settings warning over the chart lists timebase, trigger delay and sample-rate mismatches; its X button (Dismiss warning) hides it until the mismatches change.
 
 Spectrum view controls after pressing Spectrum:
-- Channel (including all channels), Window, FFT size (Auto or fixed sizes), Unit, Peak markers (3, 5 or 10) and Logarithmic (log frequency axis).
+- Channel (including all channels), Window, FFT size (Auto or fixed sizes), Unit (dBFS, dBV, dBm, dBm/Hz or dB(V²/Hz)), Peak markers (3, 5 or 10) and Logarithmic (log frequency axis).
 - The Zoom section of the Wave Tools panel (the same Zoom out, Zoom in and Reset zoom buttons as in the time-domain view) zooms the frequency axis; the mouse wheel zooms and dragging pans horizontally while zoomed.
 
 Ripple & Noise dialog:

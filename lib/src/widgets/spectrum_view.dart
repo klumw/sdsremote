@@ -191,7 +191,8 @@ class _SpectrumViewState extends State<SpectrumView> {
             'fs ${formatSpectrumFrequency(detail.sampleRate)}  |  '
             'df ${formatSpectrumFrequency(detail.resolutionHz)}  |  '
             'Full scale ${detail.fullScaleVolts.toStringAsFixed(3)} V  |  '
-            'Window ${_windowLabel(settings.window)}',
+            'Window ${_windowLabel(settings.window)}'
+            '${settings.unit.isPsd ? '  |  ENBW ${formatSpectrumFrequency(detail.enbwHz)}' : ''}',
             style: const TextStyle(color: Colors.white54, fontSize: 10),
           ),
           const SizedBox(height: 8),

@@ -15,9 +15,26 @@ extension _HomeWaveformView on _OsciHomePageState {
   /// flag.
   bool get _isWaveformAnalysisAvailable => widget.debugMode;
 
-  /// First and last timestamp across all acquired channels, used to place
-  /// the cursor read-out along the visible time axis.
+  /// First and last timestamp across all acquired channels and Math traces,
+  /// used to place the cursor read-out along the visible time axis.
   (double?, double?) _waveformTimeBounds() {
+    var (tMin, tMax) = _waveformChannelTimeBounds();
+    for (final layer in _mathTraceController.layers) {
+      final points = layer.data.points;
+      if (points.isEmpty) continue;
+      final first = points.first.$1;
+      final last = points.last.$1;
+      if (tMin == null || first < tMin) tMin = first;
+      if (tMax == null || last > tMax) tMax = last;
+    }
+    return (tMin, tMax);
+  }
+
+  /// First and last timestamp across the acquired analog channels only.
+  ///
+  /// Reference loading uses this variant so a REF-derived Math trace cannot
+  /// influence where a new reference is aligned.
+  (double?, double?) _waveformChannelTimeBounds() {
     double? tMin;
     double? tMax;
     for (final data in [
@@ -241,6 +258,7 @@ extension _HomeWaveformView on _OsciHomePageState {
 
   Widget _buildWaveformView() {
     final (dataTMin, dataTMax) = _waveformTimeBounds();
+    final mathTraces = _mathTraceController.layers;
     final showZeroOriginMarker =
         (_ch1Enabled && (_waveformCh1?.points.isNotEmpty ?? false)) ||
         (_ch2Enabled && (_waveformCh2?.points.isNotEmpty ?? false)) ||
@@ -250,6 +268,7 @@ extension _HomeWaveformView on _OsciHomePageState {
         (_numChannels >= 4 &&
             _ch4Enabled &&
             (_waveformCh4?.points.isNotEmpty ?? false)) ||
+        mathTraces.any((layer) => layer.data.points.isNotEmpty) ||
         (_refVisible && (_refWaveform?.points.isNotEmpty ?? false));
     final chart = Stack(
       clipBehavior: Clip.none,
@@ -300,6 +319,7 @@ extension _HomeWaveformView on _OsciHomePageState {
                               refHighlighted: _refMoving,
                               diffTrace: _diffTrace,
                               diffVisible: _diffVisible,
+                              mathTraces: mathTraces,
                               maskBand: _maskBand,
                               maskVisible: _maskSettings.enabled,
                               maskViolations:
@@ -314,6 +334,26 @@ extension _HomeWaveformView on _OsciHomePageState {
                             child: const SizedBox.expand(),
                           ),
                         ),
+                        if (_histogramController.isVisible &&
+                            _deviceParams != null)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                painter: HistogramPainter(
+                                  result: _histogramController.result,
+                                  channel: _histogramController.settings.source,
+                                  params: _deviceParams!,
+                                  zoom: _zoomState,
+                                  gaussianFit:
+                                      _histogramController.settings.gaussianFit,
+                                  rightInset: _zoomState.zoomFactor > 1
+                                      ? 24
+                                      : 0,
+                                ),
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                          ),
                         CustomPaint(
                           painter: CursorPainter(
                             cursors: _cursorState,

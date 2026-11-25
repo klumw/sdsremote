@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../instrument/measurement.dart' show formatMeasurementValue;
@@ -26,6 +27,9 @@ class WaveformBasePainter extends CustomPainter {
   final bool refHighlighted; // draw the reference in the alignment colour
   final WaveformData? diffTrace; // live − reference on the live time axis
   final bool diffVisible;
+
+  /// Computed Math traces M1–M4, each with its own color and vertical scale.
+  final List<MathTraceLayer> mathTraces;
   final MaskBand? maskBand; // tolerance band around the reference
   final bool maskVisible;
   final List<(double, double)> maskViolations;
@@ -54,6 +58,7 @@ class WaveformBasePainter extends CustomPainter {
     this.refHighlighted = false,
     this.diffTrace,
     this.diffVisible = false,
+    this.mathTraces = const [],
     this.maskBand,
     this.maskVisible = false,
     this.maskViolations = const [],
@@ -74,11 +79,13 @@ class WaveformBasePainter extends CustomPainter {
     );
 
     final hasRef = refVisible && ref != null && ref!.points.isNotEmpty;
+    final hasMath = mathTraces.any((layer) => layer.data.points.isNotEmpty);
     final hasData =
         (ch1Enabled && ch1 != null && ch1!.points.isNotEmpty) ||
         (ch2Enabled && ch2 != null && ch2!.points.isNotEmpty) ||
         (ch3Enabled && ch3 != null && ch3!.points.isNotEmpty) ||
         (ch4Enabled && ch4 != null && ch4!.points.isNotEmpty) ||
+        hasMath ||
         hasRef;
 
     if (!hasData) {
@@ -105,6 +112,9 @@ class WaveformBasePainter extends CustomPainter {
     extendTimeRange(ch2);
     extendTimeRange(ch3);
     extendTimeRange(ch4);
+    for (final layer in mathTraces) {
+      extendTimeRange(layer.data);
+    }
     if (hasRef) extendTimeRange(ref);
     if (dataTMin == double.infinity) return;
 
@@ -229,6 +239,22 @@ class WaveformBasePainter extends CustomPainter {
       visibleTMin,
       visibleTMax,
     );
+
+    // Computed Math traces use the same per-channel mapping as CH1–CH4: each
+    // layer carries its own V/div and offset and is drawn in its own colour.
+    for (final layer in mathTraces) {
+      _drawChannel(
+        canvas,
+        size,
+        layer.data,
+        true,
+        layer.vdiv,
+        layer.voffset,
+        layer.color,
+        visibleTMin,
+        visibleTMax,
+      );
+    }
 
     // Draw reference waveform as a ghost overlay
     if (hasRef) {
@@ -882,6 +908,7 @@ class WaveformBasePainter extends CustomPainter {
         oldDelegate.refHighlighted != refHighlighted ||
         oldDelegate.diffTrace != diffTrace ||
         oldDelegate.diffVisible != diffVisible ||
+        !listEquals(oldDelegate.mathTraces, mathTraces) ||
         oldDelegate.maskBand != maskBand ||
         oldDelegate.maskVisible != maskVisible ||
         oldDelegate.maskViolations != maskViolations ||

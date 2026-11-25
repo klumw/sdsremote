@@ -19,6 +19,60 @@ Color waveformChannelColor(String channel) => switch (channel) {
   _ => const Color(0xFFFFFFFF),
 };
 
+/// Plot colours of the Math traces M1–M4.
+///
+/// Chosen outside the CH1–CH4 hues, the white reference and the orange
+/// difference trace so computed traces stay distinguishable.
+const List<Color> mathTraceColors = [
+  Color(0xFF64FFDA), // M1 — teal
+  Color(0xFFB388FF), // M2 — purple
+  Color(0xFFFF80AB), // M3 — pink
+  Color(0xFFC6FF00), // M4 — lime
+];
+
+/// One visible Math trace as passed to the waveform painter.
+class MathTraceLayer {
+  final WaveformData data;
+  final Color color;
+  final double vdiv;
+  final double voffset;
+
+  const MathTraceLayer({
+    required this.data,
+    required this.color,
+    required this.vdiv,
+    required this.voffset,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is MathTraceLayer &&
+      identical(other.data, data) &&
+      other.color == color &&
+      other.vdiv == vdiv &&
+      other.voffset == voffset;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(data), color, vdiv, voffset);
+}
+
+/// Status of one Math slot for the Wave Tools panel.
+class MathTraceStatus {
+  final String label;
+  final String summary;
+  final Color color;
+  final bool visible;
+  final bool hasData;
+
+  const MathTraceStatus({
+    required this.label,
+    required this.summary,
+    required this.color,
+    required this.visible,
+    required this.hasData,
+  });
+}
+
 /// Raw data directly after acquisition (before conversion)
 class WaveformRawData {
   final Uint8List? ch1Raw; // null if channel not active

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../waveform/waveform_compare.dart';
 import '../waveform/waveform_models.dart';
+import '../waveform/histogram.dart';
 import 'ai_assistant_button.dart';
 import 'section_frame.dart';
+import 'trigger_controls.dart';
 import 'zoom_section.dart';
 
 /// A panel that displays oscilloscope device parameters (timebase, V/div, etc.).
@@ -56,6 +58,20 @@ class DeviceParametersPanel extends StatefulWidget {
   final ComparisonMetrics? comparison;
   final VoidCallback? onUseCurrentAsReference;
 
+  /// Status of the Math traces M1–M4.
+  final List<MathTraceStatus> mathTraces;
+
+  /// Opens the Math popup.
+  final VoidCallback? onOpenMath;
+
+  /// Quick visibility toggle for one Math slot.
+  final void Function(int index, bool visible)? onMathTraceToggled;
+
+  /// Histogram overlay settings, shown only while the time view is active.
+  final HistogramSettings? histogram;
+  final HistogramResult? histogramResult;
+  final ValueChanged<HistogramSettings>? onHistogramSettingsChanged;
+
   /// Opens the Waveform AI assistant. The button is hidden when null.
   final VoidCallback? onOpenAi;
 
@@ -104,6 +120,12 @@ class DeviceParametersPanel extends StatefulWidget {
     this.onDiffToggled,
     this.comparison,
     this.onUseCurrentAsReference,
+    this.mathTraces = const [],
+    this.onOpenMath,
+    this.onMathTraceToggled,
+    this.histogram,
+    this.histogramResult,
+    this.onHistogramSettingsChanged,
     this.onOpenAi,
     this.timeDomainSelected = false,
     this.spectrumSelected = false,
@@ -276,6 +298,18 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                   ),
                   const SizedBox(height: 16),
                   const Divider(color: Color(0xFF475569), height: 24),
+                  if (widget.onOpenMath != null ||
+                      widget.mathTraces.isNotEmpty) ...[
+                    _buildMathSection(),
+                    const SizedBox(height: 16),
+                    const Divider(color: Color(0xFF475569), height: 24),
+                  ],
+                  if (widget.onHistogramSettingsChanged != null &&
+                      widget.timeDomainSelected) ...[
+                    _buildHistogramSection(),
+                    const SizedBox(height: 16),
+                    const Divider(color: Color(0xFF475569), height: 24),
+                  ],
                   _buildReferenceSection(),
                 ],
               ),
@@ -405,6 +439,169 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             Colors.orangeAccent,
             onCursorYToggled,
           ),
+        ],
+      ),
+    );
+  }
+
+  /// The Math traces: quick visibility chips for M1–M4 and the popup button.
+  Widget _buildMathSection() {
+    return SectionFrame(
+      title: 'Math',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          if (widget.mathTraces.isEmpty)
+            const Text(
+              'No math trace configured.',
+              style: TextStyle(color: Colors.white54, fontSize: 11),
+            )
+          else
+            Row(
+              children: [
+                for (var i = 0; i < widget.mathTraces.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  Expanded(child: _buildMathChip(widget.mathTraces[i], i)),
+                ],
+              ],
+            ),
+          const SizedBox(height: 8),
+          _buildActionRow(
+            icon: Icons.functions,
+            label: 'Math Setup',
+            onTap: widget.onOpenMath,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One compact M1–M4 chip; tapping it toggles the trace visibility.
+  Widget _buildMathChip(MathTraceStatus status, int index) {
+    final active = status.visible && status.hasData;
+    final color = status.hasData ? status.color : Colors.white38;
+    return Tooltip(
+      message: status.summary,
+      child: InkWell(
+        onTap: widget.onMathTraceToggled == null
+            ? null
+            : () => widget.onMathTraceToggled!(index, !status.visible),
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(
+              0xFF172A45,
+            ).withValues(alpha: active ? 0.6 : 0.3),
+            border: Border.all(
+              color: active ? status.color : const Color(0xFF475569),
+              width: 0.8,
+            ),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                status.label,
+                style: TextStyle(
+                  color: active ? Colors.white : Colors.white54,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The amplitude histogram: display switch, source/bins/window controls and
+  /// the numeric statistics of the last computation.
+  Widget _buildHistogramSection() {
+    final settings = widget.histogram;
+    if (settings == null) return const SizedBox.shrink();
+    final result = widget.histogramResult;
+    void update(HistogramSettings next) =>
+        widget.onHistogramSettingsChanged?.call(next);
+    return SectionFrame(
+      title: 'Histogram',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          _buildToggleRow(
+            'Show histogram',
+            settings.enabled,
+            Colors.cyanAccent,
+            (value) => update(settings.copyWith(enabled: value)),
+          ),
+          const SizedBox(height: 6),
+          TriggerDropdownRow<HistogramSource>(
+            label: 'Source',
+            value: settings.source,
+            items: HistogramSource.values,
+            labelOf: (source) => source.label,
+            enabled: settings.enabled,
+            onChanged: (source) {
+              if (source != null) update(settings.copyWith(source: source));
+            },
+          ),
+          TriggerIntegerRow(
+            label: 'Bins',
+            value: settings.bins,
+            enabled: settings.enabled,
+            onChanged: (bins) =>
+                update(settings.copyWith(bins: bins.clamp(8, 512))),
+          ),
+          TriggerDropdownRow<HistogramWindow>(
+            label: 'Window',
+            value: settings.window,
+            items: HistogramWindow.values,
+            labelOf: (window) => window.label,
+            enabled: settings.enabled,
+            onChanged: (window) {
+              if (window != null) update(settings.copyWith(window: window));
+            },
+          ),
+          const SizedBox(height: 6),
+          _buildToggleRow(
+            'Gaussian fit',
+            settings.gaussianFit,
+            Colors.cyanAccent,
+            (value) => update(settings.copyWith(gaussianFit: value)),
+          ),
+          if (result != null && result.hasData) ...[
+            const SizedBox(height: 6),
+            _paramRow('Samples', '${result.sampleCount}'),
+            _paramRow('Mean', _fmtSi(result.mean, 'V')),
+            _paramRow('Std dev', _fmtSi(result.stdDev, 'V')),
+            _paramRow('Min', _fmtSi(result.min, 'V')),
+            _paramRow('Max', _fmtSi(result.max, 'V')),
+            _paramRow('Pk-pk', _fmtSi(result.peakToPeak, 'V')),
+            if (settings.gaussianFit &&
+                result.fitMean != null &&
+                result.fitSigma != null) ...[
+              _paramRow('Fit μ', _fmtSi(result.fitMean!, 'V')),
+              _paramRow('Fit σ', _fmtSi(result.fitSigma!, 'V')),
+            ],
+          ] else if (settings.enabled) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'No histogram data.',
+              style: TextStyle(color: Colors.white54, fontSize: 11),
+            ),
+          ],
         ],
       ),
     );
