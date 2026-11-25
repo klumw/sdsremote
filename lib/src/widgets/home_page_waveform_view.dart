@@ -208,6 +208,9 @@ extension _HomeWaveformView on _OsciHomePageState {
                     onLogFrequencyChanged: (value) =>
                         _setState(() => _spectrumLogFrequency = value),
                     plotKey: _spectrumKey,
+                    cursors: _spectrumCursorState,
+                    onCursorsChanged: (cursors) =>
+                        _setState(() => _spectrumCursorState = cursors),
                   ),
           ),
         ],

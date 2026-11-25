@@ -49,6 +49,153 @@ String spectrumUnitLabel(SpectrumUnit unit) => switch (unit) {
   SpectrumUnit.psdV2PerHz => 'dB(V²/Hz)',
 };
 
+/// Plot rectangle and visible axis ranges of one spectrum frame.
+///
+/// Shared by [SpectrumPainter], the cursor overlay and the chart gestures so
+/// that a cursor line, its readout and the hit area use one mapping.
+class SpectrumPlotGeometry {
+  const SpectrumPlotGeometry({
+    required this.plot,
+    required this.traces,
+    required this.unit,
+    required this.logFrequency,
+    required this.xMin,
+    required this.xMax,
+    required this.yMin,
+    required this.yMax,
+  });
+
+  final Rect plot;
+  final List<SpectrumTrace> traces;
+  final SpectrumUnit unit;
+  final bool logFrequency;
+  final double xMin;
+  final double xMax;
+  final double yMin;
+  final double yMax;
+
+  double get xSpan => xMax - xMin;
+  double get ySpan => yMax - yMin;
+
+  /// Frequency at a horizontal fraction (0 = left, 1 = right).
+  double frequencyAtFraction(double fraction) {
+    final value = fraction.clamp(0.0, 1.0).toDouble();
+    if (logFrequency && xMin > 0 && xMax > xMin) {
+      final logMin = math.log(xMin);
+      final logMax = math.log(xMax);
+      return math.exp(logMin + value * (logMax - logMin));
+    }
+    return xMin + value * xSpan;
+  }
+
+  /// Level at a vertical fraction (0 = top, 1 = bottom).
+  double levelAtFraction(double fraction) {
+    final value = fraction.clamp(0.0, 1.0).toDouble();
+    return yMax - value * ySpan;
+  }
+
+  /// Screen x of a frequency; frequencies outside the visible range map
+  /// outside the plot so the trace can be clipped exactly like before.
+  double screenXForFrequency(double frequency) {
+    if (logFrequency && xMin > 0 && xMax > xMin) {
+      final logMin = math.log(xMin);
+      final logMax = math.log(xMax);
+      return plot.left +
+          (math.log(math.max(frequency, xMin)) - logMin) /
+              (logMax - logMin) *
+              plot.width;
+    }
+    return plot.left + (frequency - xMin) / xSpan * plot.width;
+  }
+
+  /// Horizontal fraction of a frequency, clamped to the plot.
+  double fractionForFrequency(double frequency) =>
+      ((screenXForFrequency(frequency) - plot.left) / plot.width)
+          .clamp(0.0, 1.0)
+          .toDouble();
+
+  /// Screen y of a level, clamped to the plot like the old mapY.
+  double screenYForLevel(double level) {
+    final fraction = ((yMax - level) / ySpan).clamp(0.0, 1.0);
+    return plot.top + fraction * plot.height;
+  }
+
+  double fractionForLevel(double level) =>
+      ((yMax - level) / ySpan).clamp(0.0, 1.0).toDouble();
+
+  double screenXForFraction(double fraction) =>
+      plot.left + fraction.clamp(0.0, 1.0) * plot.width;
+
+  double screenYForFraction(double fraction) =>
+      plot.top + fraction.clamp(0.0, 1.0) * plot.height;
+
+  double fractionForScreenX(double x) =>
+      ((x - plot.left) / plot.width).clamp(0.0, 1.0).toDouble();
+
+  double fractionForScreenY(double y) =>
+      ((y - plot.top) / plot.height).clamp(0.0, 1.0).toDouble();
+}
+
+/// Computes the plot rectangle and the visible frequency/level ranges.
+///
+/// Returns `null` when there is nothing to draw or the chart is too small.
+SpectrumPlotGeometry? computeSpectrumPlotGeometry({
+  required Size size,
+  required SpectrumResult? result,
+  required String detailChannel,
+  required bool showAllChannels,
+  required bool logFrequency,
+  required SpectrumViewport viewport,
+}) {
+  final allTraces = result?.traces ?? const <SpectrumTrace>[];
+  if (allTraces.isEmpty) return null;
+  final detail = result!.traceFor(detailChannel);
+  final traces = showAllChannels ? allTraces : <SpectrumTrace>[?detail];
+  if (traces.isEmpty) return null;
+
+  final plot = Rect.fromLTWH(
+    spectrumPlotLeftPadding,
+    spectrumPlotTopPadding,
+    size.width - spectrumPlotLeftPadding - spectrumPlotRightPadding,
+    size.height - spectrumPlotTopPadding - spectrumPlotBottomPadding,
+  );
+  if (plot.width < 20 || plot.height < 20) return null;
+
+  final axis = spectrumAxisRange(traces, logFrequency);
+  if (!axis.isValid) return null;
+  final (xMin, xMax) = viewport.visibleRange(
+    fullMin: axis.min,
+    fullMax: axis.max,
+    log: axis.log,
+  );
+  if (xMax <= xMin) return null;
+
+  var maxDb = -200.0;
+  for (final trace in traces) {
+    for (final value in trace.levelsDb) {
+      if (value.isFinite && value > maxDb) maxDb = value;
+    }
+  }
+  final psd = result.settings.unit.isPsd;
+  var yMax = maxDb.isFinite ? (maxDb / 10).ceil() * 10.0 : 0.0;
+  if (yMax < -150) yMax = 0;
+  var yMin = yMax - (psd ? 140 : 120);
+  final floor = psd ? -260.0 : -160.0;
+  if (yMin < floor) yMin = floor;
+  if (yMax <= yMin) yMax = yMin + 10;
+
+  return SpectrumPlotGeometry(
+    plot: plot,
+    traces: traces,
+    unit: result.settings.unit,
+    logFrequency: axis.log,
+    xMin: xMin,
+    xMax: xMax,
+    yMin: yMin,
+    yMax: yMax,
+  );
+}
+
 /// Paints the overlaid spectra, grid, axis labels and peak markers.
 class SpectrumPainter extends CustomPainter {
   SpectrumPainter({
@@ -77,64 +224,26 @@ class SpectrumPainter extends CustomPainter {
       Paint()..color = AppColors.panelBackground,
     );
 
-    final allTraces = result?.traces ?? const <SpectrumTrace>[];
-    if (allTraces.isEmpty) return;
-    final detail = result!.traceFor(detailChannel);
-    final traces = showAllChannels ? allTraces : <SpectrumTrace>[?detail];
-    if (traces.isEmpty) return;
-
-    const double left = spectrumPlotLeftPadding;
-    const double right = spectrumPlotRightPadding;
-    const double top = spectrumPlotTopPadding;
-    const double bottom = spectrumPlotBottomPadding;
-    final plot = Rect.fromLTWH(
-      left,
-      top,
-      size.width - left - right,
-      size.height - top - bottom,
+    final geometry = computeSpectrumPlotGeometry(
+      size: size,
+      result: result,
+      detailChannel: detailChannel,
+      showAllChannels: showAllChannels,
+      logFrequency: logFrequency,
+      viewport: viewport,
     );
-    if (plot.width < 20 || plot.height < 20) return;
+    if (geometry == null) return;
 
-    final axis = spectrumAxisRange(traces, logFrequency);
-    if (!axis.isValid) return;
-    final (xMin, xMax) = viewport.visibleRange(
-      fullMin: axis.min,
-      fullMax: axis.max,
-      log: axis.log,
-    );
-    final useLog = axis.log;
-    if (xMax <= xMin) return;
+    final plot = geometry.plot;
+    final traces = geometry.traces;
+    final useLog = geometry.logFrequency;
+    final xMin = geometry.xMin;
+    final xMax = geometry.xMax;
+    final yMin = geometry.yMin;
+    final yMax = geometry.yMax;
 
-    var maxDb = -200.0;
-    for (final trace in traces) {
-      for (final value in trace.levelsDb) {
-        if (value.isFinite && value > maxDb) maxDb = value;
-      }
-    }
-    final psd = result!.settings.unit.isPsd;
-    var yMax = maxDb.isFinite ? (maxDb / 10).ceil() * 10.0 : 0.0;
-    if (yMax < -150) yMax = 0;
-    var yMin = yMax - (psd ? 140 : 120);
-    final floor = psd ? -260.0 : -160.0;
-    if (yMin < floor) yMin = floor;
-    if (yMax <= yMin) yMax = yMin + 10;
-
-    double mapX(double frequency) {
-      if (useLog) {
-        final logMin = math.log(xMin);
-        final logMax = math.log(xMax);
-        return plot.left +
-            (math.log(math.max(frequency, xMin)) - logMin) /
-                (logMax - logMin) *
-                plot.width;
-      }
-      return plot.left + (frequency - xMin) / (xMax - xMin) * plot.width;
-    }
-
-    double mapY(double db) {
-      final clamped = db < yMin ? yMin : (db > yMax ? yMax : db);
-      return plot.top + (yMax - clamped) / (yMax - yMin) * plot.height;
-    }
+    double mapX(double frequency) => geometry.screenXForFrequency(frequency);
+    double mapY(double db) => geometry.screenYForLevel(db);
 
     _drawGrid(canvas, plot, xMin, xMax, yMin, yMax, useLog, mapX, mapY);
 

@@ -306,6 +306,43 @@ extension _HomeCursorsZoom on _OsciHomePageState {
     });
   }
 
+  /// Cursor state of the view currently shown in the waveform area.
+  CursorState get _activeCursorState =>
+      _isSpectrumViewActive ? _spectrumCursorState : _cursorState;
+
+  void _onSpectrumCursorXToggled(bool enabled) {
+    _setState(() {
+      _spectrumCursorState = _spectrumCursorState.copyWith(
+        cursorsXEnabled: enabled,
+      );
+    });
+  }
+
+  void _onSpectrumCursorYToggled(bool enabled) {
+    _setState(() {
+      _spectrumCursorState = _spectrumCursorState.copyWith(
+        cursorsYEnabled: enabled,
+      );
+    });
+  }
+
+  /// Routes the Wave Tools cursor switches to the active view.
+  void _onActiveCursorXToggled(bool enabled) {
+    if (_isSpectrumViewActive) {
+      _onSpectrumCursorXToggled(enabled);
+    } else {
+      _onCursorXToggled(enabled);
+    }
+  }
+
+  void _onActiveCursorYToggled(bool enabled) {
+    if (_isSpectrumViewActive) {
+      _onSpectrumCursorYToggled(enabled);
+    } else {
+      _onCursorYToggled(enabled);
+    }
+  }
+
   void _onCursorXToggled(bool enabled) {
     _setState(() {
       _cursorState = _cursorState.copyWith(cursorsXEnabled: enabled);

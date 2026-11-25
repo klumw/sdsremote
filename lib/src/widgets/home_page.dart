@@ -422,6 +422,10 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   // Cursors
   CursorState _cursorState = const CursorState();
+
+  /// Frequency/level cursors of the spectrum view, kept separate so the
+  /// Wave Tools switches can follow the active view.
+  CursorState _spectrumCursorState = const CursorState();
   int? _draggingCursorIndex; // 0=cursorX1, 1=cursorX2, 2=cursorY1, 3=cursorY2
   bool _draggingCursorInfo = false;
 
@@ -1202,16 +1206,16 @@ class _OsciHomePageState extends State<OsciHomePage>
                             ch4Enabled: _ch4Enabled,
                             channelCount: _numChannels,
                             isOnline: _isOnline,
-                            cursorsXEnabled: _cursorState.cursorsXEnabled,
-                            cursorsYEnabled: _cursorState.cursorsYEnabled,
+                            cursorsXEnabled: _activeCursorState.cursorsXEnabled,
+                            cursorsYEnabled: _activeCursorState.cursorsYEnabled,
                             zoomFactor: _activeZoomFactor,
                             maxZoom: _activeMaxZoom,
                             onZoomOut: _activeZoomOut,
                             onZoomIn: _activeZoomIn,
                             onZoomReset: _activeZoomReset,
                             onChannelToggle: _onDeviceParamChannelToggle,
-                            onCursorXToggled: _onCursorXToggled,
-                            onCursorYToggled: _onCursorYToggled,
+                            onCursorXToggled: _onActiveCursorXToggled,
+                            onCursorYToggled: _onActiveCursorYToggled,
                             refVisible: _refVisible,
                             refLabel: _refFileName != null ? 'REF' : null,
                             referenceTimingNote: _referenceTimingNote,

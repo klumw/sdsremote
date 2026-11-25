@@ -1323,8 +1323,8 @@ The per-channel vertical settings (V/div and offset) are shown on each channel c
 **Controls**
 
 * **Time domain** and **Spectrum** — View buttons in a rounded box directly below the channel chips; they switch the chart between the time-domain and the spectrum view (see [8.9 Spectrum Analysis](#89-spectrum-analysis)).
-* **Cursors X** — Toggle switch to show/hide vertical (time) cursor lines.
-* **Cursors Y** — Toggle switch to show/hide horizontal (voltage) cursor lines.
+* **Cursors X** — Toggle switch for the vertical cursors of the active view: time in the time-domain chart, frequency in the Spectrum chart.
+* **Cursors Y** — Toggle switch for the horizontal cursors of the active view: voltage in the time-domain chart, level in the Spectrum chart.
 * **Zoom** — Zoom out, Zoom in and Reset zoom controls for the active view (time domain or spectrum); see [8.5 Zoom and Pan](#85-zoom-and-pan).
 * **Math** — **Math Setup** opens the Math popup, and the M1–M4 chips show or hide the computed traces; see [8.10 Math Traces](#810-math-traces).
 * **Histogram** — **Show histogram** overlays the amplitude histogram on the right edge of the time-domain chart, with source, bins, window and Gaussian-fit controls; see [8.11 Histogram](#811-histogram).
@@ -1583,6 +1583,12 @@ The frequency axis can be stretched horizontally to make closely spaced peaks an
 * The vertical range starts at the highest level rounded up to the next 10 dB and spans up to 120 dB (140 dB for the PSD units); for PSD units the floor extends further down to show low noise densities.
 * Peak markers are drawn as vertical lines with a dot and a `n  frequency` label at the peak level.
 * The info line below the controls shows channel, FFT size, sample rate, frequency resolution, the assumed full scale and the active window; with a PSD unit it also shows the window's equivalent noise bandwidth (ENBW).
+
+#### Cursors
+
+The **Cursors X** and **Cursors Y** switches in the Wave Tools panel follow the active view. In the Spectrum view, X cursors are vertical frequency markers and Y cursors are horizontal level markers. Drag a cursor line to move it; the info panel shows **F1**, **F2** and **ΔF** for the X cursors and **L1**, **L2** and **ΔL** for the Y cursors, in the unit selected under **Unit**. The info panel itself can be dragged.
+
+Cursor positions are kept separately for the time-domain and spectrum views, so switching views restores each view's own cursor state.
 
 #### Metric Cards
 

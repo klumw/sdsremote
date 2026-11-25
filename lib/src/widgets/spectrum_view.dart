@@ -9,7 +9,9 @@ import '../spectrum/spectrum_viewport.dart';
 import '../spectrum/windows.dart';
 import '../waveform/clock_detection.dart'
     show fftTargetPeriodsOnScreen, minSpectrumSignalVpp;
-import '../waveform/waveform_models.dart' show waveformChannelColor;
+import '../waveform/waveform_models.dart'
+    show CursorState, waveformChannelColor;
+import 'spectrum_cursor_painter.dart';
 import 'spectrum_painter.dart';
 import 'section_frame.dart';
 
@@ -33,6 +35,8 @@ class SpectrumView extends StatefulWidget {
     required this.onLogFrequencyChanged,
     this.channelNotices = const [],
     this.plotKey,
+    this.cursors = const CursorState(),
+    this.onCursorsChanged,
   });
 
   final SpectrumResult? result;
@@ -67,12 +71,23 @@ class SpectrumView extends StatefulWidget {
 
   final GlobalKey? plotKey;
 
+  /// Frequency/level cursors shown over the spectrum chart.
+  ///
+  /// The state is owned by the parent so it survives switching between the
+  /// time-domain and spectrum views.
+  final CursorState cursors;
+
+  /// Reports every cursor change: line drags, info-panel drags and resets.
+  final ValueChanged<CursorState>? onCursorsChanged;
+
   @override
   State<SpectrumView> createState() => _SpectrumViewState();
 }
 
 class _SpectrumViewState extends State<SpectrumView> {
   bool _dragging = false;
+  SpectrumCursorHit _hoveredCursor = SpectrumCursorHit.none;
+  SpectrumCursorHit _dragCursor = SpectrumCursorHit.none;
 
   SpectrumViewport get viewport => widget.viewport;
 
@@ -95,11 +110,127 @@ class _SpectrumViewState extends State<SpectrumView> {
     if (!identical(oldWidget.result, widget.result) ||
         oldWidget.logFrequency != widget.logFrequency) {
       _dragging = false;
+      _dragCursor = SpectrumCursorHit.none;
+      _hoveredCursor = SpectrumCursorHit.none;
     }
   }
 
   void _panBy(double visibleFraction) {
     widget.onViewportChanged(viewport.panBy(visibleFraction));
+  }
+
+  MouseCursor get _mouseCursor {
+    switch (_hoveredCursor) {
+      case SpectrumCursorHit.panel:
+        return SystemMouseCursors.move;
+      case SpectrumCursorHit.x1:
+      case SpectrumCursorHit.x2:
+        return SystemMouseCursors.resizeColumn;
+      case SpectrumCursorHit.y1:
+      case SpectrumCursorHit.y2:
+        return SystemMouseCursors.resizeRow;
+      case SpectrumCursorHit.none:
+        return viewport.isZoomed
+            ? (_dragging
+                  ? SystemMouseCursors.grabbing
+                  : SystemMouseCursors.grab)
+            : SystemMouseCursors.basic;
+    }
+  }
+
+  void _onChartHover(PointerHoverEvent event, SpectrumPlotGeometry? geometry) {
+    if (geometry == null) return;
+    final hit = hitTestSpectrumCursor(
+      position: event.localPosition,
+      geometry: geometry,
+      cursors: widget.cursors,
+    );
+    if (hit != _hoveredCursor) {
+      setState(() => _hoveredCursor = hit);
+    }
+  }
+
+  void _onChartExit() {
+    if (_hoveredCursor != SpectrumCursorHit.none) {
+      setState(() => _hoveredCursor = SpectrumCursorHit.none);
+    }
+  }
+
+  void _onChartPanStart(
+    DragStartDetails details,
+    SpectrumPlotGeometry? geometry,
+  ) {
+    if (geometry == null) return;
+    final hit = hitTestSpectrumCursor(
+      position: details.localPosition,
+      geometry: geometry,
+      cursors: widget.cursors,
+    );
+    if (hit != SpectrumCursorHit.none) {
+      setState(() {
+        _dragCursor = hit;
+        _hoveredCursor = hit;
+      });
+      return;
+    }
+    if (viewport.isZoomed) {
+      setState(() => _dragging = true);
+    }
+  }
+
+  void _onChartPanUpdate(
+    DragUpdateDetails details,
+    SpectrumPlotGeometry? geometry,
+  ) {
+    if (geometry == null) return;
+    if (_dragCursor != SpectrumCursorHit.none) {
+      _dragCursorTo(details.localPosition, details.delta, geometry);
+      return;
+    }
+    if (_dragging) {
+      _panBy(-details.delta.dx / geometry.plot.width);
+    }
+  }
+
+  void _dragCursorTo(
+    Offset position,
+    Offset delta,
+    SpectrumPlotGeometry geometry,
+  ) {
+    final current = widget.cursors;
+    final next = switch (_dragCursor) {
+      SpectrumCursorHit.panel => current.copyWith(
+        cursorInfoOffset: clampSpectrumCursorInfoOffset(
+          current.cursorInfoOffset + delta,
+          geometry,
+          current,
+        ),
+      ),
+      SpectrumCursorHit.x1 => current.copyWith(
+        cursorX1: geometry.fractionForScreenX(position.dx),
+      ),
+      SpectrumCursorHit.x2 => current.copyWith(
+        cursorX2: geometry.fractionForScreenX(position.dx),
+      ),
+      SpectrumCursorHit.y1 => current.copyWith(
+        cursorY1: geometry.fractionForScreenY(position.dy),
+      ),
+      SpectrumCursorHit.y2 => current.copyWith(
+        cursorY2: geometry.fractionForScreenY(position.dy),
+      ),
+      SpectrumCursorHit.none => null,
+    };
+    if (next != null) {
+      widget.onCursorsChanged?.call(next);
+    }
+  }
+
+  void _onChartPanEnd() {
+    if (!_dragging && _dragCursor == SpectrumCursorHit.none) return;
+    setState(() {
+      _dragging = false;
+      _dragCursor = SpectrumCursorHit.none;
+    });
   }
 
   void _handlePointerSignal(
@@ -459,44 +590,61 @@ class _SpectrumViewState extends State<SpectrumView> {
                 spectrumPlotLeftPadding -
                 spectrumPlotRightPadding,
           );
+          final geometry = computeSpectrumPlotGeometry(
+            size: Size(constraints.maxWidth, constraints.maxHeight),
+            result: result,
+            detailChannel: detail?.channel ?? selectedChannel,
+            showAllChannels: showAllChannels,
+            logFrequency: logFrequency,
+            viewport: viewport,
+          );
+          final showCursors =
+              geometry != null &&
+              (widget.cursors.cursorsXEnabled ||
+                  widget.cursors.cursorsYEnabled);
           return MouseRegion(
-            cursor: viewport.isZoomed
-                ? (_dragging
-                      ? SystemMouseCursors.grabbing
-                      : SystemMouseCursors.grab)
-                : SystemMouseCursors.basic,
+            cursor: _mouseCursor,
+            onHover: (event) => _onChartHover(event, geometry),
+            onExit: (_) => _onChartExit(),
             child: Listener(
               onPointerSignal: (event) =>
                   _handlePointerSignal(event, plotWidth, axis),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: viewport.isZoomed
-                    ? (_) => setState(() => _dragging = true)
-                    : null,
-                onHorizontalDragUpdate: viewport.isZoomed
-                    ? (details) => _panBy(-details.delta.dx / plotWidth)
-                    : null,
-                onHorizontalDragEnd: viewport.isZoomed
-                    ? (_) => setState(() => _dragging = false)
-                    : null,
-                onHorizontalDragCancel: viewport.isZoomed
-                    ? () => setState(() => _dragging = false)
-                    : null,
+                onPanStart: (details) => _onChartPanStart(details, geometry),
+                onPanUpdate: (details) => _onChartPanUpdate(details, geometry),
+                onPanEnd: (_) => _onChartPanEnd(),
+                onPanCancel: _onChartPanEnd,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     Positioned.fill(
                       child: RepaintBoundary(
                         key: plotKey,
-                        child: CustomPaint(
-                          painter: SpectrumPainter(
-                            result: result,
-                            detailChannel: detail?.channel ?? selectedChannel,
-                            showAllChannels: showAllChannels,
-                            logFrequency: logFrequency,
-                            viewport: viewport,
-                          ),
-                          child: const SizedBox.expand(),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CustomPaint(
+                              painter: SpectrumPainter(
+                                result: result,
+                                detailChannel:
+                                    detail?.channel ?? selectedChannel,
+                                showAllChannels: showAllChannels,
+                                logFrequency: logFrequency,
+                                viewport: viewport,
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                            if (showCursors)
+                              CustomPaint(
+                                key: const ValueKey('spectrum-cursor-overlay'),
+                                painter: SpectrumCursorPainter(
+                                  geometry: geometry,
+                                  cursors: widget.cursors,
+                                ),
+                                child: const SizedBox.expand(),
+                              ),
+                          ],
                         ),
                       ),
                     ),
