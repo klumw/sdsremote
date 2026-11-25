@@ -428,6 +428,19 @@ void main() {
       closeTo(toggleTops[1], 0.5),
       reason: 'both option switches must share one row',
     );
+
+    // The formula field sits in the same row as the slot selector.
+    final slotField = find
+        .descendant(
+          of: find.byKey(const Key('arb-dialog-frame')),
+          matching: find.byType(DropdownButtonFormField<int>),
+        )
+        .first;
+    expect(
+      tester.getTopLeft(find.byKey(const Key('arb-formula-field'))).dy,
+      closeTo(tester.getTopLeft(slotField).dy, 0.5),
+      reason: 'the formula field must share the slot row',
+    );
     expect(tester.takeException(), isNull);
   });
 

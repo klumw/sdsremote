@@ -560,66 +560,79 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
               Colors.orangeAccent,
             ),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: 150,
-                child: DropdownButtonFormField<int>(
-                  key: ValueKey('arb-slot-$_slot'),
-                  initialValue: _slot,
-                  decoration: const InputDecoration(
-                    labelText: 'Slot',
-                    isDense: true,
-                  ),
-                  dropdownColor: const Color(0xFF1E1E1E),
-                  items: [
-                    for (
-                      var slot = 1;
-                      slot <= _arb.capabilities.slotCount;
-                      slot++
-                    )
-                      DropdownMenuItem(value: slot, child: Text('Slot $slot')),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      key: ValueKey('arb-slot-$_slot'),
+                      initialValue: _slot,
+                      decoration: const InputDecoration(
+                        labelText: 'Slot',
+                        isDense: true,
+                      ),
+                      dropdownColor: const Color(0xFF1E1E1E),
+                      items: [
+                        for (
+                          var slot = 1;
+                          slot <= _arb.capabilities.slotCount;
+                          slot++
+                        )
+                          DropdownMenuItem(
+                            value: slot,
+                            child: Text('Slot $slot'),
+                          ),
+                      ],
+                      onChanged: editingEnabled
+                          ? (value) {
+                              if (value == null) return;
+                              setState(() => _slot = value);
+                              _applyFieldsToRequest();
+                            }
+                          : null,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${_arb.capabilities.bits}-bit table · '
+                      'max ${_formatHz(_arb.capabilities.maxFrequencyHz)}',
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                      ),
+                    ),
                   ],
-                  onChanged: editingEnabled
-                      ? (value) {
-                          if (value == null) return;
-                          setState(() => _slot = value);
-                          _applyFieldsToRequest();
-                        }
-                      : null,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  '${_arb.capabilities.bits}-bit table · '
-                  'max ${_formatHz(_arb.capabilities.maxFrequencyHz)}',
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                child: TextField(
+                  key: const Key('arb-formula-field'),
+                  controller: _formula,
+                  minLines: 2,
+                  maxLines: 4,
+                  enabled: editingEnabled,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                    color: Colors.white,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Formula',
+                    hintText: 'sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)',
+                    helperText:
+                        't = seconds in one period, x = phase 0…1, f = fundamental '
+                        'Hz. Angles are radians.',
+                    helperMaxLines: 2,
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => _applyFieldsToRequest(),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('arb-formula-field'),
-            controller: _formula,
-            minLines: 2,
-            maxLines: 4,
-            enabled: editingEnabled,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 13,
-              color: Colors.white,
-            ),
-            decoration: const InputDecoration(
-              labelText: 'Formula',
-              hintText: 'sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)',
-              helperText:
-                  't = seconds in one period, x = phase 0…1, f = fundamental '
-                  'Hz. Angles are radians.',
-              helperMaxLines: 2,
-              border: OutlineInputBorder(),
-            ),
-            onChanged: (_) => _applyFieldsToRequest(),
           ),
           const SizedBox(height: 8),
           Wrap(
