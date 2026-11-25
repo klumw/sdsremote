@@ -95,6 +95,7 @@ import '../audio/frequency_series_service.dart';
 import '../audio/vxi11_frequency_series_scope.dart';
 import '../ai/tools/digital_frequency_series_tool.dart';
 import '../ai/tools/digital_measurement_tools.dart';
+import '../ai/tools/math_trace_tool.dart';
 import '../ai/tools/signal_generator_tool.dart';
 import '../ai/waveform_ai_controller.dart';
 import '../ai/waveform_chat_controller.dart';
@@ -788,6 +789,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       readWaveformSummary: _waveformSummaryForAi,
       readSpectrumSummary: _spectrumSummaryForAi,
       acquireWaveform: _acquireWaveformForAi,
+      mathTrace: _mathTraceAccess(),
       readWaveformHistory: _waveformHistoryForAi,
       classifyWaveform: _classifyWaveformForAi,
       compareWaveformToReferences: _compareWaveformToReferencesForAi,

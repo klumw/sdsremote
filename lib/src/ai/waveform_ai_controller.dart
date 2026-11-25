@@ -5,6 +5,7 @@ import 'ai_settings.dart';
 import 'tools/audio/audio_tools.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
+import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
 import 'tools/spectrum_summary_tool.dart';
 import 'tools/waveform_analysis_tools.dart';
@@ -40,6 +41,7 @@ class WaveformAiController {
     this.manageFaultProfile,
     this.createWaveformReport,
     this.acquireWaveform,
+    this.mathTrace,
     this.clearMeasurementHistory,
     this.readSignalGeneratorStatus,
     this.applySignalGenerator,
@@ -70,6 +72,7 @@ class WaveformAiController {
   final WaveformFaultProfileProvider? manageFaultProfile;
   final WaveformReportProvider? createWaveformReport;
   final WaveformAcquisitionCallback? acquireWaveform;
+  final MathTraceAccess? mathTrace;
   final VoidCallback? clearMeasurementHistory;
   final SignalGeneratorStatusProvider? readSignalGeneratorStatus;
   final SignalGeneratorApplyProvider? applySignalGenerator;
@@ -110,6 +113,7 @@ class WaveformAiController {
       readWaveformSummary: readWaveformSummary,
       readSpectrumSummary: readSpectrumSummary,
       acquireWaveform: acquireWaveform,
+      mathTrace: mathTrace,
       readWaveformHistory: readWaveformHistory,
       classifyWaveform: classifyWaveform,
       compareWaveformToReferences: compareWaveformToReferences,

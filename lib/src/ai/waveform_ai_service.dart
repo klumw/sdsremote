@@ -13,6 +13,7 @@ import 'tools/chat_choice_tool.dart';
 import 'tools/audio/audio_tools.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
+import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
 import 'tools/spectrum_summary_tool.dart';
 import 'tools/vxi11_tool.dart';
@@ -53,6 +54,7 @@ class WaveformAiService {
     required WaveformSummaryProvider readWaveformSummary,
     required SpectrumSummaryProvider readSpectrumSummary,
     WaveformAcquisitionProvider? acquireWaveform,
+    MathTraceAccess? mathTrace,
     WaveformHistoryProvider? readWaveformHistory,
     WaveformClassificationProvider? classifyWaveform,
     WaveformReferenceComparisonProvider? compareWaveformToReferences,
@@ -90,6 +92,7 @@ class WaveformAiService {
         readWaveformSummary: readWaveformSummary,
         readSpectrumSummary: readSpectrumSummary,
         acquireWaveform: acquireWaveform,
+        mathTrace: mathTrace,
         readWaveformHistory: readWaveformHistory,
         classifyWaveform: classifyWaveform,
         compareWaveformToReferences: compareWaveformToReferences,

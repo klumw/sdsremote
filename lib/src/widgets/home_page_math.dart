@@ -35,6 +35,22 @@ extension _HomeMath on _OsciHomePageState {
   /// Status lines for the Math section of the Wave Tools panel.
   List<MathTraceStatus> _mathStatuses() => _mathTraceController.statuses;
 
+  /// Adapter that lets the Waveform Agent configure the Math slots.
+  ///
+  /// It writes through the same controller as the Math popup and the Wave
+  /// Tools chips, so the slot inputs and the M1–M4 buttons reflect every
+  /// agent change and the chart repaints through the controller callback.
+  MathTraceAccess _mathTraceAccess() => MathTraceAccess(
+    readSettings: (index) => _mathTraceController.settingsAt(index),
+    readResult: (index) => _mathTraceController.resultAt(index),
+    writeSettings: (index, settings) =>
+        _mathTraceController.updateSlot(index, settings),
+    setVisible: (index, visible) =>
+        _mathTraceController.setVisible(index, visible),
+    resetSlot: (index) => _mathTraceController.resetSlot(index),
+    showTimeDomain: () => _setWaveformViewMode(_WaveformViewMode.time),
+  );
+
   /// Quick visibility toggle from the Wave Tools panel.
   void _onMathTraceToggled(int index, bool visible) {
     _mathTraceController.setVisible(index, visible);

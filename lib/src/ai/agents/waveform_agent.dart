@@ -22,6 +22,7 @@ import '../tools/digital_agent_tool.dart';
 import '../tools/digital_frequency_series_tool.dart';
 import '../tools/digital_measurement_tools.dart';
 import '../tools/execute_plan_tool.dart';
+import '../tools/math_trace_tool.dart';
 import '../tools/planner_agent_tool.dart';
 import '../tools/present_input_form_tool.dart';
 import '../tools/scope_analyst_tool.dart';
@@ -122,6 +123,7 @@ class WaveformAgent {
     AudioFrequencySeriesProvider? audioFrequencySeries,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
+    MathTraceAccess? mathTrace,
     MeasurementFormProvider? requestInputForm,
     ChatChoiceProvider? requestUserChoice,
     PlannerAgent? plannerAgent,
@@ -253,6 +255,8 @@ class WaveformAgent {
           acquireWaveform: acquireWaveform,
           agentName: 'WaveformAgent',
         ),
+      if (mathTrace != null)
+        createMathTraceTool(access: mathTrace, agentName: 'WaveformAgent'),
       createAudioAnalysisAgentTool(
         analyze:
             ({

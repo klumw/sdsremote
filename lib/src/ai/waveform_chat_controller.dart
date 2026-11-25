@@ -17,6 +17,7 @@ import 'specification_upload.dart';
 import 'tools/audio/audio_tools.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
+import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
 import 'tools/spectrum_summary_tool.dart';
 import 'tools/vxi11_tool.dart';
@@ -180,6 +181,7 @@ class WaveformChatController extends ChangeNotifier {
     WaveformFaultProfileProvider? manageFaultProfile,
     WaveformReportProvider? createWaveformReport,
     WaveformAcquisitionCallback? acquireWaveform,
+    MathTraceAccess? mathTrace,
     VoidCallback? clearMeasurementHistory,
     String? vxi11Host,
     ScpiCommandCallback? onCommandSent,
@@ -249,6 +251,7 @@ class WaveformChatController extends ChangeNotifier {
       manageFaultProfile: manageFaultProfile,
       createWaveformReport: _createWaveformReport,
       acquireWaveform: _acquireWaveformForAi,
+      mathTrace: mathTrace,
       vxi11Host: vxi11Host,
       onCommandSent: onCommandSent,
       instrumentDeviceContext: _instrumentDeviceContext,
