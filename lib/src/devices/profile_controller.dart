@@ -5,6 +5,7 @@ import '../app/app_paths.dart';
 import '../core/logger.dart';
 import '../instrument/dart_vxi11.dart';
 import 'profile_info.dart';
+import 'profile_sanitizer.dart';
 
 /// Owns the saved device setup profile files and their upload state.
 ///
@@ -73,7 +74,16 @@ class ProfileController {
         'PNSU?',
         timeout: const Duration(seconds: 30),
       );
-      final content = utf8.decode(data, allowMalformed: true);
+      // The response can contain extra bytes after `</nsp_config>`; normalize
+      // it before writing so the saved profile stays loadable.
+      final raw = utf8.decode(data, allowMalformed: true);
+      final content = sanitizeProfileData(raw);
+      if (content != raw) {
+        AppLogger().warning(
+          'Profile "$name": normalized PNSU response '
+          '(XML truncated at </nsp_config>, header rebuilt).',
+        );
+      }
 
       final dir = await AppPaths.getOrCreateProfilesDir();
       final file = File('${dir.path}/$name.lss');
@@ -116,7 +126,16 @@ class ProfileController {
       final file = File('${dir.path}/$fileName');
       if (!await file.exists()) throw Exception('File not found');
 
-      final xml = await file.readAsString();
+      // Older files may still contain trailing bytes after `</nsp_config>`;
+      // normalize them before sending so the instrument accepts the setup.
+      final raw = await file.readAsString();
+      final xml = sanitizeProfileData(raw);
+      if (xml != raw) {
+        AppLogger().warning(
+          'LoadProfile: normalized "$fileName" '
+          '(XML truncated at </nsp_config>, header rebuilt).',
+        );
+      }
       AppLogger().log(
         'LoadProfile: reading "$fileName" (${xml.length} bytes / '
         '${(xml.length / 1024).toStringAsFixed(1)} KB)',
