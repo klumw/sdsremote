@@ -678,46 +678,69 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
                   ],
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
                   children: [
-                    _switchItem(
-                      'Remove DC',
-                      _dcMode == ArbDcMode.remove,
-                      editingEnabled
-                          ? (value) {
-                              setState(() {
-                                _dcMode = value
-                                    ? ArbDcMode.remove
-                                    : ArbDcMode.keep;
-                              });
-                              _applyFieldsToRequest();
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _switchItem(
+                            'Remove DC',
+                            _dcMode == ArbDcMode.remove,
+                            editingEnabled
+                                ? (value) {
+                                    setState(() {
+                                      _dcMode = value
+                                          ? ArbDcMode.remove
+                                          : ArbDcMode.keep;
+                                    });
+                                    _applyFieldsToRequest();
+                                  }
+                                : null,
+                          ),
+                          _switchItem(
+                            'Normalize to peak',
+                            _normalization == ArbNormalization.peak,
+                            editingEnabled
+                                ? (value) {
+                                    setState(() {
+                                      _normalization = value
+                                          ? ArbNormalization.peak
+                                          : ArbNormalization.none;
+                                    });
+                                    _applyFieldsToRequest();
+                                  }
+                                : null,
+                          ),
+                          Text(
+                            _normalization == ArbNormalization.peak
+                                ? 'Amplitude = total Vpp'
+                                : 'Raw shape; amplitude is not total Vpp',
+                            style: const TextStyle(
+                              color: Colors.white38,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: editingEnabled
+                          ? () {
+                              Clipboard.setData(
+                                ClipboardData(text: _formula.text),
+                              );
                             }
                           : null,
-                    ),
-                    _switchItem(
-                      'Normalize to peak',
-                      _normalization == ArbNormalization.peak,
-                      editingEnabled
-                          ? (value) {
-                              setState(() {
-                                _normalization = value
-                                    ? ArbNormalization.peak
-                                    : ArbNormalization.none;
-                              });
-                              _applyFieldsToRequest();
-                            }
-                          : null,
-                    ),
-                    Text(
-                      _normalization == ArbNormalization.peak
-                          ? 'Amplitude = total Vpp'
-                          : 'Raw shape; amplitude is not total Vpp',
-                      style: const TextStyle(
-                        color: Colors.white38,
-                        fontSize: 11,
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: const Text('COPY FORMULA'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        minimumSize: const Size(0, 40),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
                   ],
@@ -792,18 +815,6 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
                         backgroundColor: Colors.cyan.shade800,
                         foregroundColor: Colors.white,
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    OutlinedButton.icon(
-                      onPressed: editingEnabled
-                          ? () {
-                              Clipboard.setData(
-                                ClipboardData(text: _formula.text),
-                              );
-                            }
-                          : null,
-                      icon: const Icon(Icons.copy, size: 18),
-                      label: const Text('COPY FORMULA'),
                     ),
                     const Spacer(),
                     ElevatedButton.icon(
