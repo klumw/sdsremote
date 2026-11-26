@@ -7,6 +7,16 @@ Welcome to the SDS-Remote Help Center.
 ***SDS-Remote*** is a remote control application for the Siglent SDS 1000X-E series.
 It combines instrument control and waveform analysis with data logging, macro recording and playback, screen capture and an optional AI-assisted chat interface.
 
+**Highlights**
+
+* **Waveform analysis** — acquire and measure waveforms, compare them with saved references, and analyze them with the
+  spectrum, math traces and histograms.
+* **Signal generator and Bode plot** — control a JDS6600 or FY6900, create arbitrary waveforms,
+  and sweep frequency responses with reports.
+* **Digital panel** — display up to 16 logic lines and decode I2C, SPI, I2S and UART traffic.
+* **Automation and reports** — record and replay macros, log measurements, save screenshots, PDF reports and CSV data,
+  and use the AI assistant for help and instrument control.
+
 > **Before you connect a probe to any circuit,** read [Electrical Safety](#electrical-safety) in section 1.2. The probe ground of a mains-powered oscilloscope is connected to protective earth, and an incorrect connection can damage equipment or cause injury.&#10;For optimal results, make sure your oscilloscope is running the latest available firmware version
 
 ### 1.1 Compatibility
@@ -89,7 +99,7 @@ The oscilloscope is a mains-powered measuring instrument. Its inputs are not iso
 
 **File Storage**
 
-All user data (screenshots, waveforms, profiles, macros, reports) is stored under the application data directory; see [13. Application Directory](#13-application-directory) for the platform paths and subdirectories.
+All user data (screenshots, waveforms, profiles, macros, reports) is stored under the application data directory; see [14. Application Directory](#14-application-directory) for the platform paths and subdirectories.
 
 ### 1.3 Known Limitations
 
@@ -207,7 +217,7 @@ Select the physical connection type used to communicate with the oscilloscope:
 
 *Available only in Network (VXI-11) connection mode.*
 
-Enter the IPv4 address of the oscilloscope. The address must be reachable from the host computer. The application first connects to the RPC portmapper on TCP port 111, asks it for the VXI-11 core-channel port, and then connects to that returned port. Both connections must be permitted by the network and any firewall (see [14. Troubleshooting](#14-troubleshooting-non-ai)).
+Enter the IPv4 address of the oscilloscope. The address must be reachable from the host computer. The application first connects to the RPC portmapper on TCP port 111, asks it for the VXI-11 core-channel port, and then connects to that returned port. Both connections must be permitted by the network and any firewall (see [15. Troubleshooting](#15-troubleshooting-non-ai)).
 
 **Example:** `192.168.1.100`
 
@@ -247,7 +257,7 @@ Both settings take effect immediately and persist across application restarts.
 
 ### 3.6 Signal Generator
 
-Select the signal generator used by the [Bode Plot](#11-bode-plot) and the [Signal Generator Window](#1011-signal-generator-window):
+Select the signal generator used by the [Bode Plot](#11-bode-plot) and the [Signal Generator Window](#13-signal-generator-window):
 
 * **No Signal Generator** — disables generator features (default).
 * **JDS6600** — JOY-IT/Juntek JDS6600 and JDS6600-Lite.
@@ -286,14 +296,18 @@ The status bar updates to reflect the new connection state. If `ONLINE` is shown
 
 ### 3.9 Calculator Shortcut
 
-The engineering calculator opens with **Ctrl+R** by default. The shortcut is configured in **Settings → SHORTCUTS → Calculator Window** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts)); any supported key combination can be recorded. The former preset list is no longer used.
+The engineering calculator opens with **Ctrl+R** by default. The shortcut is configured in
+**Settings → SHORTCUTS → Calculator Window** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts));
+any supported key combination can be recorded.
 
 The selection is restored on the next launch.
 There is no toolbar button: the calculator is available only through the configured shortcut.
 
 ### 3.10 Signal Generator Shortcut
 
-The Signal Generator Window opens with **Ctrl+Shift+J** by default. The shortcut is configured in **Settings → SHORTCUTS → Signal Generator Window** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts)); any supported key combination can be recorded. The former preset list is no longer used.
+The Signal Generator Window opens with **Ctrl+Shift+J** by default. The shortcut is configured in
+**Settings → SHORTCUTS → Signal Generator Window** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts));
+any supported key combination can be recorded.
 
 The selection is restored on the next launch.
 There is no toolbar button: the window is available only through the configured shortcut while a generator is selected and detected.
@@ -301,7 +315,9 @@ The shortcut is ignored while a macro is playing.
 
 ### 3.11 Screenshot Hotkey
 
-The screenshot hotkey captures the diagram of the panel that is currently visible. It is **Ctrl+Shift+S** by default. The shortcut is configured in **Settings → SHORTCUTS → Screenshot Hotkey** ([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts)); any supported key combination can be recorded. The former preset list is no longer used.
+The screenshot hotkey captures the diagram of the panel that is currently visible. It is **Ctrl+Shift+S** by default.
+The shortcut is configured in **Settings → SHORTCUTS → Screenshot Hotkey**
+([3.12 Keyboard Shortcuts](#312-keyboard-shortcuts)); any supported key combination can be recorded.
 
 **Settings → Screenshot Target** selects what happens to the capture:
 
@@ -350,9 +366,8 @@ Validity rules:
 
 Supported keys: letters `A`–`Z`, digits `0`–`9`, function keys `F1`–`F12`, arrow keys, `Home`, `End`, `Page Up`, `Page Down`, `Insert`, `Delete`, `Space`, `Enter`, `Tab`, `Backspace`, and the common punctuation keys.
 
-Shortcuts are stored in `preferences/preferences.json` in canonical form (for example `ctrl+shift+j`). Values written by the former dropdowns (`ctrl_j`, `ctrl_shift_s`, `f11`, ...) are still accepted. The shortcut for each action is restored on the next launch.
-
-> **Note:** The default for the Signal Generator Window changed from `Ctrl` + `J` to `Ctrl` + `Shift` + `J`. Stored preferences remain valid and take precedence over the default.
+Shortcuts are stored in `preferences/preferences.json` in canonical form (for example `ctrl+shift+j`).
+The shortcut for each action is restored on the next launch.
 
 ---
 
@@ -515,7 +530,7 @@ the AI directs you to the built-in Help system rather than attempting to answer 
 
 #### API Key Storage
 
-The **AI API Token** is stored in plain text in `preferences/preferences.json` in the application directory ([13. Application Directory](#13-application-directory)). It is **not encrypted**. Anyone who can read that file can read the token and use it against your provider account.
+The **AI API Token** is stored in plain text in `preferences/preferences.json` in the application directory ([14. Application Directory](#14-application-directory)). It is **not encrypted**. Anyone who can read that file can read the token and use it against your provider account.
 
 * Restrict the file to your user account. On Linux: `chmod 600 ~/.local/share/sdsremote/preferences/preferences.json`. On Windows: remove access for other users in the file's security properties.
 * Do not copy `preferences.json` into backups, bug reports, chat messages, screenshots or support requests. Redact the `ai_api_token` field if you must share the file.
@@ -1022,9 +1037,9 @@ query(SIG, "SOUR1:FREQ?")
 
 The `SIG` selector sends the command to the signal generator connected with `connect(SIG, usb)` instead of the oscilloscope.
 
-These commands use the same SCPI driver as the [Signal Generator Window](#1011-signal-generator-window) and the Bode Plot.
+These commands use the same SCPI driver as the [Signal Generator Window](#13-signal-generator-window) and the Bode Plot.
 Only headers defined by that driver are accepted; an undefined header stops playback with a SCPI error (for example `-113`).
-The complete command reference is in [16. SCPI Commands Signal Generator](#16-scpi-commands-signal-generator).
+The complete command reference is in [17. SCPI Commands Signal Generator](#17-scpi-commands-signal-generator).
 
 `query(SIG, …)` returns the driver's response and can be used everywhere `query(…)` is allowed: as a statement, in assignments, in `print()`, and in conditions.
 Use `cmd(SIG, …)` for set commands and `query(SIG, …)` for queries.
@@ -1787,7 +1802,8 @@ The header above the chart summarizes the acquisition:
 * **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
 * **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Disabled when there is nothing to reset.
 * **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
-* **AI Agent** — the sparkle button at the far right opens the [Digital Panel AI assistant](#97-digital-panel-ai-assistant). It is dimmed until an AI provider is configured.
+* **AI Agent** — the AI button at the far right opens the [Digital Panel AI assistant](#97-digital-panel-ai-assistant).
+  It is dimmed until an AI provider is configured.
 * **Overlays** — when digital mode is off, the chart offers **Enable digital mode**; when all lines are hidden it asks you to switch one on; when a capture returned no data it offers **Refresh**. Acquisition errors are shown in a red card at the bottom of the chart.
 
 ### 9.3 Chart Controls
@@ -1984,7 +2000,7 @@ The panel contains two sliders that only affect the display in SDS-Remote; the o
 | **Contrast** | 50 % to 200 % | 100 % |
 
 The screen updates immediately while a slider is moved.
-**Save** stores the settings in `screen.json` in the `preferences/` subdirectory of the application working directory (see [13. Application Directory](#13-application-directory)) and applies them the next time SDS-Remote starts.
+**Save** stores the settings in `screen.json` in the `preferences/` subdirectory of the application working directory (see [14. Application Directory](#14-application-directory)) and applies them the next time SDS-Remote starts.
 **Cancel**, the close button, the Escape key or a click outside the panel restores the values that were active when the panel was opened. **Reset** returns both sliders to their defaults. Drag the panel header to reposition it.
 
 ### 10.2 Control Sidebar
@@ -2103,93 +2119,6 @@ The capture commands `record`, `update` and `snapshot` fetch a fresh screenshot 
 
 ---
 
-### 10.11 Signal Generator Window
-
-When **Settings → Signal Generator** is set to **JDS6600** or **FY6900** and the generator was detected,  
-press the configured shortcut (default **Ctrl+Shift+J**, changeable in **Settings → SHORTCUTS**) to open the Signal Generator Window as a separate OS window.  
-There is no toolbar button. Pressing the shortcut while the window is open brings it to the front.
-
-**Apply changes** sends only the modified values.
-**Refresh from device** re-reads all registers.
-**Use device values** discards pending edits.
-
-The output switch takes effect immediately and is independent of Apply.
-The confirmed device state and pending edits are displayed separately.
-
-#### Arbitrary Waveforms
-
-**ARBITRARY WAVEFORM** opens the formula editor for the selected channel.
-The editor can also be opened on the **WAVEFORM ASSISTANT** tab with the sparkle
-button in the window header. The **WAVEFORM ASSISTANT** tab is only available
-while AI is configured. With AI disabled, the dialog shows only the **FORMULA**
-tab; configuring AI in SDS-Remote Settings adds the tab without restarting.
-
-The formula describes one period as a normalized shape:
-* `x` — normalized phase, 0 to 1.
-* `t` — time in seconds inside one period, `t = x / f`.
-* `f` — fundamental frequency in Hz.
-* Constants: `pi`, `tau`.
-* Angles are radians. Supported functions include `sin`, `cos`, `tan`, `abs`,
-  `sqrt`, `exp`, `ln`, `log`, `min`, `max`, `clamp` and `sign`.
-
-Example: `sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)` is a sine with a 20 % third
-harmonic.
-
-Controls:
-* **Slot** selects the arbitrary-waveform memory slot to overwrite.
-* **Waveform** in the Signal Generator window lists the preset shapes first
-  and then the arbitrary slots. The FY6900 offers 64 slots per channel; the
-  JDS6600 offers 60 slots shared between both channels. Selecting a slot only
-  selects it; upload its contents first in the **ARBITRARY WAVEFORM** editor.
-  Slot contents cannot be read back, so the window preview shows
-  **No preview available** for arbitrary slots.
-* **Remove DC** subtracts the mean before normalization (default on).
-* **Normalize to peak** scales the shape so its peak fills the device range
-  (default on). The generator amplitude is then the **total waveform Vpp**,
-  not the fundamental alone. The preview reports the resulting fundamental Vpp
-  and THD.
-* The preview and statistics update while typing.
-
-The **WAVEFORM ASSISTANT** tab accepts requests such as *"Generate a sine with
-1 kHz, 3 Vpp and 20 % third harmonic, offset 0 V."* It designs the formula,
-previews it and submits a design card. **Upload & Apply** always requires a
-user action; the assistant uploads directly only when the request explicitly
-says generate, output, apply or upload. Configure the AI provider, token and
-model in **Settings → AI**. Changes to these settings are pushed automatically
-to an open Signal Generator window; the assistant reconfigures itself without
-a manual reload. The design card appears after the answer text has finished
-streaming, so it does not shift while the response is still growing.
-
-Use the **DRAW** button to sketch one period of a waveform with the mouse.
-**CLEAR** removes the sketch; the close button or **DRAW** again hides the
-pad, and sending a message hides it automatically while keeping the sketch
-attached. The drawing area fills the height of the response area and is square
-so the shape is not stretched. Enter the technical values such as Vpp,
-frequency, offset and phase in the normal message line below the drawing; the
-assistant applies the drawing and those values together. A design card for a
-drawing shows the sketch in a square preview instead of a formula.
-
-Use the **SMOOTH DRAWING** toggle in the assistant header to clean a sketch
-before it is used. The assistant removes hand jitter and stray samples and
-joins the period boundary, so the uploaded waveform is one continuous curve.
-The design card then labels the result as a smoothed hand-drawn waveform and
-previews the cleaned shape.
-
-Device limits:
-* FY6900 — 64 slots per channel, 8192 points, 14-bit, ARB bandwidth up to
-  10 MHz.
-* JDS6600 — 60 shared slots, 2048 points, 12-bit, ARB bandwidth up to 6 MHz.
-* Above about 30.5 kHz (FY6900) or 130 kHz (JDS6600) the generator skips table
-  points, so the effective shape resolution drops.
-* There is no sample or slot-occupancy readback. Uploading overwrites the
-  selected slot; the editor warns before doing so. Uploading while the output
-  is on can produce a short glitch and asks for confirmation.
-
-The arbitrary-waveform editor is not available over SCPI (see
-[16.5 Waveform Names](#165-waveform-names)).
-
----
-
 ## 11. Bode Plot
 
 The **Bode Plot** measures the frequency response of a device under test (DUT).
@@ -2241,7 +2170,7 @@ Generator-specific notes:
 
 * Arbitrary waveforms cannot be used for a Bode sweep.
 
-The phase and duty-cycle behavior of both generator families is described in [16.6 Family-Specific Behavior](#166-family-specific-behavior).
+The phase and duty-cycle behavior of both generator families is described in [17.6 Family-Specific Behavior](#176-family-specific-behavior).
 
 ### 11.3 Opening the Bode Plot
 
@@ -2765,7 +2694,258 @@ float calibrate(float rawValue) {
 
 ---
 
-## 13. Application Directory
+## 13. Signal Generator Window
+
+The **Signal Generator Window** is a separate OS window that controls the configured signal generator (JDS6600 or
+FY6900) through its serial port. It works independently of the oscilloscope connection: the generator can be configured
+while the oscilloscope is used in another main view.
+
+When **Settings → Signal Generator** is set to **JDS6600** or **FY6900** and the generator was detected,
+press the configured shortcut (default **Ctrl+Shift+J**, changeable in **Settings → SHORTCUTS**) to open the window.
+There is no toolbar button. Pressing the shortcut while the window is open brings it to the front;
+closing the window hides it and keeps its state, so the next shortcut press reopens it.
+
+The window provides:
+* **Two-channel control** — CH1 and CH2 are edited independently, each with its own output switch.
+* **All generator settings** — waveform, frequency, amplitude, DC offset, duty cycle and phase, with unit selection,
+  step buttons and live range hints.
+* **Staged editing** — edits stay in a draft until **APPLY CHANGES** sends the modified values.
+  The confirmed device state and the pending draft are shown separately.
+* **Immediate output switching** — the output switches take effect at once and do not require Apply.
+* **Live preview** — the selected preset waveform is drawn in the channel color; arbitrary slots show a placeholder
+  because their contents cannot be read back.
+* **Device synchronization** — changes made elsewhere (AI Chat, macro, Bode sweep) are pushed into the window,
+  which also polls the generator every two seconds. **REFRESH FROM DEVICE** re-reads all registers on demand.
+* **Arbitrary waveform generation** — one period can be designed with a formula, a hand drawing or the
+  **WAVEFORM ASSISTANT**, previewed and uploaded to a slot.
+* **AI support** — the AI button in the header opens the WAVEFORM ASSISTANT directly for the selected channel when AI is
+  configured in **Settings → AI**.
+
+### 13.1 Window Layout and Status
+
+The window has four areas:
+
+* **Header** — the title **SIGNAL GENERATOR**, the detected model and serial port, and the connection state
+  **CONNECTED** or **OFFLINE** with a link icon. An animated sync icon appears while a command is running.
+  The AI button at the right (**Generator Settings Assistant**) opens the arbitrary-waveform dialog on its
+  **WAVEFORM ASSISTANT** tab; it is enabled while a generator is configured.
+* **Channel selector** — the **CH1** (yellow) and **CH2** (magenta) chips select the channel shown in the editor and
+  preview. The **CH1 OUT** and **CH2 OUT** chips at the right show whether each output is currently on.
+* **Editor** — the settings of the selected channel, its output switch, the action buttons and the waveform preview.
+* **Status bar** — command results. While edits are pending it shows *Press APPLY CHANGES when finished* in orange;
+  after an action it shows a green confirmation or a red error message.
+
+At the top of the editor a summary line shows the confirmed device state (*Device:* after a successful read,
+otherwise *Last known:*): waveform, frequency, amplitude, DC offset and, where applicable, duty cycle and phase.
+The editable fields below contain the draft; they are not sent until **APPLY CHANGES** is pressed.
+When the generator is offline the controls are disabled and a red banner is shown. While a Bode sweep is running a
+banner explains that settings cannot be changed.
+
+The preview at the bottom of the editor draws two periods of the selected preset waveform in the channel color on a
+scope-style grid and repeats the waveform name, frequency and amplitude. Arbitrary slots show **No preview available**
+because the generator does not allow their contents to be read back.
+
+### 13.2 Channel Settings
+
+All controls apply to the channel selected in the channel selector.
+
+* **Waveform** — preset waveform or arbitrary slot. The list contains the presets of the connected generator family and
+  channel, followed by a separate arbitrary-slot section. The FY6900 uses its own names (for example `TRGL`,
+  `Adj-Pulse`, `Random-Noi`) and does not offer Adj-Pulse on CH2; the JDS6600 lists its preset names.
+  Slots are labeled *per channel* on the FY6900 and *shared between channels* on the JDS6600. Selecting an arbitrary
+  slot only selects it; its contents must be uploaded first in the arbitrary-waveform editor
+  ([13.4 Arbitrary Waveform Generation](#134-arbitrary-waveform-generation)).
+* **Frequency** — numeric field with a unit drop-down (**Hz**, **kHz**, **MHz**) and step buttons.
+  One step changes the value by 1 of the selected unit. The allowed range depends on the model and the selected waveform
+  and is shown below the field.
+* **Amplitude** — peak-to-peak amplitude in **Vpp** with 0.1 V step buttons. The maximum depends on the frequency and is
+  shown below the field.
+* **DC Offset** — DC offset in **V** with a signed input and 0.1 V step buttons. The allowed range depends on the
+  frequency and is shown below the field.
+* **Duty Cycle** — duty cycle in **%** with 1 % step buttons. It is effective for the square and pulse shapes on the
+  JDS6600 and for the square/rectangle shapes on the FY6900; other presets ignore it. The field is disabled for
+  arbitrary waveforms.
+* **Phase** — phase in degrees with 1° step buttons. On the FY6900 the phase is stored per channel.
+  On the JDS6600 a single global CH2-vs-CH1 phase register is used, so both channels address the same value.
+* **Output** — switch for the selected channel output. It takes effect immediately and is independent of Apply.
+  The **CHn OUT** chips repeat the state.
+
+The numeric fields accept a decimal point or comma. The step buttons clamp at the model limits.
+Values are validated against the detected model, the selected waveform and the frequency; an invalid or out-of-range
+value blocks **APPLY CHANGES** and is reported above the buttons. The frequency, amplitude and offset hints update while
+editing, so the effect of a waveform or frequency change on the allowed range is visible immediately.
+
+### 13.3 Buttons
+
+* **APPLY CHANGES** — sends every value of the selected channel that differs from the confirmed device state,
+  in the fixed order waveform (including the arbitrary slot), frequency, amplitude, DC offset, duty cycle and phase.
+  Only the modified values are sent. If a command fails, the sequence stops, the error is shown in the status bar and
+  the window re-reads the device state. The button is disabled while there are no pending edits,
+  while the generator is offline or busy with a Bode sweep, or while a value is invalid. A successful apply shows
+  *Settings applied*.
+* **REFRESH FROM DEVICE** — re-reads all generator registers and replaces the draft with the confirmed state.
+  Pending edits that were not applied are discarded. A successful refresh shows *Device state refreshed*;
+  the button is disabled while the generator is offline or busy.
+* **ARBITRARY WAVEFORM** — opens the arbitrary-waveform dialog on its **FORMULA** tab for the selected channel (see
+  [13.4 Arbitrary Waveform Generation](#134-arbitrary-waveform-generation)).
+* **AI button (header)** — opens the same dialog on its **WAVEFORM ASSISTANT** tab. It is enabled while a generator is
+  configured. With AI not configured, the assistant tab is not shown.
+* **Output switch** — switches the selected channel output on or off immediately; see
+  [13.2 Channel Settings](#132-channel-settings).
+
+### 13.4 Arbitrary Waveform Generation
+
+The arbitrary-waveform editor designs one period, previews it, and uploads it to a slot of the selected generator
+channel. It is an application feature: the SCPI command layer does not upload arbitrary waveforms and rejects
+`SOUR:FUNC ARB` (see [17.5 Waveform Names](#175-waveform-names)). The editor is opened with **ARBITRARY WAVEFORM**
+(FORMULA tab) or with the AI button in the window header (WAVEFORM ASSISTANT tab when AI is configured).
+Its header shows the selected channel, the model, the points per slot and the number of slots.
+
+Two tabs are available:
+* **FORMULA** — always shown. The shape is defined by a mathematical expression
+  ([13.4.1 Formula Editor](#1341-formula-editor)).
+* **WAVEFORM ASSISTANT** — shown only while AI is configured ([13.4.3 WAVEFORM ASSISTANT](#1343-waveform-assistant)).
+  Configuring AI in SDS-Remote Settings adds the tab without closing the dialog; removing the configuration removes it
+  again.
+
+**UPLOAD & APPLY** writes the designed table to the selected slot, applies the frequency, amplitude,
+DC offset and phase of the design, and selects the arbitrary waveform on the generator. Uploading overwrites the slot;
+the generator provides no readback of slot contents or occupancy. If the channel output is on, a confirmation warns that
+the upload can produce a short glitch. From the FORMULA tab the dialog closes after a successful upload;
+the new waveform and values are reflected in the main window through the normal state synchronization.
+From a design card in the assistant the dialog stays open and the card is marked **APPLIED**.
+
+#### 13.4.1 Formula Editor
+
+The **FORMULA** tab describes one period as a normalized shape. The formula field accepts one expression; statements,
+assignments, lists, indexing, loops and function definitions are rejected. The expression must return a real,
+dimensionless, finite number. The source is limited to 512 characters, 128 syntax nodes and a nesting depth of 32.
+
+Variables and constants:
+* `x` — normalized phase inside one period, 0 to 1.
+* `t` — time in seconds inside one period, `t = x / f`.
+* `f` — fundamental frequency in Hz.
+* `pi`, `π` and `tau` — constants.
+
+Operators are `+`, `-`, `*`, `/`, `^` and `mod`. Angles are in radians. Supported functions are `sin`, `cos`, `tan`,
+`asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log`, `log10`, `log2`, `sqrt`, `cbrt`, `abs`,
+`sign`, `floor`, `ceil`, `round`, `trunc`, `frac`, `min`, `max`, `mod`, `clamp` and `hypot`.
+
+The field tolerates textbook notation: a leading `y =` or `y(t) =` is removed, light LaTeX such as `\sin`, `\pi`,
+`\cdot` and `^{...}` is normalized, and common single-letter products such as `ft` are split into `f*t`.
+
+Example chips below the formula load a complete formula into the field:
+
+| Chip | Formula |
+|:-----|:--------|
+| Sine | `sin(2*pi*f*t)` |
+| Sine + 3rd | `sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)` |
+| Square | `sign(sin(2*pi*f*t))` |
+| Triangle | `sin(2*pi*f*t) - 1/9*sin(6*pi*f*t) + 1/25*sin(10*pi*f*t)` |
+| Sawtooth | `2*x - 1` |
+| AM | `(1 + 0.5*sin(2*pi*f*t)) * sin(20*pi*f*t)` |
+
+The **Slot** drop-down next to the formula field selects the target slot (1 to the slot count of the device).
+The line below it shows the table resolution and the maximum arbitrary-waveform frequency of the device.
+
+The fields **Frequency (Hz)**, **Amplitude (Vpp)**, **Offset (V)** and **Phase (°)** set the generator values that are
+applied together with the waveform. The frequency also enters the formula through `t` and `f`.
+
+**Remove DC** subtracts the mean before normalization (default on). **Normalize to peak** scales the shape so its
+largest absolute value reaches the device range (default on). With normalization on, the generator amplitude is the
+total waveform Vpp, not the fundamental alone. With normalization off, the raw shape is clipped at the normalized range
+and the amplitude is not the total Vpp; the editor warns when samples are clipped.
+
+**COPY FORMULA** copies the current formula to the clipboard.
+
+The preview updates while typing and shows the normalized result. Below it the editor reports **Peak**, **RMS**,
+**Crest factor**, **Fundamental Vpp** and **THD**. Peak, RMS and crest factor are normalized values;
+Fundamental Vpp is in volts. Warnings are listed when:
+* the formula uses `t` but not `f`, so the shape depends on the frequency setting;
+* the formula depends on neither `t` nor `x`, so the output is constant;
+* the frequency is above the table repetition limit, so the generator skips points;
+* samples were clipped because normalization is off;
+* the waveform is discontinuous at the period boundary; integer harmonic multipliers give a seamless period.
+
+**UPLOAD & APPLY** checks the values, asks for confirmation if the output is on, and uploads the table.
+It is disabled while the generator is offline or busy, while a value is invalid, or while another upload is running.
+A progress bar is shown during the upload. **CLOSE** dismisses the dialog without uploading.
+
+#### 13.4.2 Drawing
+
+The **WAVEFORM ASSISTANT** tab can attach a hand-drawn period to a request. **DRAW** shows a square drawing pad that
+fills the height of the response area, so the shape is not stretched. Sketch one period with the mouse;
+the pad stores the shape normalized to ±1.
+
+* **CLEAR** removes the sketch.
+* The close button hides the pad; **DRAW** again hides it as well.
+* Sending a message hides the pad automatically and keeps the sketch attached.
+* Enter the technical values such as Vpp, frequency, offset and phase in the normal message line below the pad.
+  The assistant applies the drawing and those values together. A drawn design ignores the formula;
+  only the drawing and the generator values define the uploaded waveform.
+* **SMOOTH DRAWING** in the assistant header cleans the sketch before it is used. A circular three-point median removes
+  stray samples and a periodic seven-point cubic Savitzky-Golay filter removes hand jitter while keeping peaks;
+  the period boundary is joined so the uploaded waveform is one continuous curve. The design card labels the result as a
+  smoothed hand-drawn waveform and previews the cleaned shape.
+* A design card for a drawing shows the sketch in a square preview instead of a formula. The sketch remains attached
+  until **CLEAR** or a new drawing replaces it.
+
+#### 13.4.3 WAVEFORM ASSISTANT
+
+The **WAVEFORM ASSISTANT** tab is available only while AI is configured. The header shows the assistant state: *Ready*,
+*Working…* or *AI not configured*. In the unconfigured case a banner points to SDS-Remote Settings and offers **Reload**
+to re-read the provider settings.
+
+Describe the desired waveform in the message line, for example:
+* "Generate a sine with 1 kHz, 3 Vpp and 20 % third harmonic, offset 0 V."
+* "Design a 2 kHz asymmetric triangle with 5 % second harmonic."
+* "Show me a formula for a pulse with 10 % duty cycle."
+
+The assistant receives the current generator state, the draft values, the device limits, the formula capabilities and
+the drawing state as context. It designs a formula or uses the attached drawing, previews the result and submits a
+design card. The card appears only after the answer text has finished streaming, so it does not shift while the response
+is still growing.
+
+The design card shows:
+* a summary and, for a formula, the formula in monospace text; for a drawing, a square preview and the
+  *Hand-drawn waveform* or *Smoothed hand-drawn waveform* label;
+* channel, slot, frequency, amplitude and offset;
+* the waveform statistics, when available, and any warnings.
+
+**LOAD INTO FORMULA** (formula designs only) switches to the FORMULA tab and loads the formula and values for editing;
+it does not upload anything. **UPLOAD & APPLY** performs the same upload as
+[13.4 Arbitrary Waveform Generation](#134-arbitrary-waveform-generation) and marks the card **APPLIED**.
+If the output is on, the glitch confirmation is shown first.
+
+**UPLOAD & APPLY** always requires a user action. The assistant uploads directly only when the request explicitly says
+generate, output, apply or upload (German variants such as *erzeuge*, *ausgeben*, *anwenden* or *hochladen* are
+recognized too). Phrases such as *do not apply* or *only design* suppress the direct upload. Without an explicit request
+the assistant only presents the design card.
+
+The header also contains **SMOOTH DRAWING**, **DRAW**, a trash button that clears the transcript,
+the AI session and the drawing, and a close button that returns to the FORMULA tab. The conversation is kept while the
+dialog remains open. Changes to the AI provider, token or model are pushed to an open dialog automatically;
+the **Reload** button in the configuration banner re-reads them manually.
+
+#### 13.4.4 Device Limits and Upload Behavior
+
+| Generator | Arbitrary slots | Points per slot | Resolution | Max ARB frequency | Table repetition |
+|:----------|:----------------|----------------:|-----------:|------------------:|-----------------:|
+| FY6900 | 64 per channel | 8192 | 14 bit | 10 MHz | ≈ 30.5 kHz |
+| JDS6600 | 60 shared between channels | 2048 | 12 bit | 6 MHz | ≈ 130 kHz |
+
+Above the table repetition frequency the generator skips points from the uploaded table, so the effective shape
+resolution drops; the editor warns when the frequency exceeds the limit. Frequency, amplitude and offset limits of the
+device are described in [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits).
+
+The arbitrary-waveform editor is not available over SCPI (see [17.5 Waveform Names](#175-waveform-names)).
+Uploading overwrites the selected slot; there is no readback of slot contents or occupancy, and the editor cannot verify
+which slots already contain data. Selecting an arbitrary slot in the main window only selects it;
+the waveform it contains must have been uploaded in the editor.
+
+---
+
+## 14. Application Directory
 
 The application directory stores captured images, CSV exports, profiles and the calculator workspace.
 The directory is OS specific:
@@ -2792,7 +2972,7 @@ The directory is OS specific:
 
 ---
 
-## 14. Troubleshooting (Non-AI)
+## 15. Troubleshooting (Non-AI)
 
 ### Connection Issues
 
@@ -2823,7 +3003,7 @@ The directory is OS specific:
 
 ---
 
-## 15. Technical Details
+## 16. Technical Details
 
 ### Communication
 
@@ -2841,23 +3021,23 @@ The directory is OS specific:
 
 ---
 
-## 16. SCPI Commands Signal Generator
+## 17. SCPI Commands Signal Generator
 
 Macros using `connect(SIG, usb)` share one SCPI layer.
 The JOY-IT/Juntek JDS6600 and the FeelElec FY6900 therefore accept the same command set.
-Only the waveform names and the phase and duty handling differ; see [16.5 Waveform Names](#165-waveform-names) and [16.6 Family-Specific Behavior](#166-family-specific-behavior).
+Only the waveform names and the phase and duty handling differ; see [17.5 Waveform Names](#175-waveform-names) and [17.6 Family-Specific Behavior](#176-family-specific-behavior).
 
 This is a SCPI emulation subset, not a complete implementation:
 
 * One command per line. Command chaining with `;` is rejected.
 * `<n>` is the channel number: `1` or `2`.
-* Header segments and units are case-insensitive; whole segments may be abbreviated with the aliases in [16.4 Units and Header Aliases](#164-units-and-header-aliases).
+* Header segments and units are case-insensitive; whole segments may be abbreviated with the aliases in [17.4 Units and Header Aliases](#174-units-and-header-aliases).
 * Commands are sent to the generator from a macro with the `SIG` selector — `cmd(SIG, "…")` for set commands and `query(SIG, "…")` for queries; see [7.5.2 SCPI Commands](#752-scpi-commands).
 
 > **Note:** The generator must be selected in **Settings → Signal Generator** (see [3.6 Signal Generator](#36-signal-generator)) and connected with `connect(SIG, usb)` before a command is accepted.  
 > An undefined header stops macro playback with a SCPI error.
 
-### 16.1 Common Commands
+### 17.1 Common Commands
 
 | SCPI cmd/query | Documentation | Example |
 |:---------------|:--------------|:--------|
@@ -2872,11 +3052,11 @@ This is a SCPI emulation subset, not a complete implementation:
 | `SYST:LOC` | Accepted without effect. | `SYST:LOC` |
 | `SYST:REM` | Accepted without effect. | `SYST:REM` |
 
-### 16.2 Source Commands
+### 17.2 Source Commands
 
 | SCPI cmd/query | Documentation | Example |
 |:---------------|:--------------|:--------|
-| `SOUR<n>:FUNC <shape>` | Sets the waveform; accepted shapes in [16.5 Waveform Names](#165-waveform-names). SCPI `ARB` is rejected with -113; use the Signal Generator window's arbitrary-waveform editor instead. | `SOUR1:FUNC SIN` |
+| `SOUR<n>:FUNC <shape>` | Sets the waveform; accepted shapes in [17.5 Waveform Names](#175-waveform-names). SCPI `ARB` is rejected with -113; use the Signal Generator window's arbitrary-waveform editor instead. | `SOUR1:FUNC SIN` |
 | `SOUR<n>:FUNC?` | Returns the waveform mnemonic. | `SIN` |
 | `SOUR<n>:FREQ <value>[unit]` | Sets the frequency, no unit means Hz. The value must be positive and within the model and waveform limit&#10;(see [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits)). | `SOUR1:FREQ 1KHZ` |
 | `SOUR<n>:FREQ?` | Returns the frequency in Hz with two decimals. | `1000.00` |
@@ -2893,7 +3073,7 @@ This is a SCPI emulation subset, not a complete implementation:
 
 Set commands return no response.
 
-### 16.3 Output Commands
+### 17.3 Output Commands
 
 | SCPI cmd/query | Documentation | Example |
 |:---------------|:--------------|:--------|
@@ -2904,7 +3084,7 @@ Set commands return no response.
 | `OUTP:ALL <state>` | Switches both outputs together. | `OUTP:ALL OFF` |
 | `OUTP:ALL?` | Returns `1` only when both outputs are on, otherwise `0`. | `0` |
 
-### 16.4 Units and Header Aliases
+### 17.4 Units and Header Aliases
 
 Units are optional and case-insensitive; the default applies when the unit is omitted.  
 Units are accepted as a suffix of the value (`1KHZ`, `3.3VPP`) or separated by a space (`1 KHZ`).
@@ -2921,7 +3101,7 @@ A whole header segment may be replaced by one of these aliases: `SOURCE` = `SOUR
 `OUTPUT` = `OUTP`, `VOLTAGE` = `VOLT`, `OFFSET` = `OFFS`, `FUNCTION` = `FUNC`, `DCYCLE` = `DCYC`, `PHASE` = `PHAS`, `STATE` = `STAT`, `FREQUENCY` = `FREQ`.  
 `SQUARE` and `PULSE` are not header aliases — use `SQU` and `PULS`.
 
-### 16.5 Waveform Names
+### 17.5 Waveform Names
 
 | Generator | Waveform names |
 |:----------|:---------------|
@@ -2934,7 +3114,7 @@ A whole header segment may be replaced by one of these aliases: `SOURCE` = `SOUR
 * `ARB` is not available over SCPI on either family: `SOUR<n>:FUNC ARB` and `SOUR<n>:FUNC:ARB` return -113.  
   The Signal Generator window provides an application-only formula editor and Waveform Assistant for uploading arbitrary waveforms. After such an upload, `SOUR<n>:FUNC?` reports `ARB`, but selecting or uploading ARB over SCPI remains rejected.
 
-### 16.6 Family-Specific Behavior
+### 17.6 Family-Specific Behavior
 
 * **Phase** — the JDS6600 has one global CH2-vs-CH1 phase register, so `SOUR1:PHAS` and `SOUR2:PHAS` address the same value and both queries return it.  
   The FY6900 stores the phase per channel.
@@ -2943,7 +3123,7 @@ A whole header segment may be replaced by one of these aliases: `SOURCE` = `SOUR
 * **Limits** — values are checked against the detected model and the active waveform; the limits are listed in [11.2 Signal Generators and Model Limits](#112-signal-generators-and-model-limits).  
   Duty cycle is 0–100 % on the JDS6600 and 0.1–99.9 % on the FY6900; phase is 0–360° on both.
 
-### 16.7 Errors and Unsupported Commands
+### 17.7 Errors and Unsupported Commands
 
 | Error code | Meaning |
 |:-----------|:--------|
@@ -2965,7 +3145,7 @@ The following are not supported and return -113:
 
 ---
 
-## 17. Support and Feedback
+## 18. Support and Feedback
 
 ### Logging Directory
 
@@ -2979,7 +3159,7 @@ The log directory is at `/tmp/sds/logging/sds.log` (Linux) or `%TEMP%\sds\loggin
 
 ---
 
-## 18. License
+## 19. License
 
 This software is released under the terms and conditions of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html).
 
