@@ -14,7 +14,6 @@ import '../app/app_theme.dart';
 import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../signal_generator/models.dart';
 import '../signal_generator/siggen_window_controller.dart';
-import 'ai_assistant_button.dart';
 import 'animated_sync_icon.dart';
 import 'arbitrary_waveform_dialog.dart';
 
@@ -75,12 +74,11 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
     _fillTextFields();
   }
 
-  Future<void> _openArbitraryDialog(ArbDialogTab tab) {
+  Future<void> _openArbitraryDialog() {
     return showArbitraryWaveformDialog(
       context,
       panelController: _controller,
       client: _controller.client,
-      initialTab: tab,
     );
   }
 
@@ -199,15 +197,6 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
             const SizedBox(width: 12),
             const AnimatedSyncIcon(size: 16, color: Colors.cyanAccent),
           ],
-          const SizedBox(width: 10),
-          AiAssistantButton(
-            buttonKey: const Key('arb-ai-button'),
-            tooltip: 'Generator Settings Assistant',
-            enabled: generator.configured,
-            onPressed: generator.configured
-                ? () => _openArbitraryDialog(ArbDialogTab.assistant)
-                : null,
-          ),
         ],
       ),
     );
@@ -476,7 +465,7 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
                     OutlinedButton.icon(
                       key: const Key('arb-open-button'),
                       onPressed: enabled && !_controller.busy
-                          ? () => _openArbitraryDialog(ArbDialogTab.formula)
+                          ? _openArbitraryDialog
                           : null,
                       icon: const Icon(Icons.show_chart, size: 18),
                       label: const Text('ARBITRARY WAVEFORM'),

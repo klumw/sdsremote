@@ -18,13 +18,10 @@ import '../signal_generator/siggen_window_protocol.dart';
 import 'arbitrary_waveform_chat_panel.dart';
 import 'arbitrary_waveform_preview.dart';
 
-enum ArbDialogTab { formula, assistant }
-
 Future<void> showArbitraryWaveformDialog(
   BuildContext context, {
   required SignalGeneratorPanelController panelController,
   required SigGenWindowClient client,
-  ArbDialogTab initialTab = ArbDialogTab.formula,
 }) {
   return showDialog<void>(
     context: context,
@@ -32,7 +29,6 @@ Future<void> showArbitraryWaveformDialog(
     builder: (context) => ArbitraryWaveformDialog(
       panelController: panelController,
       client: client,
-      initialTab: initialTab,
     ),
   );
 }
@@ -42,12 +38,10 @@ class ArbitraryWaveformDialog extends StatefulWidget {
     super.key,
     required this.panelController,
     required this.client,
-    this.initialTab = ArbDialogTab.formula,
   });
 
   final SignalGeneratorPanelController panelController;
   final SigGenWindowClient client;
-  final ArbDialogTab initialTab;
 
   @override
   State<ArbitraryWaveformDialog> createState() =>
@@ -87,13 +81,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
   void initState() {
     super.initState();
     _aiEnabled = widget.client.latestAiSettings?.isConfigured == true;
-    _tabs = TabController(
-      length: _aiEnabled ? 2 : 1,
-      vsync: this,
-      initialIndex: _aiEnabled && widget.initialTab == ArbDialogTab.assistant
-          ? 1
-          : 0,
-    );
+    _tabs = TabController(length: _aiEnabled ? 2 : 1, vsync: this);
 
     final confirmed = _panel.generator.channel(_channel);
     final draft = _panel.draft;
@@ -182,11 +170,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
     if (_aiEnabled == enabled) return;
     final old = _tabs;
     _aiEnabled = enabled;
-    _tabs = TabController(
-      length: enabled ? 2 : 1,
-      vsync: this,
-      initialIndex: 0,
-    );
+    _tabs = TabController(length: enabled ? 2 : 1, vsync: this);
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }

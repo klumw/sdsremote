@@ -402,20 +402,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('assistant button tooltip names Generator Settings Assistant', (
-    tester,
-  ) async {
-    final client = FakeSigGenWindowClient(fakeWindowState());
-    await _pumpPanel(tester, client: client);
-
-    final button = tester.widget<IconButton>(
-      find.byKey(const Key('arb-ai-button')),
-    );
-
-    expect(button.tooltip, 'Generator Settings Assistant');
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('opens the arbitrary waveform dialog with both tabs', (
     tester,
   ) async {
@@ -535,6 +521,25 @@ void main() {
     client.pushAiSettings(SigGenAiSettings.empty);
     await tester.pumpAndSettle();
     expect(find.text('WAVEFORM ASSISTANT'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('formula button keeps the formula tab when AI is enabled later', (
+    tester,
+  ) async {
+    final client = FakeSigGenWindowClient(fakeWindowState());
+    client.pushAiSettings(SigGenAiSettings.empty);
+    await _pumpPanel(tester, client: client);
+
+    await tester.tap(find.byKey(const Key('arb-open-button')));
+    await tester.pumpAndSettle();
+
+    client.pushAiSettings(_configuredAiSettings);
+    await tester.pumpAndSettle();
+
+    expect(find.text('WAVEFORM ASSISTANT'), findsOneWidget);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+    expect(find.byKey(const Key('arb-formula-field')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -17,11 +17,9 @@ It combines instrument control and waveform analysis with data logging, macro re
 * **Automation and reports** — record and replay macros, log measurements, save screenshots, PDF reports and CSV data,
   and use the AI assistant for help and instrument control.
 
-> **Before you connect a probe to any circuit,** read [Electrical Safety](#electrical-safety) in section 1.2. The probe ground of a mains-powered oscilloscope is connected to protective earth, and an incorrect connection can damage equipment or cause injury.&#10;For optimal results, make sure your oscilloscope is running the latest available firmware version
-
 ### 1.1 Compatibility
 
-SDS-Remote is designed for the **Siglent SDS 1000X-E** series oscilloscopes (SDS1104X-E, SDS1204X-E, etc.).
+SDS-Remote is designed for the **Siglent SDS 1000X-E** series oscilloscopes (SDS1202X-E, SDS1104X-E, SDS1204X-E).
 It communicates with the instrument via VXI-11 over TCP/IP or via USBTMC (USB).
 
 The application may partially work with other Siglent series that share the same SCPI command set.
@@ -71,9 +69,6 @@ The oscilloscope is a mains-powered measuring instrument. Its inputs are not iso
 * Work on de-energized circuits where possible. Discharge capacitors, use insulated tools and do not work alone on hazardous equipment. If you are unsure whether a measurement is safe, do not connect the probe and ask a qualified person.
 
 #### Quick Start
-
-> **⚠️ WARNING — Electrical safety**
-> The probe ground clip is connected to protective earth on a conventional mains-powered oscilloscope. Never connect it to a live mains conductor or to any point that is not at earth potential. Use the correct probe attenuation, stay within the input and probe ratings, and use a suitably rated differential probe for measurements involving hazardous potentials. Read [Electrical Safety](#electrical-safety) above before you connect a probe.
 
 1. Connect the oscilloscope to the network or USB and select the connection in [Settings](#32-connection-mode).
 2. Wait until the status bar shows `ONLINE`.
@@ -550,7 +545,6 @@ The AI features send requests directly to the API of the provider selected in [4
 | Raw waveform samples | Analyzed locally; not sent to the provider. |
 | Screen captures and chart images | Created locally; not sent to the provider. |
 | Application-log excerpts read by the Help or instrument assistant | Read locally; the selected lines are sent to the provider. |
-| Uploaded specification PDF/TXT | Read locally; the extracted text is sent to the provider. The file itself is not uploaded. |
 | Microphone audio | Transcribed locally with whisper.cpp; the audio is not sent to the provider. |
 
 The whisper speech-recognition model is downloaded on first use from the whisper.cpp model repository; this download does not contain your recordings. The transcript produced locally is then sent to the selected AI provider as a chat message, like typed text.
@@ -2718,8 +2712,8 @@ The window provides:
   which also polls the generator every two seconds. **REFRESH FROM DEVICE** re-reads all registers on demand.
 * **Arbitrary waveform generation** — one period can be designed with a formula, a hand drawing or the
   **WAVEFORM ASSISTANT**, previewed and uploaded to a slot.
-* **AI support** — the AI button in the header opens the WAVEFORM ASSISTANT directly for the selected channel when AI is
-  configured in **Settings → AI**.
+* **AI support** — the arbitrary-waveform dialog gains the **WAVEFORM ASSISTANT** tab while AI is configured in
+  **Settings → AI**.
 
 ### 13.1 Window Layout and Status
 
@@ -2727,8 +2721,6 @@ The window has four areas:
 
 * **Header** — the title **SIGNAL GENERATOR**, the detected model and serial port, and the connection state
   **CONNECTED** or **OFFLINE** with a link icon. An animated sync icon appears while a command is running.
-  The AI button at the right (**Generator Settings Assistant**) opens the arbitrary-waveform dialog on its
-  **WAVEFORM ASSISTANT** tab; it is enabled while a generator is configured.
 * **Channel selector** — the **CH1** (yellow) and **CH2** (magenta) chips select the channel shown in the editor and
   preview. The **CH1 OUT** and **CH2 OUT** chips at the right show whether each output is currently on.
 * **Editor** — the settings of the selected channel, its output switch, the action buttons and the waveform preview.
@@ -2788,8 +2780,6 @@ editing, so the effect of a waveform or frequency change on the allowed range is
   the button is disabled while the generator is offline or busy.
 * **ARBITRARY WAVEFORM** — opens the arbitrary-waveform dialog on its **FORMULA** tab for the selected channel (see
   [13.4 Arbitrary Waveform Generation](#134-arbitrary-waveform-generation)).
-* **AI button (header)** — opens the same dialog on its **WAVEFORM ASSISTANT** tab. It is enabled while a generator is
-  configured. With AI not configured, the assistant tab is not shown.
 * **Output switch** — switches the selected channel output on or off immediately; see
   [13.2 Channel Settings](#132-channel-settings).
 
@@ -2798,8 +2788,7 @@ editing, so the effect of a waveform or frequency change on the allowed range is
 The arbitrary-waveform editor designs one period, previews it, and uploads it to a slot of the selected generator
 channel. It is an application feature: the SCPI command layer does not upload arbitrary waveforms and rejects
 `SOUR:FUNC ARB` (see [17.5 Waveform Names](#175-waveform-names)). The editor is opened with **ARBITRARY WAVEFORM**
-(FORMULA tab) or with the AI button in the window header (WAVEFORM ASSISTANT tab when AI is configured).
-Its header shows the selected channel, the model, the points per slot and the number of slots.
+(FORMULA tab). Its header shows the selected channel, the model, the points per slot and the number of slots.
 
 Two tabs are available:
 * **FORMULA** — always shown. The shape is defined by a mathematical expression
