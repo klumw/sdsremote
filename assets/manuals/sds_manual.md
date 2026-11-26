@@ -2141,7 +2141,8 @@ Controls:
   and then the arbitrary slots. The FY6900 offers 64 slots per channel; the
   JDS6600 offers 60 slots shared between both channels. Selecting a slot only
   selects it; upload its contents first in the **ARBITRARY WAVEFORM** editor.
-  Slot contents cannot be read back.
+  Slot contents cannot be read back, so the window preview shows
+  **No preview available** for arbitrary slots.
 * **Remove DC** subtracts the mean before normalization (default on).
 * **Normalize to peak** scales the shape so its peak fills the device range
   (default on). The generator amplitude is then the **total waveform Vpp**,

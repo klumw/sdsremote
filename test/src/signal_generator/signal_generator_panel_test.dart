@@ -131,6 +131,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('arbitrary slots show no waveform preview', (tester) async {
+    // Tall enough that the preview sliver at the bottom is on stage.
+    tester.view.physicalSize = const Size(760, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = await _pumpPanel(tester);
+
+    expect(find.byKey(const Key('siggen-preview-trace')), findsOneWidget);
+    expect(find.text('No preview available'), findsNothing);
+
+    controller.updateWaveform(Jds6600Waveform.arbitrary, arbitrarySlot: 3);
+    await tester.pumpAndSettle();
+
+    expect(find.text('No preview available'), findsOneWidget);
+    expect(find.byKey(const Key('siggen-preview-trace')), findsNothing);
+
+    controller.updateWaveform(Jds6600Waveform.sine);
+    await tester.pumpAndSettle();
+
+    expect(find.text('No preview available'), findsNothing);
+    expect(find.byKey(const Key('siggen-preview-trace')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('waveform dropdown appends the generator arbitrary slots', (
     tester,
   ) async {
@@ -447,7 +473,7 @@ void main() {
   testWidgets('dialog and preview heights follow the window height', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(760, 699);
+    tester.view.physicalSize = const Size(760, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -459,17 +485,28 @@ void main() {
 
     final frame = find.byKey(const Key('arb-dialog-frame'));
     final preview = find.byKey(const Key('arb-preview'));
-    double previewShare() =>
-        tester.getSize(preview).height / tester.getSize(frame).height;
+    final actionRow = find
+        .ancestor(
+          of: find.byKey(const Key('arb-upload-button')),
+          matching: find.byType(Row),
+        )
+        .first;
+    double bottomGap() =>
+        tester.getBottomLeft(frame).dy - tester.getBottomLeft(actionRow).dy;
 
-    expect(tester.getSize(frame), const Size(720, 675));
-    expect(previewShare(), closeTo(0.30, 0.01));
+    expect(tester.getSize(frame), const Size(720, 876));
+    // The preview fills the free height so the action row sits at the bottom
+    // edge of the panel (inside the 16 px tab padding).
+    expect(bottomGap(), closeTo(16, 1));
+    final previewHeight = tester.getSize(preview).height;
 
-    // Resizing the window while the dialog is open updates both heights.
-    tester.view.physicalSize = const Size(760, 750);
+    // Resizing the window while the dialog is open stretches the preview; the
+    // action row stays at the bottom.
+    tester.view.physicalSize = const Size(760, 950);
     await tester.pumpAndSettle();
-    expect(tester.getSize(frame), const Size(720, 726));
-    expect(previewShare(), closeTo(0.30, 0.01));
+    expect(tester.getSize(frame), const Size(720, 926));
+    expect(tester.getSize(preview).height, closeTo(previewHeight + 50, 1));
+    expect(bottomGap(), closeTo(16, 1));
     expect(tester.takeException(), isNull);
   });
 

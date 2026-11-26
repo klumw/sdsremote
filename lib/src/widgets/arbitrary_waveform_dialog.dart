@@ -43,13 +43,11 @@ class ArbitraryWaveformDialog extends StatefulWidget {
     required this.panelController,
     required this.client,
     this.initialTab = ArbDialogTab.formula,
-    this.onApplied,
   });
 
   final SignalGeneratorPanelController panelController;
   final SigGenWindowClient client;
   final ArbDialogTab initialTab;
-  final VoidCallback? onApplied;
 
   @override
   State<ArbitraryWaveformDialog> createState() =>
@@ -63,13 +61,6 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
 
   /// Height the dialog keeps when the window cannot provide its full height.
   static const double _minimumDialogHeight = 320;
-
-  /// Share of the dialog height used by the waveform preview.
-  static const double _previewHeightFactor = 0.30;
-
-  /// Bounds that keep the preview readable and proportionate.
-  static const double _minimumPreviewHeight = 140;
-  static const double _maximumPreviewHeight = 320;
 
   late TabController _tabs;
   late final ArbitraryWaveformController _arb;
@@ -404,7 +395,6 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
     final result = await _arb.uploadAndApply();
     if (!mounted) return;
     if (result['ok'] == true) {
-      widget.onApplied?.call();
       Navigator.of(context).pop();
     }
   }
@@ -420,11 +410,6 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
       _minimumDialogHeight,
       windowSize.height - 2 * _dialogInset,
     );
-    // The preview grows and shrinks with the dialog so the diagram keeps a
-    // consistent share of the window on every window size.
-    final previewHeight = (dialogHeight * _previewHeightFactor)
-        .clamp(_minimumPreviewHeight, _maximumPreviewHeight)
-        .toDouble();
     return PopScope(
       canPop: !_arb.uploading,
       child: Dialog(
@@ -454,7 +439,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
                       ? null
                       : const NeverScrollableScrollPhysics(),
                   children: [
-                    _buildFormulaTab(previewHeight),
+                    _buildFormulaTab(),
                     if (_aiEnabled)
                       ArbitraryWaveformChatPanel(
                         controller: _chat,
@@ -469,7 +454,6 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
                             updateEditorState: false,
                           );
                           if (!mounted) return false;
-                          if (result['ok'] == true) widget.onApplied?.call();
                           return result['ok'] == true;
                         },
                         onClose: () => _tabs.animateTo(0),
@@ -533,7 +517,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
     );
   }
 
-  Widget _buildFormulaTab(double previewHeight) {
+  Widget _buildFormulaTab() {
     final generator = _panel.generator;
     final editingEnabled = !_arb.uploading;
     final uploadEnabled =
@@ -543,270 +527,306 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
         _inputError == null &&
         _arb.canUpload;
     final result = _arb.result;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (!generator.connected)
-            _banner(
-              'Signal generator offline — preview is available, upload is '
-              'disabled.',
-              Colors.redAccent,
-            ),
-          if (generator.connected && !generator.mutable)
-            _banner(
-              'Bode sweep running — settings cannot be changed.',
-              Colors.orangeAccent,
-            ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 150,
-                child: Column(
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          sliver: SliverFillRemaining(
+            // Fills the tab height so the action row sits at the bottom edge;
+            // scrolls instead when the window is too short for the content.
+            hasScrollBody: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!generator.connected)
+                  _banner(
+                    'Signal generator offline — preview is available, upload is '
+                    'disabled.',
+                    Colors.redAccent,
+                  ),
+                if (generator.connected && !generator.mutable)
+                  _banner(
+                    'Bode sweep running — settings cannot be changed.',
+                    Colors.orangeAccent,
+                  ),
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    DropdownButtonFormField<int>(
-                      key: ValueKey('arb-slot-$_slot'),
-                      initialValue: _slot,
-                      decoration: const InputDecoration(
-                        labelText: 'Slot',
-                        isDense: true,
-                      ),
-                      dropdownColor: const Color(0xFF1E1E1E),
-                      items: [
-                        for (
-                          var slot = 1;
-                          slot <= _arb.capabilities.slotCount;
-                          slot++
-                        )
-                          DropdownMenuItem(
-                            value: slot,
-                            child: Text('Slot $slot'),
+                    SizedBox(
+                      width: 150,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          DropdownButtonFormField<int>(
+                            key: ValueKey('arb-slot-$_slot'),
+                            initialValue: _slot,
+                            decoration: const InputDecoration(
+                              labelText: 'Slot',
+                              isDense: true,
+                            ),
+                            dropdownColor: const Color(0xFF1E1E1E),
+                            items: [
+                              for (
+                                var slot = 1;
+                                slot <= _arb.capabilities.slotCount;
+                                slot++
+                              )
+                                DropdownMenuItem(
+                                  value: slot,
+                                  child: Text('Slot $slot'),
+                                ),
+                            ],
+                            onChanged: editingEnabled
+                                ? (value) {
+                                    if (value == null) return;
+                                    setState(() => _slot = value);
+                                    _applyFieldsToRequest();
+                                  }
+                                : null,
                           ),
-                      ],
-                      onChanged: editingEnabled
+                          const SizedBox(height: 6),
+                          Text(
+                            '${_arb.capabilities.bits}-bit table · '
+                            'max ${_formatHz(_arb.capabilities.maxFrequencyHz)}',
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        key: const Key('arb-formula-field'),
+                        controller: _formula,
+                        minLines: 2,
+                        maxLines: 4,
+                        enabled: editingEnabled,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          color: Colors.white,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Formula',
+                          hintText: 'sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)',
+                          helperText:
+                              't = seconds in one period, x = phase 0…1, f = fundamental '
+                              'Hz. Angles are radians.',
+                          helperMaxLines: 2,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => _applyFieldsToRequest(),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _example('Sine', 'sin(2*pi*f*t)'),
+                    _example('Sine + 3rd', 'sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)'),
+                    _example('Square', 'sign(sin(2*pi*f*t))'),
+                    _example(
+                      'Triangle',
+                      'sin(2*pi*f*t) - 1/9*sin(6*pi*f*t) + 1/25*sin(10*pi*f*t)',
+                    ),
+                    // Exact rising sawtooth: x runs 0…1 over one period, so
+                    // this is a linear ramp with a single jump per period. The
+                    // former three-term sine series (sin + sin2/2 + sin3/3) is
+                    // heavily rippled by Gibbs ringing and runs in the
+                    // opposite direction.
+                    _example('Sawtooth', '2*x - 1'),
+                    _example('AM', '(1 + 0.5*sin(2*pi*f*t)) * sin(20*pi*f*t)'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _numberField(
+                        _frequency,
+                        'Frequency (Hz)',
+                        editingEnabled,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _numberField(
+                        _amplitude,
+                        'Amplitude (Vpp)',
+                        editingEnabled,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _numberField(
+                        _offset,
+                        'Offset (V)',
+                        editingEnabled,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _numberField(_phase, 'Phase (°)', editingEnabled),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _switchItem(
+                      'Remove DC',
+                      _dcMode == ArbDcMode.remove,
+                      editingEnabled
                           ? (value) {
-                              if (value == null) return;
-                              setState(() => _slot = value);
+                              setState(() {
+                                _dcMode = value
+                                    ? ArbDcMode.remove
+                                    : ArbDcMode.keep;
+                              });
                               _applyFieldsToRequest();
                             }
                           : null,
                     ),
-                    const SizedBox(height: 6),
+                    _switchItem(
+                      'Normalize to peak',
+                      _normalization == ArbNormalization.peak,
+                      editingEnabled
+                          ? (value) {
+                              setState(() {
+                                _normalization = value
+                                    ? ArbNormalization.peak
+                                    : ArbNormalization.none;
+                              });
+                              _applyFieldsToRequest();
+                            }
+                          : null,
+                    ),
                     Text(
-                      '${_arb.capabilities.bits}-bit table · '
-                      'max ${_formatHz(_arb.capabilities.maxFrequencyHz)}',
+                      _normalization == ArbNormalization.peak
+                          ? 'Amplitude = total Vpp'
+                          : 'Raw shape; amplitude is not total Vpp',
                       style: const TextStyle(
-                        color: Colors.white54,
+                        color: Colors.white38,
                         fontSize: 11,
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  key: const Key('arb-formula-field'),
-                  controller: _formula,
-                  minLines: 2,
-                  maxLines: 4,
-                  enabled: editingEnabled,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    color: Colors.white,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Formula',
-                    hintText: 'sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)',
-                    helperText:
-                        't = seconds in one period, x = phase 0…1, f = fundamental '
-                        'Hz. Angles are radians.',
-                    helperMaxLines: 2,
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (_) => _applyFieldsToRequest(),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              _example('Sine', 'sin(2*pi*f*t)'),
-              _example('Sine + 3rd', 'sin(2*pi*f*t) + 0.2*sin(6*pi*f*t)'),
-              _example('Square', 'sign(sin(2*pi*f*t))'),
-              _example(
-                'Triangle',
-                'sin(2*pi*f*t) - 1/9*sin(6*pi*f*t) + 1/25*sin(10*pi*f*t)',
-              ),
-              _example(
-                'Sawtooth',
-                'sin(2*pi*f*t) + 0.5*sin(4*pi*f*t) + 0.3333*sin(6*pi*f*t)',
-              ),
-              _example('AM', '(1 + 0.5*sin(2*pi*f*t)) * sin(20*pi*f*t)'),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _numberField(
-                  _frequency,
-                  'Frequency (Hz)',
-                  editingEnabled,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _numberField(
-                  _amplitude,
-                  'Amplitude (Vpp)',
-                  editingEnabled,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _numberField(_offset, 'Offset (V)', editingEnabled),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _numberField(_phase, 'Phase (°)', editingEnabled),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 16,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _switchItem(
-                'Remove DC',
-                _dcMode == ArbDcMode.remove,
-                editingEnabled
-                    ? (value) {
-                        setState(() {
-                          _dcMode = value ? ArbDcMode.remove : ArbDcMode.keep;
-                        });
-                        _applyFieldsToRequest();
-                      }
-                    : null,
-              ),
-              _switchItem(
-                'Normalize to peak',
-                _normalization == ArbNormalization.peak,
-                editingEnabled
-                    ? (value) {
-                        setState(() {
-                          _normalization = value
-                              ? ArbNormalization.peak
-                              : ArbNormalization.none;
-                        });
-                        _applyFieldsToRequest();
-                      }
-                    : null,
-              ),
-              Text(
-                _normalization == ArbNormalization.peak
-                    ? 'Amplitude = total Vpp'
-                    : 'Raw shape; amplitude is not total Vpp',
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ArbWaveformPreview(
-            key: const Key('arb-preview'),
-            samples: result?.normalizedSamples ?? const <double>[],
-            color: _channel == 1 ? Colors.yellow : const Color(0xFFFF20FF),
-            height: previewHeight,
-          ),
-          if (result != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Peak ${result.stats.peak.toStringAsFixed(3)} · '
-              'RMS ${result.stats.rms.toStringAsFixed(3)} · '
-              'Crest ${result.stats.crestFactor.toStringAsFixed(2)} · '
-              'Fundamental ${result.stats.fundamentalVpp.toStringAsFixed(2)} '
-              'Vpp · THD ${result.stats.thdPercent.toStringAsFixed(1)} %',
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-            for (final warning in result.warnings)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '• $warning',
-                  style: const TextStyle(
-                    color: Colors.orangeAccent,
-                    fontSize: 11,
+                const SizedBox(height: 10),
+                Expanded(
+                  child: ArbWaveformPreview(
+                    key: const Key('arb-preview'),
+                    samples: result?.normalizedSamples ?? const <double>[],
+                    color: _channel == 1
+                        ? Colors.yellow
+                        : const Color(0xFFFF20FF),
                   ),
                 ),
-              ),
-          ],
-          if (_inputError != null || _arb.error != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _inputError ?? _arb.error!,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
-            ),
-          ],
-          if (_arb.message != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _arb.message!,
-              style: TextStyle(
-                color: _arb.messageIsError
-                    ? Colors.redAccent
-                    : Colors.greenAccent,
-                fontSize: 12,
-              ),
-            ),
-          ],
-          if (_arb.uploading) ...[
-            const SizedBox(height: 10),
-            const LinearProgressIndicator(minHeight: 3),
-          ],
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              ElevatedButton.icon(
-                key: const Key('arb-upload-button'),
-                onPressed: uploadEnabled ? _upload : null,
-                icon: const Icon(Icons.upload, size: 18),
-                label: const Text('UPLOAD & APPLY'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.cyan.shade800,
-                  foregroundColor: Colors.white,
+                if (result != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Peak ${result.stats.peak.toStringAsFixed(3)} · '
+                    'RMS ${result.stats.rms.toStringAsFixed(3)} · '
+                    'Crest ${result.stats.crestFactor.toStringAsFixed(2)} · '
+                    'Fundamental ${result.stats.fundamentalVpp.toStringAsFixed(2)} '
+                    'Vpp · THD ${result.stats.thdPercent.toStringAsFixed(1)} %',
+                    style: const TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
+                  for (final warning in result.warnings)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '• $warning',
+                        style: const TextStyle(
+                          color: Colors.orangeAccent,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                ],
+                if (_inputError != null || _arb.error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _inputError ?? _arb.error!,
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                if (_arb.message != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _arb.message!,
+                    style: TextStyle(
+                      color: _arb.messageIsError
+                          ? Colors.redAccent
+                          : Colors.greenAccent,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                if (_arb.uploading) ...[
+                  const SizedBox(height: 10),
+                  const LinearProgressIndicator(minHeight: 3),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    ElevatedButton.icon(
+                      key: const Key('arb-upload-button'),
+                      onPressed: uploadEnabled ? _upload : null,
+                      icon: const Icon(Icons.upload, size: 18),
+                      label: const Text('UPLOAD & APPLY'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.cyan.shade800,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: editingEnabled
+                          ? () {
+                              Clipboard.setData(
+                                ClipboardData(text: _formula.text),
+                              );
+                            }
+                          : null,
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: const Text('COPY FORMULA'),
+                    ),
+                    const Spacer(),
+                    ElevatedButton.icon(
+                      onPressed: _arb.uploading
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close, size: 18),
+                      label: const Text('CLOSE'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.cyan.shade800,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              OutlinedButton.icon(
-                onPressed: editingEnabled
-                    ? () {
-                        Clipboard.setData(ClipboardData(text: _formula.text));
-                      }
-                    : null,
-                icon: const Icon(Icons.copy, size: 18),
-                label: const Text('COPY FORMULA'),
-              ),
-              TextButton(
-                onPressed: _arb.uploading
-                    ? null
-                    : () => Navigator.of(context).pop(),
-                child: const Text('CLOSE'),
-              ),
-            ],
+                // Bottom inset of the tab padding, kept inside the fill so the
+                // action row stays 16 px above the panel edge.
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

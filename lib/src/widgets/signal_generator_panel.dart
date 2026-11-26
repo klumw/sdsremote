@@ -508,13 +508,16 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
   /// Preview of the waveform selected in the editor.
   ///
   /// Drawn as a scope-style trace in the channel color, with the waveform
-  /// name, frequency and amplitude shown in the header line.
+  /// name, frequency and amplitude shown in the header line. Arbitrary slots
+  /// show a placeholder text instead because their contents cannot be read
+  /// back from the generator.
   Widget _buildWaveformPreview(
     SigGenChannelDraft draft,
     Color color,
     bool enabled,
   ) {
     final int channel = _controller.selectedChannel;
+    final bool arbitrary = draft.waveform == Jds6600Waveform.arbitrary;
     final String label = _waveformLabel(
       draft.waveform,
       arbitrarySlot: draft.arbitrarySlot,
@@ -531,15 +534,28 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
       ),
       child: Stack(
         children: [
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _WaveformPreviewPainter(
-                waveform: draft.waveform,
-                dutyPercent: draft.dutyPercent ?? 50,
-                color: enabled ? color : color.withValues(alpha: 0.4),
+          if (arbitrary)
+            // Slot contents cannot be read back from the generator, so no
+            // waveform is drawn for arbitrary slots.
+            const Positioned.fill(
+              child: Center(
+                child: Text(
+                  'No preview available',
+                  style: TextStyle(color: Colors.white38, fontSize: 48),
+                ),
+              ),
+            )
+          else
+            Positioned.fill(
+              child: CustomPaint(
+                key: const Key('siggen-preview-trace'),
+                painter: _WaveformPreviewPainter(
+                  waveform: draft.waveform,
+                  dutyPercent: draft.dutyPercent ?? 50,
+                  color: enabled ? color : color.withValues(alpha: 0.4),
+                ),
               ),
             ),
-          ),
           Positioned(
             left: 12,
             top: 8,
@@ -1311,9 +1327,9 @@ class _WaveformPreviewPainter extends CustomPainter {
       case Jds6600Waveform.chirp:
         return math.sin(twoPi * (t + t * t));
       case Jds6600Waveform.arbitrary:
-        return 0.55 * math.sin(twoPi * t) +
-            0.3 * math.sin(4 * math.pi * t + 0.8) +
-            0.15 * math.sin(10 * math.pi * t);
+        // Arbitrary slots are not drawn; the preview shows a placeholder
+        // text instead.
+        return 0;
     }
   }
 

@@ -44,6 +44,18 @@ void main() {
       expect(formula.usesPhaseVariable, isTrue);
     });
 
+    test('the sawtooth example is an exact rising ramp', () {
+      final formula = ArbFormula.compile('2*x - 1');
+
+      expect(formula.usesPhaseVariable, isTrue);
+      for (final x in const [0.0, 0.25, 0.5, 0.75]) {
+        expect(
+          formula.evaluate(t: x / 1000, x: x, frequencyHz: 1000),
+          closeTo(2 * x - 1, 1e-9),
+        );
+      }
+    });
+
     test('supports pi, tau and whitelisted functions', () {
       final formula = ArbFormula.compile(
         'sin(pi/2) + cos(tau) + abs(-1) + min(2, 3)',
