@@ -1,6 +1,6 @@
-# SDS-Remote – Version 0.4.0 available
+# SDS-Remote – Version 0.5.0 available
 
-Version 0.4.0 marks the transition from a remote oscilloscope control tool to a complete measurement and analysis environment, adding spectrum, fault and digital analysis, an engineering calculator, and significantly more AI automation.
+Version 0.5.0 adds a dedicated digital-channel workspace with protocol decoding, trigger setup and AI-assisted analysis, together with math traces and histograms, cursor measurements in the spectrum view, and improved zoom and pan for the data logger and Bode plots.
 
 **SDS-Remote** is a remote-control interface and help center for Siglent SDS1000X-E series oscilloscopes. It provides a modern graphical user interface for instrument control, waveform acquisition, screen capture, data logging, and interaction through an integrated AI-powered chat interface. SDS-Remote runs on **Linux** and **Windows**.
 
@@ -10,7 +10,7 @@ For a quick overview, watch the [introductory video](https://youtu.be/sbQIYpyg1p
 
 ## 1. What Is SDS-Remote?
 
-SDS-Remote enables remote control and AI-assisted operation of the Siglent SDS1202X-E, SDS1104X-E, and SDS1204X-E oscilloscopes from **Linux** and **Windows** systems.
+SDS-Remote enables remote control and AI-assisted operation of the Siglent SDS1202X-E, SDS1104X-E and SDS1204X-E oscilloscopes from **Linux** and **Windows** systems.
 
 ### Key features
 
@@ -20,6 +20,12 @@ SDS-Remote enables remote control and AI-assisted operation of the Siglent SDS12
 - **Data logging:** Record selected measurement values over time. Generate PDF measurement reports containing charts and key metrics, or export all recorded measurement points as CSV files.
 - **Signal generator and Bode plot support:** If you own a **JDS6600** or **FY6900** signal generator, you can create Bode plots using a range of parameters. You can also configure alarms and generate detailed reports.
 - **Macro recorder:** Record, edit, and replay SCPI command sequences. The macro recorder supports variables, conditional statements, loops, and both network and USB connections for automated test procedures.
+
+### Remote control panel
+
+Capture and display oscilloscope screenshots in real time. Control your oscilloscope remotely using the virtual front panel.
+
+![Remote control panel](docs/sdsremote_cp.png)
 
 ### Waveform data acquisition
 
@@ -34,12 +40,6 @@ Acquire and visualize waveform data from your oscilloscope. Use X/Y cursors and 
 Evaluate signal spectra, measure harmonic distortion, detect noise and jitter and check for electromagnetic interference.  
 
 ![Spectrum analysis](docs/sdsremote_sp.png)
-
-### Remote control panel
-
-Capture and display oscilloscope screenshots in real time. Control your oscilloscope remotely using the virtual front panel.
-
-![Remote control panel](docs/sdsremote_cp.png)
 
 ### AI chat interface
 
@@ -70,6 +70,12 @@ Record selected measurement values over configurable periods ranging from 1 minu
 SDS-Remote supports the widely used FY6900 and JDS6600 signal generators.
 
 You can control a signal generator remotely using its dedicated control panel or through the AI assistants integrated into several SDS-Remote workspaces.
+
+### Bode Plot
+
+User non Siglent Signal Generators to create Bode Plots with optional report.
+
+![Bode Plot](docs/sdsremote_bp.png)
 
 ### Macro recorder
 

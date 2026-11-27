@@ -719,6 +719,9 @@ class DigitalWaveformPainter extends CustomPainter {
     final Object? line = item.metadata['line'];
     if (line == 'mosi' || line == 'rx') return const Color(0xFF26A69A);
     if (line == 'miso' || line == 'tx') return const Color(0xFFFFB74D);
+    // CAN frames with a broken CRC or a remote frame stand out.
+    if (item.metadata['crcOk'] == false) return const Color(0xFFFF7043);
+    if (item.metadata['remote'] == true) return const Color(0xFFFFB74D);
     // I2C elements identify their kind in metadata: addresses are teal, data
     // bytes stay green and a missing acknowledgement is highlighted.
     final Object? kind = item.metadata['kind'];

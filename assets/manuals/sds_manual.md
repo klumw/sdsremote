@@ -13,7 +13,7 @@ It combines instrument control and waveform analysis with data logging, macro re
   spectrum, math traces and histograms.
 * **Signal generator and Bode plot** — control a JDS6600 or FY6900, create arbitrary waveforms,
   and sweep frequency responses with reports.
-* **Digital panel** — display up to 16 logic lines and decode I2C, SPI, I2S and UART traffic.
+* **Digital panel** — display up to 16 logic lines and decode I2C, SPI, I2S, UART and CAN 2.0A/B traffic.
 * **Automation and reports** — record and replay macros, log measurements, save screenshots, PDF reports and CSV data,
   and use the AI assistant for help and instrument control.
 
@@ -180,7 +180,9 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
 
 ### 2.3 Help Panel
 
-The **Help** button in the top bar opens this documentation in a separate help window. The window provides a search field and links to every manual section. A floating button in the bottom-right corner jumps back to the top of the text; it appears as soon as the manual has been scrolled down.
+The **Help** button in the top bar opens this documentation in a separate help window. The window provides a search field and links to every manual section.
+Press Enter to start the search; the **Aa** button next to the field switches between ignoring and matching upper and lower case.
+A floating button in the bottom-right corner jumps back to the top of the text; it appears as soon as the manual has been scrolled down.
 
 #### AI Assistant
 
@@ -1766,14 +1768,14 @@ When a JDS6600 or FY6900 is configured and connected, the assistant can control 
 ## 9. Digital Panel  
 
 **Only available for 4-channel oscilloscopes with Siglent Logic Analyzer**  
-The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C, SPI and UART traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
+The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C, SPI, UART and CAN 2.0A/B traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
 
 ### 9.1 Purpose and Compatibility
 
 The Digital Panel is the logic-analyzer view of SDS-Remote. It is used for:
 
 * **Timing analysis** — measure periods, pulse widths, duty cycle and the delay between edges on different data lines.
-* **Protocol analysis** — decode I2S, I2C, SPI and UART traffic and inspect addresses, data words, acknowledgements, bytes and timing relationships.
+* **Protocol analysis** — decode I2S, I2C, SPI, UART and CAN 2.0A/B traffic and inspect addresses, identifiers, data words, acknowledgements, bytes, frames and timing relationships.
 * **Mixed-signal verification** — check idle levels, edge counts and logic thresholds of the data lines and correlate them with the analog channels of the same acquisition.
 * **Documentation** — place up to four labelled time markers and use the decoded values for reports.
 
@@ -1792,7 +1794,7 @@ Digital and analog acquisitions use the same SCPI connection (VXI-11 or USBTMC).
 The header above the chart summarizes the acquisition:
 
 * **Status chips** — digital mode (ON/OFF), the scope sample rate, the record depth and, when it differs, the number of transferred points; the current timebase and the time of the last acquisition. The row scrolls horizontally when the window is narrow.
-* **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock, bus or baud rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
+* **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock, bus, baud or bit rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
 * **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
 * **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Disabled when there is nothing to reset.
 * **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
@@ -1823,8 +1825,8 @@ The sidebar contains the instrument settings, in the same order as the controls.
 * **Decode** — controls the protocol decoding described in [9.6 Protocol Decoding](#96-protocol-decoding):
   * **Decode** — shows or hides the decode strip below the lanes.
   * **Auto detect** — lets the detector determine the line assignment and timing settings for the selected protocol. Switch it off to assign the lines manually.
-  * **Protocol** — I2S, I2C, SPI or UART.
-  * **Line assignment** — each protocol role has its own dropdown that lists the lines carrying data: BCLK, WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI; RX and TX for UART. A line can only be assigned to one role.
+  * **Protocol** — I2S, I2C, SPI, UART or CAN 2.0A/B.
+  * **Line assignment** — each protocol role has its own dropdown that lists the lines carrying data: BCLK, WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI; RX and TX for UART; CAN and CAN L for CAN 2.0A/B; in differential mode the first role is shown as CAN H. A line can only be assigned to one role.
   * **Detect now** — runs the detector again on the current record without changing the manual assignment.
   * **Use detection** — copies the detected assignment into the manual configuration.
   * **Details** — expands the detector's evidence and any decode warnings.
@@ -1880,12 +1882,12 @@ Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar)
 
 ### 9.6 Protocol Decoding
 
-The Digital Panel decodes **I2S, I2C, SPI and UART** entirely from the captured digital record; the oscilloscope itself is not asked to decode. The result is drawn as a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The decode settings are application-only, do not change the oscilloscope and are restored on the next start.
+The Digital Panel decodes **I2S, I2C, SPI, UART and CAN** entirely from the captured digital record; the oscilloscope itself is not asked to decode. The result is drawn as a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The decode settings are application-only, do not change the oscilloscope and are restored on the next start.
 
 **Detection and assignment**
 
 * Select the bus under test with the **Protocol** dropdown. I2S is preselected.
-* With **Auto detect** switched on, the detector examines the captured signals of the selected protocol, proposes the line assignment and derives the timing settings (for example the I2S slot geometry and word length or the SPI mode). The best candidate is shown with a **confidence** value and an **evidence** list covering properties such as clock frequency, chip-select activity and frame structure.
+* With **Auto detect** switched on, the detector examines the captured signals of the selected protocol, proposes the line assignment and derives the timing settings (for example the I2S slot geometry and word length, the SPI mode or the CAN bit rate). The best candidate is shown with a **confidence** value and an **evidence** list covering properties such as clock frequency, chip-select activity and frame structure.
 * Switch **Auto detect** off to assign the protocol lines manually. Each role has its own dropdown that lists the lines carrying data, and a line can only be assigned to one role. **Use detection** copies the current detection into the manual configuration; **Detect now** re-runs the detector without changing the manual assignment.
 * The **Details** expander shows the detector's evidence and any decode warnings. Warnings also appear for records that are unsuitable for decoding, for example a constant data line, incomplete frames, a missing chip-select line, decimated timing or a truncated capture.
 
@@ -1919,10 +1921,120 @@ The Digital Panel decodes **I2S, I2C, SPI and UART** entirely from the captured 
 * The decode chip reports the frame format (for example `8N1`), the baud rate and the data width. Warnings cover frames with an invalid stop bit, parity errors, incomplete frames, decimated timing and an undersampled bit rate.
 * The decode strip uses one row for RX and one for TX when both lines carry data. Idle time between frames is normal and is not reported as a gap in the decoded timeline.
 
+**CAN 2.0A and CAN 2.0B**
+
+CAN is a differential, multi-master bus for embedded control. Every node hears every frame; the identifier selects the content,
+not the receiver address. The bus has two states: **dominant** (logic 0, differential voltage present, wins arbitration) and
+**recessive** (logic 1, no differential voltage, the idle state). A frame starts with a dominant start-of-frame bit, followed by the
+arbitration and control fields, 0 to 8 data bytes and the CRC field; it ends with the acknowledge field and the end of frame.
+Bit stuffing inserts one opposite bit after five equal bits so the receivers stay synchronised with the transmitter.
+
+**Wiring and thresholds**
+
+* **Single line (one digital input):** connect CAN_H, CAN_L or the RX pin of a CAN transceiver to one digital line and assign it to **CAN**.
+  One line carries the complete bit stream; the decoder reads it like a serial line.
+* **Differential mode (two digital inputs):** connect CAN_H and CAN_L to two digital lines and assign CAN_H to **CAN** and CAN_L to **CAN L**.
+  As soon as CAN L is assigned, the first role is shown as **CAN H**, because it is the CAN_H wire and not the whole bus.
+  The decoder combines both lines into one differential signal. Common-mode noise and ground shifts on both wires cancel out, which is more
+  robust than a single-ended probe. With **Auto** polarity the decoder tries both assignments and keeps the one whose frames pass the CRC check.
+* **Thresholds:** the digital inputs compare against the logic threshold of their group (L8 = D0–D7, H8 = D8–D15, −3 V to +3 V).
+  For a 5 V CAN transceiver, CAN_H is about 2.5 V recessive and 3.5 V dominant, so use a custom threshold of about 3.0 V.
+  CAN_L is about 2.5 V recessive and 1.5 V dominant; use about 2.0 V. A transceiver RX pin is a 3.3 V or 5 V logic signal and works
+  with the TTL preset.
+* **Ground:** connect the logic-probe ground to the ground of the CAN transceiver. Without a common reference the levels float and the
+  decode fails, especially in differential mode.
+* Use lines of different threshold groups when CAN_H and CAN_L need different thresholds (for example D0 in L8 and D8 in H8);
+  both lines of one group share one threshold.
+
+**Settings**
+
+| Setting | Meaning |
+| --- | --- |
+| Protocol | **CAN** selects the CAN 2.0A/B decoder |
+| CAN / CAN H | Single line: the bus line (CAN_H, CAN_L or a transceiver RX pin). With CAN L assigned, the role is shown as CAN H. |
+| CAN L | Optional second line of the differential pair (CAN_L when CAN is CAN_H) |
+| Bit rate | **Auto**, a standard rate or **Custom** (see below) |
+| Polarity | Auto, Dominant high or Dominant low (level of the **CAN** line during a dominant bit) |
+| Detect now | Re-runs the detector on the current record |
+| Use detection | Copies the detected lines, bit rate and polarity into the manual configuration |
+
+* **Bit rate:** Auto, 10, 20, 50, 100, 125, 250, 500 or 800 kbit/s, 1 Mbit/s, or Custom from 10 kbit/s to 1 Mbit/s.
+  With **Auto** the decoder measures the bit period from the pulse widths of the record, tries candidate rates and keeps the rate with the
+  most CRC-valid frames. A measured rate within 4 % of a standard rate is snapped to that standard rate.
+* A wrong bit rate produces plausible-looking but CRC-failing frames; the decoder marks them with `!` and reports the CRC problem.
+  Set the rate explicitly when the bus rate is known.
+* The record must provide enough samples per bit. Under 10 samples per bit the decode is marginal; under 4 samples per bit it is not attempted.
+  Increase the sample rate or select a slower timebase and refresh.
+
+**Frame format**
+
+* **CAN 2.0A (standard):** 11-bit identifier, RTR bit, IDE bit, reserved bit, 4-bit data length code, 0–8 data bytes, 15-bit CRC,
+  CRC delimiter, acknowledge slot and delimiter, 7-bit end of frame.
+* **CAN 2.0B (extended):** 11-bit base identifier, substitute remote request bit, IDE bit, 18-bit extended identifier, RTR bit,
+  two reserved bits, 4-bit data length code, 0–8 data bytes, 15-bit CRC and the same fixed fields.
+* Both formats are decoded in the same frame stream; the IDE bit selects the format. The decode chip reports `CAN 2.0A`, `CAN 2.0B` or
+  `CAN 2.0A/B` when both occur.
+* **Remote frames** set RTR and carry no data field; the data length code requests the length of the answer. They are marked with `R`.
+* A data length code above 8 is treated as eight data bytes, as in a classic CAN controller.
+* Bit stuffing applies from the start of frame through the CRC sequence. The decoder removes the stuff bits and rejects a frame whose
+  sixth equal bit is not the expected stuff bit. The fixed fields at the end of the frame are not stuffed.
+
+**Checks and error handling**
+
+* The decoder computes the CRC-15 (polynomial 0x4599) over the start of frame, arbitration, control and data fields and compares it with
+  the received CRC sequence. A mismatch marks the frame with `!` and reports a CRC warning.
+* It checks that the CRC delimiter, acknowledge delimiter and all seven end-of-frame bits are recessive. A dominant bit in these fields
+  means an error or overload frame; the frame is rejected.
+* The acknowledge slot is reported as acknowledged or not acknowledged. A capture of a single transmitting node often shows an
+  unacknowledged slot because no other node drives the acknowledge bit; this is normal.
+* Messages are decoded from the transferred record, not from the visible window. A trigger that cuts off the start or end of a frame,
+  a too short record or a decimated transfer can hide or reject frames.
+
+**Display**
+
+* The decode strip shows one **CAN** row. A badge contains the identifier and the data, for example `0x123 [2] 11 22` or
+  `0x18DAF110 [3] 01 02 03`; a remote frame is `0x321 R [2]` and a CRC error adds `!`.
+* Standard and data frames are green, remote frames orange and CRC errors orange-red. Hover a badge to see the full label and the
+  identifier width (11 or 29 bit).
+* The header chip shows the frame format and the bit rate, for example `CAN 2.0A/B · 500 kbit/s`. The tooltip lists the lines,
+  the polarity, the confidence and the detector evidence.
+* The AI assistant receives the same frames with identifier, data bytes, remote flag, CRC result and acknowledge state.
+
+**Report**
+
+* The PDF report lists the CAN settings (bit rate, polarity and single-line or differential), the channels, the number of standard,
+  extended and remote frames, and the CRC errors.
+* The decoded-element table contains the label, the identifier as value, the identifier width and the frame type
+  (`Standard Data`, `Extended Data`, `Standard Remote`, `Extended Remote`, `CRC error`, `no ACK`).
+* Idle time between CAN frames is normal and is not reported as a gap in the decoded timeline.
+
+**Troubleshooting**
+
+* **No frame is decoded** — check the threshold between the two bus levels, the probe ground, the selected line, the polarity and the
+  bit rate; the record must contain at least one complete frame. A frame cut by the record boundary is truncated, not faulty.
+* **Frames are shown with `!`** — the bit rate does not match the bus, the two lines are swapped in differential mode, a threshold lies
+  too close to a bus level, or the bus is noisy or not terminated.
+* **Only some frames are decoded** — the trigger position cuts frames, the record is too short, or error frames and arbitration losses
+  removed frames; increase the record length.
+* **Differential mode finds nothing** — CAN L is assigned to the same line as CAN, the two lines are not complementary, or the threshold
+  of one group is wrong; check both groups and increase the sample rate.
+* **A line looks constant** — the digital threshold is above both CAN_H levels or below both CAN_L levels; set a custom threshold and
+  check the levels with an analog channel.
+
+**Limits**
+
+* Classic CAN 2.0A/B only; CAN FD, CAN XL and the CAN FD data phase are not decoded.
+* One CAN bus per decoder assignment. For a second bus, use another capture or switch the protocol.
+* The decoder requires a complete frame; a record that starts or ends in the middle of a frame loses that frame. Such a frame is truncated by the capture window, not a protocol fault.
+* Differential mode needs both lines on digital inputs with a suitable threshold; it does not use the analog channels.
+
 **Reading the decode**
 
 * Badge widths follow the decoded item's time span; hover a badge to highlight it and show the value and bit width. Hovering a data lane also appends the decoded value at the pointer position to the period measurement.
 * The decode strip uses one row per protocol; SPI uses a separate row for MOSI and MISO.
+* The record is a finite time window. A signal or frame that starts before or ends after the window is truncated; it is not a protocol fault.
+  The Digital Panel and the AI assistant mark such lines as truncated at the start or end. Re-acquire with a longer timebase/record or a different
+  trigger position to see the complete activity.
 * Decoding runs on the transferred record, not only on the visible window. If the bus clock is too fast for the scope's sample rate, the decode can be incomplete or inaccurate; increase the sample rate or timebase and refresh.
 
 **Capturing a single protocol message**
@@ -1936,10 +2048,10 @@ The assistant is a protocol and timing specialist for logic-analyzer work. It an
 
 * **Line overview and labels** — which lines D0–D15 carry data, the user-assigned label of each line, edge counts, frequency, period, duty cycle and the logic thresholds.
 * **Signal relationships** — the level of the data and chip-select lines at every edge of a reference clock, including the distance to the nearest target edge.
-* **Protocol decode** — the I2S, I2C, SPI or UART decode of the current acquisition with roles, settings, frame count, frame rate, decoded values and warnings.
+* **Protocol decode** — the I2S, I2C, SPI, UART or CAN decode of the current acquisition with roles, settings, frame count, frame rate, decoded values and warnings.
 * **Timing measurements** — edge times, the offset between two edges on different lines, signed edge-delay statistics (mean, minimum, maximum, standard deviation, B-before-A/B-after-A) for signal-delay and runtime analysis, pulse widths and periods.
 
-It also helps with test setup: logic family and threshold, probe grounding, sample rate and timebase, and the expected idle levels of each protocol. Address a line by its Dn name, its label or its protocol role (SCLK, CS, MOSI, MISO, BCLK, WS, SD, RX, TX); a protocol role is resolved through the current decode assignment. When an edge measurement returns no edges, the assistant reports the line's transition count, the acquisition time range and the lines that carry activity so a wrong line name or an unsuitable time window is visible.
+It also helps with test setup: logic family and threshold, probe grounding, sample rate and timebase, and the expected idle levels of each protocol. Address a line by its Dn name, its label or its protocol role (SCLK, CS, MOSI, MISO, BCLK, WS, SD, RX, TX, CAN, CAN H, CAN L); a protocol role is resolved through the current decode assignment. When an edge measurement returns no edges, the assistant reports the line's transition count, the acquisition time range and the lines that carry activity so a wrong line name or an unsuitable time window is visible.
 
 Example questions:
 * “Check the I2C traffic on D0 and D1.”

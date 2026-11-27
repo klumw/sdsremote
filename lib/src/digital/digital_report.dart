@@ -16,8 +16,10 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'digital_models.dart';
+import 'protocols/can_protocol.dart';
 import 'protocols/i2c_protocol.dart';
 import 'protocols/i2s_protocol.dart';
+import 'protocols/protocol_display.dart';
 import 'protocols/protocol_models.dart';
 import 'protocols/spi_protocol.dart';
 import 'protocols/uart_protocol.dart';
@@ -464,6 +466,7 @@ class DigitalReport {
       DigitalProtocol.i2c => 'Type',
       DigitalProtocol.spi => 'Line',
       DigitalProtocol.uart => 'Line',
+      DigitalProtocol.can => 'Type',
       _ => 'Slot',
     };
     widgets.add(
@@ -495,6 +498,7 @@ class DigitalReport {
                 DigitalProtocol.i2c => _i2cElementType(shown[index]),
                 DigitalProtocol.spi => _spiElementLine(shown[index]),
                 DigitalProtocol.uart => _uartElementLine(shown[index]),
+                DigitalProtocol.can => _canElementType(shown[index]),
                 _ => _text(shown[index].metadata['slot']) ?? 'N/A',
               },
             ],
@@ -534,7 +538,10 @@ class DigitalReport {
       ],
     ];
     for (final entry in _orderedChannels(assignment).entries) {
-      rows.add([entry.key.label, 'D${entry.value}']);
+      rows.add([
+        protocolRoleDisplayLabel(entry.key, assignment),
+        'D${entry.value}',
+      ]);
     }
     rows.addAll(_settingRows(assignment));
     return rows;
@@ -585,6 +592,22 @@ class DigitalReport {
         ['Stop bits', decoder.stopBits.label],
         ['Idle level', decoder.idleHigh ? 'High (1)' : 'Low (0)'],
         ['Bit order', decoder.msbFirst ? 'MSB first' : 'LSB first'],
+      ];
+    }
+    if (assignment.protocol == DigitalProtocol.can) {
+      final decoder = CanDecoderSettings.fromAssignment(assignment);
+      return <List<String>>[
+        [
+          'Bit rate',
+          decoder.bitRate == null ? 'Auto' : '${decoder.bitRate} bit/s',
+        ],
+        ['Polarity', decoder.polarity.label],
+        [
+          'Lines',
+          assignment.hasRole(ProtocolRole.canLow)
+              ? 'Differential (CAN_H + CAN_L)'
+              : 'Single line',
+        ],
       ];
     }
     if (assignment.protocol == DigitalProtocol.i2s) {
@@ -662,6 +685,29 @@ class DigitalReport {
         ['Addresses', '$addresses'],
         ['Not acknowledged', '$unacknowledged'],
       ];
+    } else if (decode.assignment.protocol == DigitalProtocol.can) {
+      final int extended = decode.items
+          .where((item) => item.metadata['extended'] == true)
+          .length;
+      final int remote = decode.items
+          .where((item) => item.metadata['remote'] == true)
+          .length;
+      final int crcErrors = decode.items
+          .where((item) => item.metadata['crcOk'] == false)
+          .length;
+      rows = <List<String>>[
+        [
+          'Bit rate',
+          decode.framesPerSecond == null
+              ? 'N/A'
+              : '${decode.framesPerSecond!.round()} bit/s',
+        ],
+        ['Frames', '${decode.frameCount}'],
+        ['Standard frames', '${decode.frameCount - extended}'],
+        ['Extended frames', '$extended'],
+        ['Remote frames', '$remote'],
+        ['CRC errors', '$crcErrors'],
+      ];
     } else {
       rows = <List<String>>[
         ['Frame rate', _fmtFrequency(decode.framesPerSecond)],
@@ -713,6 +759,17 @@ class DigitalReport {
         'tx' => 'TX',
         _ => 'N/A',
       };
+
+  static String _canElementType(DecodedItem item) {
+    final bool extended = item.metadata['extended'] == true;
+    final bool remote = item.metadata['remote'] == true;
+    final String base =
+        '${extended ? 'Extended' : 'Standard'} '
+        '${remote ? 'Remote' : 'Data'}';
+    if (item.metadata['crcOk'] == false) return '$base CRC error';
+    if (item.metadata['acked'] == false) return '$base no ACK';
+    return base;
+  }
 
   static String _fmtValue(int? value) {
     if (value == null) return 'N/A';
@@ -832,10 +889,11 @@ List<String> analyzeDigitalProtocolDeviations({
   final items = decode.items;
   final bool isI2c = decode.assignment.protocol == DigitalProtocol.i2c;
   final bool isSpi = decode.assignment.protocol == DigitalProtocol.spi;
-  // Every UART frame is independent; idle time between frames is normal and
-  // is not a missing element in the decoded timeline.
+  // Every UART and CAN frame is independent; idle time between frames is
+  // normal and is not a missing element in the decoded timeline.
   final bool isUart = decode.assignment.protocol == DigitalProtocol.uart;
-  if (!isUart && items.length >= 2) {
+  final bool isCan = decode.assignment.protocol == DigitalProtocol.can;
+  if (!isUart && !isCan && items.length >= 2) {
     final durations = <double>[
       for (final item in items)
         if (item.durationSeconds.isFinite && item.durationSeconds > 0)

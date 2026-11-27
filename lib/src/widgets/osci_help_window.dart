@@ -174,6 +174,10 @@ class _HelpWindowState extends State<HelpWindow>
   final ScrollController _scrollController = ScrollController();
   final FocusNode _searchFocusNode = FocusNode();
   String _searchTerm = '';
+
+  /// Whether the manual search distinguishes upper and lower case.
+  bool _matchCase = false;
+
   List<int> _matchOffsets = [];
   int _currentMatchIndex = -1;
   int _pendingScrollMatchIndex = -1;
@@ -381,7 +385,7 @@ class _HelpWindowState extends State<HelpWindow>
         _pendingScrollMatchIndex = -1;
       } else {
         try {
-          final regex = _searchPattern(term);
+          final regex = _searchPattern(term, matchCase: _matchCase);
           _matchOffsets = [];
           int searchStart = 0;
           while (searchStart < _manualContent.length) {
@@ -421,6 +425,22 @@ class _HelpWindowState extends State<HelpWindow>
     _scheduleNextChunk();
   }
 
+  /// Switches case-sensitive matching on or off and applies the new setting
+  /// to the active search immediately, so its highlights change without
+  /// pressing Enter again.
+  void _setMatchCase(bool value) {
+    if (_matchCase == value) return;
+    // Assign before searching so the new pattern uses the new setting.
+    // _performSearch rebuilds the page; the setState below covers the case
+    // where no search is active yet and only the toggle has to repaint.
+    _matchCase = value;
+    if (_searchTerm.isNotEmpty) {
+      _performSearch(_searchTerm);
+    } else {
+      setState(() {});
+    }
+  }
+
   /// Builds the markdown shown in the help page for the current search and
   /// maps [sourceOffsets] — positions in [_manualContent] — into that string.
   ///
@@ -439,7 +459,7 @@ class _HelpWindowState extends State<HelpWindow>
 
     final buffer = StringBuffer();
     final renderedOffsets = List<int>.filled(sourceOffsets.length, 0);
-    final regex = _searchPattern(_searchTerm);
+    final regex = _searchPattern(_searchTerm, matchCase: _matchCase);
     var boundary = 0;
     var lastEnd = 0;
 
@@ -1012,7 +1032,7 @@ class _HelpWindowState extends State<HelpWindow>
                             children: [
                               const Flexible(
                                 child: Text(
-                                  'SDS-Remote 0.4.0 - Help',
+                                  'SDS-Remote 0.5.0 - Help',
                                   overflow: TextOverflow.ellipsis,
                                   softWrap: false,
                                   style: TextStyle(
@@ -1466,6 +1486,11 @@ class _HelpWindowState extends State<HelpWindow>
                   ),
                 ),
                 const SizedBox(width: 4),
+                _CaseSensitiveToggle(
+                  value: _matchCase,
+                  onChanged: _setMatchCase,
+                ),
+                const SizedBox(width: 4),
                 _SmallIconButton(
                   icon: Icons.keyboard_arrow_up,
                   tooltip: 'Previous match (Shift+F3)',
@@ -1534,12 +1559,16 @@ class _HelpFocusSearchIntent extends Intent {
 ///
 /// The manual is preprocessed with hard line breaks, so a phrase can span a
 /// line break. Matching the words with `\s+` keeps the search working there.
-RegExp _searchPattern(String term) {
+/// With [matchCase] off, matching ignores upper and lower case.
+RegExp _searchPattern(String term, {bool matchCase = false}) {
   final words = term.trim().split(RegExp(r'\s+'));
   if (words.length <= 1) {
-    return RegExp(RegExp.escape(term), caseSensitive: false);
+    return RegExp(RegExp.escape(term), caseSensitive: matchCase);
   }
-  return RegExp(words.map(RegExp.escape).join(r'\s+'), caseSensitive: false);
+  return RegExp(
+    words.map(RegExp.escape).join(r'\s+'),
+    caseSensitive: matchCase,
+  );
 }
 
 class _HighlightSyntax extends md.InlineSyntax {
@@ -1591,21 +1620,75 @@ class _SmallIconButton extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
+// Case-sensitive search toggle
+// -----------------------------------------------------------------------------
+
+/// Toggles case-sensitive matching in the manual search.
+///
+/// The rounded box stays visible in both states and only its content and
+/// border change, following the app-wide rule that every action button
+/// carries a visible rounded box.
+class _CaseSensitiveToggle extends StatelessWidget {
+  const _CaseSensitiveToggle({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Match case',
+      child: Material(
+        color: const Color(0xFF172A45),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(6),
+          side: BorderSide(
+            color: value ? Colors.cyanAccent : const Color(0xFF475569),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onChanged(!value),
+          child: SizedBox(
+            width: 34,
+            height: 32,
+            child: Center(
+              child: Text(
+                'Aa',
+                style: TextStyle(
+                  color: value ? Colors.cyanAccent : Colors.white70,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
 // Custom builder for <mark> search-highlight tags
 // -----------------------------------------------------------------------------
 
 /// Renders inline `<mark>` text with a gold background and black text so
 /// search matches are clearly visible against the dark theme.
 ///
-/// Each rendered element is wrapped in a [SizedBox] with a [GlobalKey] from
-/// the caller-supplied list so that [Scrollable.ensureVisible] can reliably
-/// scroll any match into view.
+/// The highlight is returned as a [Text] whose span carries the match as a
+/// baseline-aligned [WidgetSpan] with a [GlobalKey] from the caller-supplied
+/// list, so that [Scrollable.ensureVisible] can reliably scroll any match
+/// into view.
 ///
-/// Returning a [Text] widget with [TextStyle.backgroundColor] allows the
-/// parent builder to extract its [TextSpan] and merge it directly into the
-/// main [TextSpan] tree. This avoids wrapping the highlighted text in a
-/// [WidgetSpan] (which a [Container] would require), preserving perfect
-/// baseline alignment with the surrounding text and preventing layout breakage.
+/// Returning a [Text] is essential: flutter_markdown_plus extracts the
+/// [TextSpan] of an inline builder's [Text] and merges it into the
+/// surrounding paragraph. Any other widget — including a [SizedBox] that
+/// wraps the [Text] only to carry the key — becomes a separate child of the
+/// paragraph's [Wrap] instead, which tears the paragraph into independent
+/// text blocks and paints the match outside its sentence. The [WidgetSpan]
+/// keeps the highlighted run inside the paragraph's rich text, so the
+/// surrounding words flow around it exactly as before the search.
 class MarkHighlightBuilder extends MarkdownElementBuilder {
   MarkHighlightBuilder(this.keys, {int start = 0}) : _cursor = start;
 
@@ -1623,17 +1706,24 @@ class MarkHighlightBuilder extends MarkdownElementBuilder {
     TextStyle? parentStyle,
   ) {
     final key = _cursor < keys.length ? keys[_cursor++] : null;
-    final text = Text.rich(
+    return Text.rich(
       TextSpan(
-        text: element.textContent,
-        style: (parentStyle ?? const TextStyle()).copyWith(
-          backgroundColor: const Color(0xFFFFD700),
-          color: Colors.black,
-        ),
+        children: [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: Text(
+              element.textContent,
+              key: key,
+              style: (parentStyle ?? const TextStyle()).copyWith(
+                backgroundColor: const Color(0xFFFFD700),
+                color: Colors.black,
+              ),
+            ),
+          ),
+        ],
       ),
     );
-    if (key == null) return text;
-    return SizedBox(key: key, child: text);
   }
 }
 

@@ -22,11 +22,30 @@ String detectedProtocolFormatLabel(ProtocolDecodeResult decode) {
       return 'SPI ${SpiMode.fromName(decode.assignment.settings['mode']).label}';
     case DigitalProtocol.uart:
       return 'UART ${uartFrameFormatLabel(UartDecoderSettings.fromAssignment(decode.assignment))}';
-    case DigitalProtocol.tdm:
     case DigitalProtocol.can:
+      return _canFormatLabel(decode);
+    case DigitalProtocol.tdm:
     case DigitalProtocol.lin:
       return decode.assignment.protocol.label;
   }
+}
+
+/// CAN frame formats present in [decode]: 2.0A (11-bit ID), 2.0B (29-bit
+/// ID) or both.
+String _canFormatLabel(ProtocolDecodeResult decode) {
+  var hasStandard = false;
+  var hasExtended = false;
+  for (final item in decode.items) {
+    if (item.metadata['extended'] == true) {
+      hasExtended = true;
+    } else if (item.metadata['extended'] == false) {
+      hasStandard = true;
+    }
+  }
+  if (hasStandard && hasExtended) return 'CAN 2.0A/B';
+  if (hasExtended) return 'CAN 2.0B';
+  if (hasStandard) return 'CAN 2.0A';
+  return 'CAN 2.0A/B';
 }
 
 String _i2cFormatLabel(ProtocolDecodeResult decode) {
@@ -69,6 +88,7 @@ String decodedRateLabel(ProtocolDecodeResult decode) =>
       DigitalProtocol.i2c => 'Bus rate',
       DigitalProtocol.spi => 'Clock rate',
       DigitalProtocol.uart => 'Baud rate',
+      DigitalProtocol.can => 'Bit rate',
       _ => 'Sample rate',
     };
 
@@ -94,6 +114,10 @@ List<ProtocolRole> protocolRoles(DigitalProtocol protocol) =>
         ProtocolRole.rx,
         ProtocolRole.tx,
       ],
+      DigitalProtocol.can => const <ProtocolRole>[
+        ProtocolRole.canBus,
+        ProtocolRole.canLow,
+      ],
       _ => const <ProtocolRole>[ProtocolRole.data],
     };
 
@@ -108,5 +132,38 @@ String protocolRoleShortLabel(ProtocolRole role) => switch (role) {
   ProtocolRole.miso => 'MISO',
   ProtocolRole.rx => 'RX',
   ProtocolRole.tx => 'TX',
+  ProtocolRole.canBus => 'CAN',
+  ProtocolRole.canLow => 'CAN L',
   _ => role.label,
 };
+
+/// Display label of a protocol role for a concrete assignment.
+///
+/// A differential CAN assignment uses the primary line as the CAN_H wire, so
+/// the generic CAN bus role is shown as "CAN H". A single-line CAN assignment
+/// keeps "CAN bus", because that line may be CAN_H, CAN_L or a transceiver RX
+/// pin.
+String protocolRoleDisplayLabel(
+  ProtocolRole role,
+  ProtocolAssignment assignment,
+) {
+  if (role == ProtocolRole.canBus &&
+      assignment.protocol == DigitalProtocol.can &&
+      assignment.hasRole(ProtocolRole.canLow)) {
+    return 'CAN H';
+  }
+  return role.label;
+}
+
+/// Short role label for the decode controls, with the differential CAN rule.
+String protocolRoleShortLabelFor(
+  ProtocolRole role,
+  ProtocolAssignment? assignment,
+) {
+  if (role == ProtocolRole.canBus &&
+      assignment?.protocol == DigitalProtocol.can &&
+      assignment?.hasRole(ProtocolRole.canLow) == true) {
+    return 'CAN H';
+  }
+  return protocolRoleShortLabel(role);
+}

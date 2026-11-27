@@ -78,7 +78,8 @@ int? resolveDigitalLineToken(
     for (final entry in assignment.channels.entries) {
       final role = entry.key;
       if (role.label.toLowerCase() == text ||
-          protocolRoleShortLabel(role).toLowerCase() == text) {
+          protocolRoleShortLabel(role).toLowerCase() == text ||
+          protocolRoleDisplayLabel(role, assignment).toLowerCase() == text) {
         return entry.value;
       }
     }
@@ -502,7 +503,48 @@ Map<String, dynamic> digitalSignalStatistics(
     'observationSeconds': features?.observationSeconds,
     'fullResolution': edges.fullResolution,
     'capped': edges.capped,
+    if (features != null) ..._boundaryInfo(edges, features),
     'timingResolutionSeconds': _resolutionSeconds(edges),
+  };
+}
+
+/// Boundary information of one line at the record start and end.
+///
+/// A line is marked as truncated at a boundary when its level there differs
+/// from the idle level (the level it holds for most of the record). Such a
+/// line is cut by the capture window; the partial activity is an acquisition
+/// artifact, not a protocol fault.
+Map<String, dynamic>? digitalLineBoundaryInfo(
+  DigitalCapture capture,
+  int channel,
+) {
+  final edges = digitalEdgeList(capture, channel, fullResolution: false);
+  if (edges == null || edges.pointCount <= 1 || edges.edgeCount == 0) {
+    return null;
+  }
+  final features = SignalFeatureExtractor.featuresFromEdges(edges);
+  if (features == null) return null;
+  return _boundaryInfo(edges, features);
+}
+
+Map<String, dynamic> _boundaryInfo(
+  DigitalEdgeList edges,
+  ChannelSignalFeatures features,
+) {
+  final bool idleHigh = features.idleHighFraction >= 0.5;
+  final bool startLevel = edges.initialLevel;
+  final bool endLevel = edges.levelAtSample(edges.pointCount - 1);
+  final bool truncatedAtStart = startLevel != idleHigh;
+  final bool truncatedAtEnd = endLevel != idleHigh;
+  return <String, dynamic>{
+    'idleLevel': idleHigh ? 'high' : 'low',
+    'startLevel': startLevel ? 'high' : 'low',
+    'endLevel': endLevel ? 'high' : 'low',
+    'truncatedAtStart': truncatedAtStart,
+    'truncatedAtEnd': truncatedAtEnd,
+    'truncated': truncatedAtStart || truncatedAtEnd,
+    'clockLike': features.isClockLike,
+    'capped': edges.capped,
   };
 }
 
@@ -1004,12 +1046,13 @@ Map<String, dynamic> analyzerDecodeSummary(
   ProtocolDetection? detection,
   List<String?> labels = const <String?>[],
   int maxItems = 40,
+  Map<String, dynamic>? boundary,
 }) {
   final assignment = decode.assignment;
   final roles = <Map<String, dynamic>>[
     for (final entry in assignment.channels.entries)
       <String, dynamic>{
-        'role': entry.key.label,
+        'role': protocolRoleDisplayLabel(entry.key, assignment),
         'channel': digitalChannelName(entry.value),
         'label': _labelFor(labels, entry.value),
       },
@@ -1019,11 +1062,16 @@ Map<String, dynamic> analyzerDecodeSummary(
   final shown = cap == 0 ? items.length : math.min(items.length, cap);
   return <String, dynamic>{
     'protocol': assignment.protocol.label,
+    if (assignment.protocol == DigitalProtocol.can)
+      'lineMode': assignment.hasRole(ProtocolRole.canLow)
+          ? 'differential'
+          : 'single',
     'roles': roles,
     'settings': <String, dynamic>{
       for (final entry in assignment.settings.entries)
         entry.key: _jsonSafe(entry.value),
     },
+    if (boundary != null) 'boundary': boundary,
     'frameCount': decode.frameCount,
     'framesPerSecond': decode.framesPerSecond,
     'wordLength': decode.wordLength,
@@ -1035,7 +1083,7 @@ Map<String, dynamic> analyzerDecodeSummary(
         <String, dynamic>{
           'index': index + 1,
           'channel': digitalChannelName(items[index].channel),
-          'role': items[index].role.label,
+          'role': protocolRoleDisplayLabel(items[index].role, assignment),
           'startSeconds': items[index].startSeconds,
           'endSeconds': items[index].endSeconds,
           'durationSeconds': items[index].durationSeconds,

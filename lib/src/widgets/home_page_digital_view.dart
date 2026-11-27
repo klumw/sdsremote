@@ -805,15 +805,35 @@ extension _HomeDigitalView on _OsciHomePageState {
     return parts.join(' · ');
   }
 
-  /// Rate of the decode: a baud rate for UART, a frequency otherwise.
+  /// Rate of the decode: a baud rate for UART, a bit rate for CAN, a
+  /// frequency otherwise.
   String _formatDigitalDecodeRate(ProtocolDecodeResult decode) {
     final double? hertz = decode.framesPerSecond;
     if (hertz == null) return '—';
     if (decode.assignment.protocol == DigitalProtocol.uart) {
       return '${hertz.round()} baud';
     }
+    if (decode.assignment.protocol == DigitalProtocol.can) {
+      return _formatDigitalBitRate(hertz);
+    }
     return _formatDigitalDecodeFrequency(hertz);
   }
+
+  /// CAN bit rate in bit/s, kbit/s or Mbit/s.
+  String _formatDigitalBitRate(double bitsPerSecond) {
+    if (!bitsPerSecond.isFinite || bitsPerSecond <= 0) return '—';
+    if (bitsPerSecond >= 1e6) {
+      return '${_formatDigitalRateValue(bitsPerSecond / 1e6)} Mbit/s';
+    }
+    if (bitsPerSecond >= 1e3) {
+      return '${_formatDigitalRateValue(bitsPerSecond / 1e3)} kbit/s';
+    }
+    return '${bitsPerSecond.round()} bit/s';
+  }
+
+  String _formatDigitalRateValue(double value) => value == value.roundToDouble()
+      ? '${value.round()}'
+      : value.toStringAsFixed(2);
 
   String _formatDigitalDecodeFrequency(double hertz) {
     if (!hertz.isFinite || hertz <= 0) return '—';
@@ -832,7 +852,7 @@ extension _HomeDigitalView on _OsciHomePageState {
       'Protocol: ${decode.assignment.protocol.label}',
       'Format: ${detectedProtocolFormatLabel(decode)}',
       for (final entry in decode.assignment.channels.entries)
-        '${entry.key.label}: D${entry.value}',
+        '${protocolRoleDisplayLabel(entry.key, decode.assignment)}: D${entry.value}',
       if (decode.framesPerSecond != null)
         '${decodedRateLabel(decode)}: ${_formatDigitalDecodeRate(decode)}',
       if (width != null) 'Data width: $width',

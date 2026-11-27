@@ -1,5 +1,6 @@
 import 'digital_converter.dart';
 import 'digital_models.dart';
+import 'protocols/can_protocol.dart';
 import 'protocols/i2c_protocol.dart';
 import 'protocols/i2s_protocol.dart';
 import 'protocols/protocol_detector.dart';
@@ -57,6 +58,7 @@ class DigitalAcquisitionController {
       const I2cProtocolDetector(),
       const SpiProtocolDetector(),
       const UartProtocolDetector(),
+      const CanProtocolDetector(),
     ],
   );
 

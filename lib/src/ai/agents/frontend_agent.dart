@@ -73,6 +73,9 @@ class FrontendAgent {
   /// search sub-agent.
   final int searchToolCalls;
 
+  /// Optional limit of frontend tool calls per user input.
+  final int? maxToolCalls;
+
   /// Creates a [FrontendAgent] with instrument and knowledgebase search sub-agents.
   ///
   /// The [model] parameter specifies the model to use in `provider:model`
@@ -100,8 +103,9 @@ class FrontendAgent {
   /// The [tools] parameter allows adding additional custom tools to the
   /// frontend agent.
   ///
-  /// The [maxToolCalls] parameter limits the number of tool calls per
-  /// user input for the frontend agent. Defaults to [defaultMaxToolCalls] (3).
+  /// The optional [maxToolCalls] parameter limits the number of frontend tool
+  /// calls per user input. When null (default), only the sub-agent limits
+  /// apply and the frontend agent has no overall tool-call limit.
   ///
   /// The [instrumentToolCalls] parameter limits the number of tool calls per
   /// user input for the instrument (VXI-11) sub-agent.
@@ -115,8 +119,9 @@ class FrontendAgent {
   /// connection to the instrument sub-agent, so its SCPI queries do not open
   /// a second VXI-11 link (which the SDS1000X-E answers with I/O timeouts).
   ///
-  /// Note: [maxToolCalls] (frontend-level) has been removed — the sub-agents'
-  /// limits are sufficient. The frontend agent streams all responses as-is.
+  /// Note: without [maxToolCalls] the frontend agent has no tool-call limit;
+  /// the sub-agents' limits then prevent runaway sub-agent loops. Agents with
+  /// direct analyzer tools (the Digital Panel) should pass a frontend limit.
   factory FrontendAgent({
     String model = 'deepseek:deepseek-flash',
     String? systemPrompt,
@@ -134,6 +139,7 @@ class FrontendAgent {
     SharedInstrumentProvider? sharedInstrument,
     int instrumentToolCalls = defaultInstrumentToolCalls,
     int searchToolCalls = defaultSearchToolCalls,
+    int? maxToolCalls,
   }) {
     final instrumentAgent = vxi11Host == null
         ? null
@@ -159,6 +165,7 @@ class FrontendAgent {
       instrumentDeviceContext: instrumentDeviceContext,
       instrumentToolCalls: instrumentToolCalls,
       searchToolCalls: searchToolCalls,
+      maxToolCalls: maxToolCalls,
       tools: tools,
     );
   }
@@ -172,6 +179,7 @@ class FrontendAgent {
     required DeviceAgentContext? instrumentDeviceContext,
     required this.instrumentToolCalls,
     required this.searchToolCalls,
+    required this.maxToolCalls,
     required List<Tool>? tools,
   }) : _instrumentAgent = instrumentAgent,
        _instrumentDeviceContext = instrumentDeviceContext,
@@ -179,6 +187,7 @@ class FrontendAgent {
     _frontendAgent = Agent(
       model,
       displayName: 'FrontendAgent',
+      maxToolCalls: maxToolCalls,
       tools: [
         if (instrumentAgent != null)
           createScpiAgentTool(instrumentAgent, agentName: 'FrontendAgent'),

@@ -32,7 +32,9 @@ enum ProtocolRole {
   scl('SCL'),
   sda('SDA'),
   rx('RX'),
-  tx('TX');
+  tx('TX'),
+  canBus('CAN bus'),
+  canLow('CAN L');
 
   const ProtocolRole(this.label);
 

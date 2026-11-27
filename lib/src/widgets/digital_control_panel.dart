@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../digital/digital_models.dart';
+import '../digital/protocols/can_protocol.dart';
 import '../digital/protocols/i2s_protocol.dart';
 import '../digital/protocols/protocol_display.dart';
 import '../digital/protocols/protocol_models.dart';
@@ -126,6 +127,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     DigitalProtocol.i2c,
     DigitalProtocol.spi,
     DigitalProtocol.uart,
+    DigitalProtocol.can,
   ];
 
   /// Drop-down value that switches the UART bit-rate row to the custom field.
@@ -134,17 +136,28 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   /// Drop-down value that selects automatic bit-rate detection.
   static const int _autoBaudRate = 0;
 
+  /// Drop-down value that switches the CAN bit-rate row to the custom field.
+  static const int _customCanBitRate = -1;
+
+  /// Drop-down value that selects automatic CAN bit-rate detection.
+  static const int _autoCanBitRate = 0;
+
   late final TextEditingController _lowController;
   late final TextEditingController _highController;
   late final TextEditingController _customBaudController;
+  late final TextEditingController _customCanBitRateController;
   late final FocusNode _lowFocus;
   late final FocusNode _highFocus;
   late final FocusNode _customBaudFocus;
+  late final FocusNode _customCanBitRateFocus;
   bool _decodeDetailsExpanded = false;
 
   /// Whether the UART bit-rate row shows the custom entry. The stored rate
   /// alone cannot express this: a custom entry may equal a standard rate.
   bool _customBaudMode = false;
+
+  /// Whether the CAN bit-rate row shows the custom entry.
+  bool _customCanBitRateMode = false;
 
   /// Channel selection and the group buttons work independently of the
   /// scope's digital mode; only the thresholds need the digital subsystem.
@@ -164,10 +177,17 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     _customBaudController = TextEditingController(
       text: '${_uartBaudRate(widget.decodeSettings.assignment) ?? 9600}',
     );
+    _customCanBitRateController = TextEditingController(
+      text: '${_canBitRate(widget.decodeSettings.assignment) ?? 500000}',
+    );
     _lowFocus = FocusNode();
     _highFocus = FocusNode();
     _customBaudFocus = FocusNode();
+    _customCanBitRateFocus = FocusNode();
     _customBaudMode = _hasCustomBaudRate(widget.decodeSettings.assignment);
+    _customCanBitRateMode = _hasCustomCanBitRate(
+      widget.decodeSettings.assignment,
+    );
   }
 
   @override
@@ -180,6 +200,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       widget.highThreshold.customVolts,
     );
     _syncCustomBaudRate();
+    _syncCustomCanBitRate();
     final int? previousBaud = _uartBaudRate(
       oldWidget.decodeSettings.assignment,
     );
@@ -190,6 +211,15 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       _customBaudMode =
           currentBaud != null && !uartStandardBaudRates.contains(currentBaud);
     }
+    final int? previousCanRate = _canBitRate(
+      oldWidget.decodeSettings.assignment,
+    );
+    final int? currentCanRate = _canBitRate(widget.decodeSettings.assignment);
+    if (currentCanRate != previousCanRate) {
+      _customCanBitRateMode =
+          currentCanRate != null &&
+          !canStandardBitRates.contains(currentCanRate);
+    }
   }
 
   void _syncCustomBaudRate() {
@@ -198,6 +228,16 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     if (rate == null) return;
     final String text = '$rate';
     if (_customBaudController.text != text) _customBaudController.text = text;
+  }
+
+  void _syncCustomCanBitRate() {
+    if (_customCanBitRateFocus.hasFocus) return;
+    final int? rate = _canBitRate(widget.decodeSettings.assignment);
+    if (rate == null) return;
+    final String text = '$rate';
+    if (_customCanBitRateController.text != text) {
+      _customCanBitRateController.text = text;
+    }
   }
 
   void _syncController(
@@ -215,9 +255,11 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     _lowController.dispose();
     _highController.dispose();
     _customBaudController.dispose();
+    _customCanBitRateController.dispose();
     _lowFocus.dispose();
     _highFocus.dispose();
     _customBaudFocus.dispose();
+    _customCanBitRateFocus.dispose();
     super.dispose();
   }
 
@@ -686,7 +728,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               assignment?.protocol ?? settings.protocol,
             ))
               _buildDecodeRoleRow(
-                protocolRoleShortLabel(role),
+                protocolRoleShortLabelFor(role, assignment),
                 role,
                 assignment,
                 canConfigure,
@@ -849,6 +891,17 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         _buildDecodeBitOrder(assignment, enabled, defaultMsbFirst: false),
       ];
     }
+    if (protocol == DigitalProtocol.can) {
+      return <Widget>[
+        _buildDecodeCanBitRate(assignment, enabled),
+        if (_customCanBitRateMode) ...[
+          const SizedBox(height: 4),
+          _buildDecodeCanCustomBitRate(enabled),
+        ],
+        const SizedBox(height: 4),
+        _buildDecodeCanPolarity(assignment, enabled),
+      ];
+    }
     if (protocol != DigitalProtocol.i2s) return const <Widget>[];
     return <Widget>[
       _buildDecodeWordLength(assignment, enabled),
@@ -964,11 +1017,9 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
           ),
         ),
         const SizedBox(width: 6),
-        IconButton(
+        _buildDecodeApplyButton(
           key: const ValueKey('digital-decode-uart-baud-apply'),
           tooltip: 'Apply baud rate',
-          icon: const Icon(Icons.check, size: 16),
-          color: Colors.cyanAccent,
           onPressed: enabled ? _applyCustomBaudRate : null,
         ),
       ],
@@ -986,6 +1037,137 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       return;
     }
     _updateDecodeSetting('baudRate', rate);
+  }
+
+  /// CAN settings of [assignment] with the UI defaults applied.
+  CanDecoderSettings _canSettings(ProtocolAssignment? assignment) =>
+      CanDecoderSettings.fromAssignment(
+        assignment ??
+            const ProtocolAssignment(
+              protocol: DigitalProtocol.can,
+              channels: <ProtocolRole, int>{},
+            ),
+      );
+
+  int? _canBitRate(ProtocolAssignment? assignment) =>
+      _canSettings(assignment).bitRate;
+
+  bool _hasCustomCanBitRate(ProtocolAssignment? assignment) {
+    final int? rate = _canBitRate(assignment);
+    return rate != null && !canStandardBitRates.contains(rate);
+  }
+
+  /// Short label of a standard CAN bit rate such as `500 kbit/s`.
+  String _canBitRateLabel(int rate) {
+    if (rate >= 1000000) return '${rate ~/ 1000000} Mbit/s';
+    if (rate % 1000 == 0) return '${rate ~/ 1000} kbit/s';
+    return '$rate bit/s';
+  }
+
+  Widget _buildDecodeCanBitRate(ProtocolAssignment? assignment, bool enabled) {
+    final int? configured = _canBitRate(assignment);
+    return _buildDecodeDropdownRow<int>(
+      key: const ValueKey('digital-decode-can-bitrate'),
+      label: 'Bit rate',
+      value: _customCanBitRateMode
+          ? _customCanBitRate
+          : (configured ?? _autoCanBitRate),
+      items: [
+        const DropdownMenuItem<int>(
+          value: _autoCanBitRate,
+          child: Text('Auto'),
+        ),
+        for (final rate in canStandardBitRates)
+          DropdownMenuItem<int>(
+            value: rate,
+            child: Text(_canBitRateLabel(rate)),
+          ),
+        const DropdownMenuItem<int>(
+          value: _customCanBitRate,
+          child: Text('Custom'),
+        ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value == null) return;
+              if (value == _autoCanBitRate) {
+                setState(() => _customCanBitRateMode = false);
+                _updateDecodeSetting('bitRate', null);
+                return;
+              }
+              if (value == _customCanBitRate) {
+                setState(() {
+                  _customCanBitRateMode = true;
+                  _customCanBitRateController.text = '${configured ?? 500000}';
+                });
+                return;
+              }
+              setState(() => _customCanBitRateMode = false);
+              _updateDecodeSetting('bitRate', value);
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeCanCustomBitRate(bool enabled) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('digital-decode-can-bitrate-custom'),
+            controller: _customCanBitRateController,
+            focusNode: _customCanBitRateFocus,
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: 'Bit rate',
+              suffixText: 'bit/s',
+              hintStyle: TextStyle(color: Colors.white38),
+            ),
+            onSubmitted: (_) => _applyCustomCanBitRate(),
+          ),
+        ),
+        const SizedBox(width: 6),
+        _buildDecodeApplyButton(
+          key: const ValueKey('digital-decode-can-bitrate-apply'),
+          tooltip: 'Apply bit rate',
+          onPressed: enabled ? _applyCustomCanBitRate : null,
+        ),
+      ],
+    );
+  }
+
+  void _applyCustomCanBitRate() {
+    final int? rate = int.tryParse(_customCanBitRateController.text.trim());
+    if (rate == null || rate < canMinBitRate || rate > canMaxBitRate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a bit rate between 10,000 and 1,000,000 bit/s.'),
+        ),
+      );
+      return;
+    }
+    _updateDecodeSetting('bitRate', rate);
+  }
+
+  Widget _buildDecodeCanPolarity(ProtocolAssignment? assignment, bool enabled) {
+    final polarity = _canSettings(assignment).polarity;
+    return _buildDecodeDropdownRow<CanPolarity>(
+      key: const ValueKey('digital-decode-can-polarity'),
+      label: 'Polarity',
+      value: polarity,
+      items: [
+        for (final value in CanPolarity.values)
+          DropdownMenuItem<CanPolarity>(value: value, child: Text(value.label)),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) _updateDecodeSetting('polarity', value.name);
+            }
+          : null,
+    );
   }
 
   Widget _buildDecodeUartDataBits(
@@ -1354,6 +1536,29 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               }
             }
           : null,
+    );
+  }
+
+  /// Small apply button of the custom entry rows, with the shared rounded box
+  /// that stays visible while the button is disabled.
+  Widget _buildDecodeApplyButton({
+    Key? key,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF172A45),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFF475569)),
+      ),
+      child: IconButton(
+        key: key,
+        tooltip: tooltip,
+        icon: const Icon(Icons.check, size: 16),
+        color: Colors.cyanAccent,
+        onPressed: onPressed,
+      ),
     );
   }
 

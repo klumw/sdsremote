@@ -184,6 +184,7 @@ extension _HomeDigitalAi on _OsciHomePageState {
     final detection = controller.protocolDetection;
     final assignment = controller.activeProtocolAssignment;
     final decodeSettings = controller.decodeSettings;
+    final boundary = _decodeBoundaryForAi(capture, assignment);
     return <String, dynamic>{
       'available': activeChannels.isNotEmpty,
       'acquisition': <String, dynamic>{
@@ -218,11 +219,16 @@ extension _HomeDigitalAi on _OsciHomePageState {
           'roles': <Map<String, dynamic>>[
             for (final entry in assignment.channels.entries)
               <String, dynamic>{
-                'role': entry.key.label,
+                'role': protocolRoleDisplayLabel(entry.key, assignment),
                 'channel': digitalChannelName(entry.value),
                 'label': _digitalLineLabel(entry.value),
               },
           ],
+        if (assignment != null && assignment.protocol == DigitalProtocol.can)
+          'lineMode': assignment.hasRole(ProtocolRole.canLow)
+              ? 'differential'
+              : 'single',
+        if (boundary != null) 'boundary': boundary,
         if (decode != null) ...<String, dynamic>{
           'protocol': decode.assignment.protocol.label,
           'frameCount': decode.frameCount,
@@ -249,6 +255,42 @@ extension _HomeDigitalAi on _OsciHomePageState {
       'customVolts': threshold.family == DigitalLogicFamily.custom
           ? threshold.customVolts
           : null,
+    };
+  }
+
+  /// Truncation summary of the lines used by [assignment].
+  ///
+  /// A line that is not at its idle level at the record start or end is cut
+  /// by the capture window. Its partial frames are truncated, not faulty.
+  Map<String, dynamic>? _decodeBoundaryForAi(
+    DigitalCapture capture,
+    ProtocolAssignment? assignment,
+  ) {
+    if (assignment == null || assignment.channels.isEmpty) return null;
+    final lines = <String>[];
+    var truncatedAtStart = false;
+    var truncatedAtEnd = false;
+    for (final entry in assignment.channels.entries) {
+      final info = digitalLineBoundaryInfo(capture, entry.value);
+      if (info == null || info['truncated'] != true) continue;
+      if (info['truncatedAtStart'] == true) truncatedAtStart = true;
+      if (info['truncatedAtEnd'] == true) truncatedAtEnd = true;
+      lines.add(
+        '${digitalChannelName(entry.value)} '
+        '(${protocolRoleDisplayLabel(entry.key, assignment)})',
+      );
+    }
+    if (lines.isEmpty) return <String, dynamic>{'truncated': false};
+    return <String, dynamic>{
+      'truncated': true,
+      'truncatedAtStart': truncatedAtStart,
+      'truncatedAtEnd': truncatedAtEnd,
+      'lines': lines,
+      'note':
+          'The capture window cuts the signal at the record boundary. Frames '
+          'and transitions at the boundary are truncated, not faulty. '
+          'Re-acquire with a longer timebase or record, or move the trigger '
+          'position, to see the complete activity.',
     };
   }
 
@@ -392,11 +434,16 @@ extension _HomeDigitalAi on _OsciHomePageState {
             'press Refresh.',
       };
     }
+    final boundary = _decodeBoundaryForAi(
+      controller.protocolCapture,
+      controller.activeProtocolAssignment,
+    );
     final summary = analyzerDecodeSummary(
       decode,
       detection: identical(decode, detection?.decode) ? detection : null,
       labels: labels,
       maxItems: request.maxItems,
+      boundary: boundary,
     );
     return <String, dynamic>{
       'decoded': true,

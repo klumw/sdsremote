@@ -43,6 +43,13 @@ class DigitalPanelAgent {
   /// Fallback model used when the caller does not pass one.
   static const String defaultModel = 'deepseek:deepseek-flash';
 
+  /// Hard cap of frontend tool calls per user input.
+  ///
+  /// The prompt asks for at most two analyzer_data and two analyzer_measure
+  /// calls, but the model can ignore that soft budget. The cap guarantees a
+  /// final answer instead of an open-ended analyzer loop.
+  static const int defaultMaxToolCalls = 12;
+
   /// The underlying frontend agent with the Digital Panel system prompt.
   final FrontendAgent _agent;
 
@@ -96,6 +103,7 @@ class DigitalPanelAgent {
     String? helpManual,
     int instrumentToolCalls = FrontendAgent.defaultInstrumentToolCalls,
     int searchToolCalls = FrontendAgent.defaultSearchToolCalls,
+    int maxToolCalls = defaultMaxToolCalls,
   }) {
     final manual = helpManual?.trim();
     final helpAgent = manual == null || manual.isEmpty
@@ -110,6 +118,7 @@ class DigitalPanelAgent {
       onCommandSent: onCommandSent,
       instrumentToolCalls: instrumentToolCalls,
       searchToolCalls: searchToolCalls,
+      maxToolCalls: maxToolCalls,
       tools: [
         if (helpAgent != null)
           createHelpAgentTool(helpAgent, agentName: 'DigitalPanelAgent'),
