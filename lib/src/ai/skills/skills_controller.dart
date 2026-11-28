@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../../app/app_paths.dart';
 import '../../app/app_preferences.dart';
 import '../../core/logger.dart';
+import 'example_skill.dart';
 import 'skill.dart';
 import 'skill_prompt.dart';
 import 'skill_registry.dart';
@@ -114,10 +115,7 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
     notifyListeners();
     final sorted = _disabledSkillKeys.toList()..sort();
     try {
-      await AppPreferences.setString(
-        _disabledPreference,
-        jsonEncode(sorted),
-      );
+      await AppPreferences.setString(_disabledPreference, jsonEncode(sorted));
     } catch (error) {
       await AppLogger(
         agentName: 'Skills',
@@ -245,6 +243,13 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
       if (!await readme.exists()) {
         await readme.writeAsString(_userSkillsReadme);
       }
+      final createdExample = await ensureExampleUserSkill(root);
+      if (createdExample) {
+        await AppLogger(
+          agentName: 'Skills',
+          toolName: 'layout',
+        ).debug('Created the example skill in ${userSkillsDirectory.path}.');
+      }
     } catch (error) {
       await AppLogger(
         agentName: 'Skills',
@@ -265,6 +270,9 @@ skills/
   digital_agent/<skill-id>/SKILL.md   only for the Digital Agent
   ...
 ```
+
+SDS-Remote creates the example skill in `frontend_agent/example-skill/`
+automatically. You can edit, copy or replace it with your own instructions.
 
 ## SKILL.md format
 

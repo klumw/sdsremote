@@ -112,6 +112,11 @@ skill calls count toward the agent's tool-call limit. Bundled examples are
 `waveform_agent/waveform-analysis` (with a `references.md` checklist) and
 `digital_agent/protocol-debugging`.
 
+On first start SDS-Remote also creates a user example skill at
+`frontend_agent/example-skill/SKILL.md`. It belongs to the AI Chat, shows the
+complete file format including `allowed-tools`, and can be edited, copied or
+disabled like any other user skill.
+
 The device configuration panel has a **SKILLS** button that opens the skill
 manager, where the whole system or individual skills can be enabled, the
 folders reloaded and the user skills directory opened. Toggles are stored in
@@ -136,11 +141,15 @@ memory/
   ...
 ```
 
-The same scopes as skills are used. The assistant prefers **local** memory
-(this assistant only) and uses **global** memory only when you ask for it or
-the information applies to every assistant. `MEMORY.md` starts with a small
-YAML frontmatter carrying the title, creation time and update time, followed
-by the Markdown content.
+The same scopes as skills are used. The assistant chooses the scope from your
+request: facts about you or the shared setup (for example your name, preferred
+language or units, or the device configuration) go to **global** memory by
+default; assistant-specific details go to **local** memory. When you name a
+scope, the assistant uses exactly that scope. Memory entries are always
+written in English, including the folder names (for example
+`global/user-name/MEMORY.md`), regardless of the language used in the chat.
+`MEMORY.md` starts with a small YAML frontmatter carrying the title, creation
+time and update time, followed by the Markdown content.
 
 Examples of what you can say in chat:
 

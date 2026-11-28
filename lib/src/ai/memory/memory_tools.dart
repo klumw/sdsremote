@@ -26,45 +26,54 @@ Tool<Map<String, dynamic>> _buildSaveTool({
         'Persist a long-term instruction or technical detail in Markdown '
         'memory. Use this only when the user explicitly asks you to remember '
         'something, or when the information is clearly relevant across '
-        'sessions. The local scope belongs to this assistant; the global '
-        "scope is available to every assistant. After saving, tell the user "
-        'what you stored and whether it is local or global memory. Never '
-        'store API tokens, passwords or other secrets.',
+        'sessions. The global scope is available to every assistant and is '
+        'the default for facts about the user or the shared setup, such as a '
+        'name, language, units or device configuration. The local scope '
+        'belongs to this assistant only. When the user names a scope, pass '
+        'exactly that scope. Write the title and content in English even when '
+        'the user speaks another language. The entry id is the English '
+        'kebab-case folder name and defaults to the slug of the title. After '
+        'saving, tell the user what you stored and whether it is local or '
+        'global memory, using the scope returned by the tool. Never store API '
+        'tokens, passwords or other secrets.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
         'scope': {
           'type': 'string',
-          'enum': [localMemoryLabel, globalMemoryLabel],
+          'enum': [globalMemoryLabel, localMemoryLabel],
           'description':
-              'Use "local" for this assistant or "global" for every '
-              'assistant.',
+              'Use "global" (the default) for every assistant or for '
+              'user-level facts, or "local" for this assistant only.',
         },
         'title': {
           'type': 'string',
-          'description': 'A short title for the memory entry.',
+          'description':
+              'A short English title for the memory entry. The entry folder '
+              'name is derived from it.',
         },
         'content': {
           'type': 'string',
           'description':
-              'The Markdown instructions or technical details to remember.',
+              'The English Markdown instructions or technical details to '
+              'remember.',
         },
         'id': {
           'type': 'string',
           'description':
-              'Optional existing entry id to update instead of creating a '
-              'new entry.',
+              'Optional existing entry id to update, or an English lowercase '
+              'kebab-case path name for a new entry.',
         },
       },
-      'required': ['scope', 'title', 'content'],
+      'required': ['title', 'content'],
     }),
     onCall: (args) async {
-      final scope = _stringArgument(args, 'scope');
+      final scope = _stringArgument(args, 'scope') ?? globalMemoryLabel;
       final title = _stringArgument(args, 'title');
       final content = _stringArgument(args, 'content');
-      if (scope == null || title == null || content == null) {
+      if (title == null || content == null) {
         return <String, dynamic>{
-          'error': '"scope", "title" and "content" are required.',
+          'error': '"title" and "content" are required.',
         };
       }
       try {

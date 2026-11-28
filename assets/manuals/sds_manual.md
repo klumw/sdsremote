@@ -573,7 +573,8 @@ AI-generated commands and interpretations are not a safety assessment. The assis
 Agent skills are optional instruction packs that the AI assistants can load when a task matches them.
 A skill is a folder with a `SKILL.md` file: the short description is added to the AI request, and the detailed
 instructions are sent only after the assistant decides to load the skill. This keeps the normal request small and
-lets you add your own procedures without changing the application.
+lets you add your own procedures without changing the application. SDS-Remote creates an
+[example skill](#example-skill) in your user skills folder that you can use as a template.
 
 #### Skill Folders
 
@@ -622,10 +623,24 @@ description: Guides a signal generator change with confirmation and read-back.
   are resources. The assistant reads them only when the skill refers to them. Binary files and executable
   scripts are not supported.
 
+#### Example Skill
+
+SDS-Remote creates a ready-to-use example skill in your user skills folder:
+
+```
+frontend_agent/example-skill/SKILL.md
+```
+
+The example belongs to the AI Chat (`frontend_agent`). It shows the complete file format, including the optional
+`allowed-tools` entry, and its instructions describe a small task: summarize the current oscilloscope setup in a
+compact table. Use it as a starting point for your own skill: copy the folder, rename it, and replace the `name`,
+`description` and instructions. Press **RELOAD** in the [skill manager](#managing-skills) after every change. The
+example is listed and switched on like any other skill, so you can also switch it off without deleting it.
+
 #### Managing Skills
 
 Open **Settings** and click **SKILLS** next to **SHORTCUTS**. The skill manager shows every loaded skill grouped
-by scope:
+by scope, including the [example skill](#example-skill) in your user skills folder:
 
 * The switch at the top enables or disables all skills.
 * Each skill has its own switch.
@@ -638,7 +653,8 @@ part of the assistant's tool budget.
 
 The application ships with examples such as oscilloscope safety, a measurement workflow, signal generator setup,
 waveform analysis and digital protocol debugging. They are described in the
-[README](https://github.com/klumw/sdsremote#ai-agent-skills) of the project.
+[README](https://github.com/klumw/sdsremote#ai-agent-skills) of the project. The [example skill](#example-skill) is not
+bundled; SDS-Remote creates it in your user skills folder.
 
 #### Privacy
 
@@ -667,8 +683,12 @@ memory/
 ```
 
 `global` memory is available to every assistant; a folder named after an assistant is local to that assistant.
-The assistant prefers local memory and uses global memory only when you ask for it or the information applies
-to every assistant. Each `MEMORY.md` contains a short title in its header and the stored Markdown content.
+The assistant chooses the scope from your request: facts about you or the shared setup (for example your name,
+preferred language or units, or the device configuration) go to global memory by default; assistant-specific
+details go to local memory. When you name a scope, the assistant uses exactly that scope. Memory entries are
+always written in English, including the folder names (for example `global/user-name/MEMORY.md`), regardless of
+the language you use in the chat. Each `MEMORY.md` contains a short title in its header and the stored Markdown
+content.
 
 Manage memory in normal chat, for example:
 

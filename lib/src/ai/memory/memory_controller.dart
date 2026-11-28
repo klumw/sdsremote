@@ -130,6 +130,10 @@ class MemoryController implements AgentMemoryProvider, MemoryAccess {
   }) async {
     final actualScope = _requireActualScope(scope, agentKey);
     final store = _requireStore();
+    await AppLogger(agentName: 'Memory', toolName: 'memory_save').log(
+      'Save request: agent=${agentKey ?? '-'}, requested=$scope, '
+      'stored=$actualScope',
+    );
     final entry = await store.save(
       scope: actualScope,
       title: title,
