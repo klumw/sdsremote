@@ -44,12 +44,20 @@ class _ManualChunk {
   final int firstMatchIndex;
 }
 
-/// The text of one inline link in the raw markdown source.
+/// One inline link in the raw markdown source.
 ///
-/// [start] and [end] delimit the link text inside the brackets; [href] is the
-/// link's destination. Search matches inside that range are rendered as part
-/// of the link, so their highlight has to open the link when tapped.
-typedef _LinkSpan = ({int start, int end, String href});
+/// [syntaxStart] and [syntaxEnd] delimit the whole `[text](href)` construct,
+/// [textStart] and [textEnd] only its text, and [href] is the destination.
+/// Search matches inside the text are rendered as part of the link, so their
+/// highlight has to open the link when tapped. Matches in the destination are
+/// left alone: highlight markers there would corrupt the link target.
+typedef _LinkSpan = ({
+  int syntaxStart,
+  int syntaxEnd,
+  int textStart,
+  int textEnd,
+  String href,
+});
 
 /// Everything the help window derives from the raw manual: the code spans that
 /// keep search matches out of code, the inline links whose text a search can
@@ -88,21 +96,17 @@ _ManualIndex _indexManualInIsolate(String content) {
   return (
     fencedCodeBlockSpans: fencedCodeBlockSpans,
     inlineCodeSpans: inlineCodeSpans,
-    linkSpans: _inlineLinkSpans(
-      content,
-      fencedCodeBlockSpans,
-      inlineCodeSpans,
-    ),
+    linkSpans: _inlineLinkSpans(content, fencedCodeBlockSpans, inlineCodeSpans),
     chapters: extractMainChapters(content),
     headingStarts: _headingOffsets(content),
   );
 }
 
-/// Source spans of the text of every inline link (`[text](href)`) in
-/// [content].
+/// Source spans of every inline link (`[text](href)`) in [content].
 ///
-/// Only the text between the brackets is recorded — a search match there is
-/// rendered inside the link and must keep the link's tap target. Images
+/// Records the text between the brackets — a search match there is rendered
+/// inside the link and must keep the link's tap target — and the surrounding
+/// syntax so matches in the destination can be kept out. Images
 /// (`![alt](src)`) and link-like text inside code spans are skipped.
 List<_LinkSpan> _inlineLinkSpans(
   String content,
@@ -127,10 +131,12 @@ List<_LinkSpan> _inlineLinkSpans(
     // `![alt](src)` is an image, not a link.
     if (match.start > 0 && content[match.start - 1] == '!') continue;
     if (isInsideCode(match.start)) continue;
-    final start = match.start + 1;
+    final textStart = match.start + 1;
     linkSpans.add((
-      start: start,
-      end: start + match.group(1)!.length,
+      syntaxStart: match.start,
+      syntaxEnd: match.end,
+      textStart: textStart,
+      textEnd: textStart + match.group(1)!.length,
       href: href,
     ));
   }
@@ -431,13 +437,31 @@ class _HelpWindowState extends State<HelpWindow>
   }
 
   /// The destination of the inline link whose text contains [offset], or
-  /// `null` when the offset is not inside a link.
+  /// `null` when the offset is not inside a link's text.
   String? _linkHrefAt(int offset) {
     for (final span in _linkSpans) {
-      if (offset >= span.start && offset < span.end) return span.href;
+      if (offset >= span.textStart && offset < span.textEnd) return span.href;
     }
     return null;
   }
+
+  /// Whether [offset] falls in the destination of an inline link, where a
+  /// highlight marker would corrupt the link target.
+  bool _isInsideLinkDestination(int offset) {
+    for (final span in _linkSpans) {
+      if (offset >= span.syntaxStart &&
+          offset < span.syntaxEnd &&
+          !(offset >= span.textStart && offset < span.textEnd)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether the search must leave [offset] alone: inside code, which the
+  /// parser treats literally, or inside a link destination.
+  bool _isSearchExcluded(int offset) =>
+      _isInsideCodeBlock(offset) || _isInsideLinkDestination(offset);
 
   // ---------------------------------------------------------------------------
   // Search logic — only triggered by pressing Enter in the search bar
@@ -466,10 +490,10 @@ class _HelpWindowState extends State<HelpWindow>
             );
             if (match == null) break;
             final offset = searchStart + match.start;
-            // Exclude matches inside fenced code blocks or inline code
-            // spans — the markdown parser treats code content as literal
-            // text and never applies our inline highlight syntax there.
-            if (!_isInsideCodeBlock(offset)) {
+            // Exclude matches inside fenced code blocks, inline code spans
+            // and link destinations — highlight markers would never apply in
+            // code and would corrupt a link target.
+            if (!_isSearchExcluded(offset)) {
               _matchOffsets.add(offset);
             }
             searchStart += match.end;
@@ -547,10 +571,11 @@ class _HelpWindowState extends State<HelpWindow>
         boundary++;
       }
       buffer.write(_manualContent.substring(lastEnd, match.start));
-      if (_isInsideCodeBlock(match.start)) {
-        // Inside a fenced code block or inline code span: write the
-        // matched text as-is (the markdown parser treats code content
-        // as literal text and would never apply _highlightSyntax here).
+      if (_isSearchExcluded(match.start)) {
+        // Inside a code block, inline code span or link destination: write
+        // the matched text as-is. The markdown parser treats code content as
+        // literal text (never applying _highlightSyntax), and markers in a
+        // link destination would change the link target.
         buffer.write(match.group(0)!);
       } else {
         final href = _linkHrefAt(match.start) ?? '';
@@ -1957,7 +1982,7 @@ class AnchorHeadingSyntax extends md.HeaderSyntax {
   md.Node parse(md.BlockParser parser) {
     final element = super.parse(parser) as md.Element;
     final children = element.children;
-    final slug = markdownHeadingSlug(element.textContent);
+    final slug = markdownHeadingSlug(_stripSearchMarkers(element.textContent));
     if (children != null && slug.isNotEmpty) {
       children.insert(
         0,
@@ -1966,6 +1991,19 @@ class AnchorHeadingSyntax extends md.HeaderSyntax {
     }
     return element;
   }
+}
+
+/// Removes the help window's search markers from [text] while keeping the
+/// matched words in place.
+///
+/// Anchor slugs are derived from the heading source, and an active search
+/// inserts `\x02href\x04text\x03` markers into it. Without this, a highlighted
+/// heading would get a different slug and every link pointing at it would
+/// break while the search is active.
+String _stripSearchMarkers(String text) {
+  return text
+      .replaceAll(RegExp('\x02[^\x02\x03\x04]*\x04'), '')
+      .replaceAll(RegExp('[\x02\x03\x04]'), '');
 }
 
 /// Extracts the main chapters of [content] — every `## …` heading, with the
