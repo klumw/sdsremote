@@ -88,6 +88,7 @@ class AudioAgent {
     _agent = Agent(
       model,
       displayName: 'AudioAgent',
+      agentKey: 'audio_agent',
       maxToolCalls: maxToolCalls,
       tools: _tools,
     );

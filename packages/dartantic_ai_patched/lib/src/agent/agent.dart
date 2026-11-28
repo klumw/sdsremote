@@ -19,7 +19,9 @@ import '../providers/openai_provider.dart';
 import '../providers/openai_responses_provider.dart';
 import '../providers/xai_provider.dart';
 import '../providers/xai_responses_provider.dart';
+import 'agent_memory_provider.dart';
 import 'agent_response_accumulator.dart';
+import 'agent_skill_provider.dart';
 import 'media_response_accumulator.dart';
 import 'model_string_parser.dart';
 import 'orchestrators/default_streaming_orchestrator.dart';
@@ -49,12 +51,14 @@ class Agent {
   /// - [chatModelOptions]: Provider-specific chat model configuration
   /// - [embeddingsModelOptions]: Provider-specific embeddings configuration
   /// - [mediaModelOptions]: Provider-specific media generation configuration
+  /// - [agentKey]: Stable key used to select agent-specific skills
   Agent(
     String model, {
     List<Tool>? tools,
     double? temperature,
     bool enableThinking = false,
     String? displayName,
+    this.agentKey,
     this.chatModelOptions,
     this.embeddingsModelOptions,
     this.mediaModelOptions,
@@ -108,6 +112,7 @@ class Agent {
     double? temperature,
     bool enableThinking = false,
     String? displayName,
+    this.agentKey,
     this.chatModelOptions,
     this.embeddingsModelOptions,
     this.mediaModelOptions,
@@ -176,6 +181,12 @@ class Agent {
 
   /// Gets the display name.
   String get displayName => _displayName ?? _provider.displayName;
+
+  /// Stable key used to select agent-specific skills.
+  ///
+  /// The value matches a folder under the skill root (for example
+  /// `waveform_agent`). When null, only global skills are offered.
+  final String? agentKey;
 
   /// Gets the chat model options.
   final ChatModelOptions? chatModelOptions;
@@ -289,9 +300,26 @@ class Agent {
     List<Part> attachments = const [],
     Schema? outputSchema,
   }) async* {
+    final skillProvider = Agent.skillProvider;
+    final memoryProvider = Agent.memoryProvider;
+    final skillCatalog = skillProvider?.buildCatalog(agentKey) ?? '';
+    final memoryInstructions =
+        memoryProvider?.buildInstructions(agentKey) ?? '';
+    final systemContext = [
+      if (skillCatalog.trim().isNotEmpty) skillCatalog,
+      if (memoryInstructions.trim().isNotEmpty) memoryInstructions,
+    ].join('\n\n');
+    final skillTools = skillProvider?.toolsFor(agentKey) ?? const <Tool>[];
+    final memoryTools = memoryProvider?.toolsFor(agentKey) ?? const <Tool>[];
+    final extraTools = <Tool>[...skillTools, ...memoryTools];
+    final effectiveTools = extraTools.isEmpty
+        ? _tools
+        : <Tool>[...?_tools, ...extraTools];
+    final effectiveHistory = _withSystemContext(history, systemContext);
+
     _logger.info(
       'Starting agent stream [$displayName] with prompt and '
-      '${history.length} history messages',
+      '${effectiveHistory.length} history messages',
     );
 
     // Detect if server-side tools are configured (e.g., Google Search)
@@ -306,10 +334,10 @@ class Agent {
     final (orchestrator, toolsToUse) = (_provider is ChatOrchestratorProvider
         ? (_provider as ChatOrchestratorProvider).getChatOrchestratorAndTools(
             outputSchema: outputSchema,
-            tools: _tools,
+            tools: effectiveTools,
             hasServerSideTools: hasServerSideTools,
           )
-        : (const DefaultStreamingOrchestrator(), _tools));
+        : (const DefaultStreamingOrchestrator(), effectiveTools));
 
     // Create model directly from provider
     final model = _provider.createChatModel(
@@ -331,7 +359,7 @@ class Agent {
       _assertNoMultipleTextParts([newUserMessage]);
 
       // Initialize state BEFORE yielding to prevent race conditions
-      final conversationHistory = [...history, newUserMessage];
+      final conversationHistory = [...effectiveHistory, newUserMessage];
 
       // Now yield the user message
       yield ChatResult<String>(
@@ -465,6 +493,36 @@ class Agent {
     } finally {
       model.dispose();
     }
+  }
+
+  /// Returns [history] with the skill catalog and memory instructions
+  /// appended to its system message.
+  ///
+  /// Providers such as Anthropic only read the first system message, so the
+  /// context is merged into the existing message instead of adding a second
+  /// system message.
+  static List<ChatMessage> _withSystemContext(
+    Iterable<ChatMessage> history,
+    String context,
+  ) {
+    final messages = history.toList(growable: true);
+    if (context.trim().isEmpty) return messages;
+
+    final systemIndex = messages.indexWhere(
+      (message) => message.role == ChatMessageRole.system,
+    );
+    if (systemIndex == -1) {
+      messages.insert(0, ChatMessage.system(context));
+      return messages;
+    }
+
+    final systemMessage = messages[systemIndex];
+    final text = systemMessage.text.trim();
+    messages[systemIndex] = ChatMessage.system(
+      text.isEmpty ? context : '$text\n\n$context',
+      metadata: systemMessage.metadata,
+    );
+    return messages;
   }
 
   /// Streams a final answer without tools after the tool-call limit was hit.
@@ -724,6 +782,19 @@ class Agent {
   /// called for every [Agent] instance, so model calls made by delegated
   /// sub-agents are counted as well.
   static void Function(LanguageModelUsage usage)? usageListener;
+
+  /// Optional provider that supplies agent skills.
+  ///
+  /// The provider is queried for every request, so it can enable or disable
+  /// skills at runtime. When null, no skill catalog is added and no skill
+  /// tools are registered.
+  static AgentSkillProvider? skillProvider;
+
+  /// Optional provider that supplies persistent agent memory.
+  ///
+  /// Memory is appended to the system prompt on every request. The provider
+  /// also supplies the tools that read, save and delete memory.
+  static AgentMemoryProvider? memoryProvider;
 
   /// Global logging configuration for all Agent operations.
   ///

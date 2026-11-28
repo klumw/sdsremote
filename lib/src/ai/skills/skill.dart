@@ -1,0 +1,86 @@
+/// Scope folder that contains skills available to every agent.
+const String globalSkillScope = 'global';
+
+/// Stable agent keys used as skill scope folders.
+///
+/// Each key matches the `agentKey` passed to the dartantic [Agent] and names a
+/// folder below the skill root. Keep this list in sync with the agent classes.
+const List<String> skillAgentKeys = <String>[
+  'frontend_agent',
+  'instrument_agent',
+  'search_agent',
+  'planner_agent',
+  'waveform_agent',
+  'waveform_designer_agent',
+  'audio_agent',
+  'digital_agent',
+  'digital_panel_agent',
+  'control_panel_agent',
+  'macro_agent',
+  'help_agent',
+  'calculator_agent',
+  'spec_analyst_agent',
+  'scope_analyst_agent',
+];
+
+/// Where a loaded skill came from.
+enum SkillSource {
+  /// Shipped with the application under `assets/skills/`.
+  bundled,
+
+  /// Loaded from the user's skills directory.
+  user,
+}
+
+/// One agent skill loaded from a `SKILL.md` file.
+class Skill {
+  const Skill({
+    required this.id,
+    required this.scope,
+    required this.source,
+    required this.name,
+    required this.description,
+    required this.body,
+    required this.location,
+    this.allowedTools = const <String>[],
+    this.resources = const <String, String>{},
+  });
+
+  /// Folder name of the skill, unique within [scope].
+  final String id;
+
+  /// `global` or an agent key from [skillAgentKeys].
+  final String scope;
+
+  /// Whether the skill was bundled with the app or supplied by the user.
+  final SkillSource source;
+
+  /// Display name from the frontmatter, or [id] when it is omitted.
+  final String name;
+
+  /// Short description used in the skill catalog.
+  final String description;
+
+  /// Full Markdown instructions returned by the `load_skill` tool.
+  final String body;
+
+  /// Optional tool names the skill expects, taken from `allowed-tools`.
+  ///
+  /// The value is advisory; the app does not restrict tools per skill.
+  final List<String> allowedTools;
+
+  /// Text resources keyed by their path relative to the skill folder.
+  final Map<String, String> resources;
+
+  /// Human-readable origin for diagnostics and the settings dialog.
+  final String location;
+
+  /// Unique key across scopes, used to persist the enabled state.
+  String get key => '$scope/$id';
+
+  /// Whether this skill is available to every agent.
+  bool get isGlobal => scope == globalSkillScope;
+
+  /// Label shown in the settings dialog.
+  String get sourceLabel => source == SkillSource.bundled ? 'Bundled' : 'User';
+}

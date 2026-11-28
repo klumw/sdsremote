@@ -61,6 +61,7 @@ class WaveformDesignerAgent {
     _agent = Agent(
       model,
       displayName: 'WaveformDesignerAgent',
+      agentKey: 'waveform_designer_agent',
       maxToolCalls: maxToolCalls,
       tools: tools,
     );

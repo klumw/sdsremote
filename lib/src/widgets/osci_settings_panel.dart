@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../ai/skills/skills_controller.dart';
 import '../screenshot/screenshot_destination.dart';
+import 'skill_manager_dialog.dart';
 
 /// Fixed width of the settings panel, shared with the centering code.
 const double settingsPanelWidth = 520;
@@ -51,6 +53,12 @@ class SettingsPanel extends StatefulWidget {
   final ValueChanged<bool> onSaveWithParamsChanged;
   final ValueChanged<bool> onAskForFilenamePrefixChanged;
 
+  /// Controller used by the SKILLS button.
+  ///
+  /// Defaults to [SkillsController.instance] when omitted, which keeps the
+  /// panel usable in widget tests without an initialized skill registry.
+  final SkillsController? skillsController;
+
   const SettingsPanel({
     super.key,
     required this.offset,
@@ -67,6 +75,7 @@ class SettingsPanel extends StatefulWidget {
     required this.llmModel,
     required this.saveWithParams,
     required this.askForFilenamePrefix,
+    this.skillsController,
     required this.callbacks,
     required this.onSaveWithParamsChanged,
     required this.onAskForFilenamePrefixChanged,
@@ -345,22 +354,60 @@ class _SettingsPanelState extends State<SettingsPanel> {
                           ],
                         ),
                         const SizedBox(height: 20),
-                        OutlinedButton.icon(
-                          key: const ValueKey('open-shortcuts-button'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.cyanAccent,
-                            side: const BorderSide(color: Colors.cyanAccent),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('open-shortcuts-button'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.cyanAccent,
+                                  side: const BorderSide(
+                                    color: Colors.cyanAccent,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                onPressed: widget.onOpenShortcuts,
+                                icon: const Icon(Icons.keyboard, size: 20),
+                                label: const Text(
+                                  'SHORTCUTS',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
                             ),
-                          ),
-                          onPressed: widget.onOpenShortcuts,
-                          icon: const Icon(Icons.keyboard, size: 20),
-                          label: const Text(
-                            'SHORTCUTS',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('open-skills-button'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.cyanAccent,
+                                  side: const BorderSide(
+                                    color: Colors.cyanAccent,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                onPressed: () => showSkillManagerDialog(
+                                  context,
+                                  widget.skillsController ??
+                                      SkillsController.instance,
+                                ),
+                                icon: const Icon(Icons.psychology, size: 20),
+                                label: const Text(
+                                  'SKILLS',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 12),
                         ElevatedButton(

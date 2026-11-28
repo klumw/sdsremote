@@ -51,6 +51,7 @@ Stream<String> defaultPlannerModelRunner({
   final agent = Agent(
     model,
     displayName: 'PlannerAgent',
+    agentKey: 'planner_agent',
     maxToolCalls: maxToolCalls,
     tools: tools,
   );

@@ -112,6 +112,7 @@ class DigitalPanelAgent {
     final agent = FrontendAgent(
       model: model,
       vxi11Host: vxi11Host,
+      agentKey: 'digital_panel_agent',
       systemPrompt: digitalPanelAgentSystemPrompt,
       instrumentDeviceContext: instrumentDeviceContext,
       sharedInstrument: sharedInstrument,

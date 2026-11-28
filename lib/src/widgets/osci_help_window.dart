@@ -44,12 +44,21 @@ class _ManualChunk {
   final int firstMatchIndex;
 }
 
+/// The text of one inline link in the raw markdown source.
+///
+/// [start] and [end] delimit the link text inside the brackets; [href] is the
+/// link's destination. Search matches inside that range are rendered as part
+/// of the link, so their highlight has to open the link when tapped.
+typedef _LinkSpan = ({int start, int end, String href});
+
 /// Everything the help window derives from the raw manual: the code spans that
-/// keep search matches out of code, the main chapters for the table of
-/// contents and the heading offsets used to split the rendered page.
+/// keep search matches out of code, the inline links whose text a search can
+/// highlight, the main chapters for the table of contents and the heading
+/// offsets used to split the rendered page.
 typedef _ManualIndex = ({
   List<(int, int)> fencedCodeBlockSpans,
   List<(int, int)> inlineCodeSpans,
+  List<_LinkSpan> linkSpans,
   List<HelpChapter> chapters,
   List<int> headingStarts,
 });
@@ -79,9 +88,53 @@ _ManualIndex _indexManualInIsolate(String content) {
   return (
     fencedCodeBlockSpans: fencedCodeBlockSpans,
     inlineCodeSpans: inlineCodeSpans,
+    linkSpans: _inlineLinkSpans(
+      content,
+      fencedCodeBlockSpans,
+      inlineCodeSpans,
+    ),
     chapters: extractMainChapters(content),
     headingStarts: _headingOffsets(content),
   );
+}
+
+/// Source spans of the text of every inline link (`[text](href)`) in
+/// [content].
+///
+/// Only the text between the brackets is recorded — a search match there is
+/// rendered inside the link and must keep the link's tap target. Images
+/// (`![alt](src)`) and link-like text inside code spans are skipped.
+List<_LinkSpan> _inlineLinkSpans(
+  String content,
+  List<(int, int)> fencedCodeBlockSpans,
+  List<(int, int)> inlineCodeSpans,
+) {
+  bool isInsideCode(int offset) {
+    for (final (start, end) in fencedCodeBlockSpans) {
+      if (offset >= start && offset < end) return true;
+    }
+    for (final (start, end) in inlineCodeSpans) {
+      if (offset >= start && offset < end) return true;
+    }
+    return false;
+  }
+
+  final linkSpans = <_LinkSpan>[];
+  final linkRe = RegExp(r'\[([^\]]*)\]\(\s*([^)\s]*)(?:\s+"[^"]*")?\s*\)');
+  for (final match in linkRe.allMatches(content)) {
+    final href = match.group(2);
+    if (href == null || href.isEmpty) continue;
+    // `![alt](src)` is an image, not a link.
+    if (match.start > 0 && content[match.start - 1] == '!') continue;
+    if (isInsideCode(match.start)) continue;
+    final start = match.start + 1;
+    linkSpans.add((
+      start: start,
+      end: start + match.group(1)!.length,
+      href: href,
+    ));
+  }
+  return linkSpans;
 }
 
 /// Source offsets of every level-2 and level-3 heading in [content].
@@ -227,6 +280,12 @@ class _HelpWindowState extends State<HelpWindow>
   /// excluded to keep _matchOffsets and <mark> elements aligned.
   final List<(int, int)> _inlineCodeSpans = [];
 
+  /// Link texts in the raw markdown source together with their destinations.
+  ///
+  /// A match inside a link is rendered as a separate widget, which loses the
+  /// link's tap recognizer. The href lets that widget open the link itself.
+  final List<_LinkSpan> _linkSpans = [];
+
   @override
   void initState() {
     super.initState();
@@ -325,6 +384,9 @@ class _HelpWindowState extends State<HelpWindow>
       _fencedCodeBlockSpans.addAll(index.fencedCodeBlockSpans);
       _inlineCodeSpans.clear();
       _inlineCodeSpans.addAll(index.inlineCodeSpans);
+      _linkSpans
+        ..clear()
+        ..addAll(index.linkSpans);
       _chapters.clear();
       _chapters.addAll(index.chapters);
       _headingStarts = index.headingStarts;
@@ -338,7 +400,8 @@ class _HelpWindowState extends State<HelpWindow>
       log.log(
         'Manual indexed: ${index.fencedCodeBlockSpans.length} fenced code '
         'blocks, ${index.inlineCodeSpans.length} inline code spans, '
-        '${index.chapters.length} chapters in ${sw.elapsedMilliseconds} ms',
+        '${index.linkSpans.length} links, ${index.chapters.length} chapters '
+        'in ${sw.elapsedMilliseconds} ms',
       );
       await minLoadTime;
     } catch (e) {
@@ -365,6 +428,15 @@ class _HelpWindowState extends State<HelpWindow>
       if (offset >= start && offset < end) return true;
     }
     return false;
+  }
+
+  /// The destination of the inline link whose text contains [offset], or
+  /// `null` when the offset is not inside a link.
+  String? _linkHrefAt(int offset) {
+    for (final span in _linkSpans) {
+      if (offset >= span.start && offset < span.end) return span.href;
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -444,9 +516,10 @@ class _HelpWindowState extends State<HelpWindow>
   /// Builds the markdown shown in the help page for the current search and
   /// maps [sourceOffsets] — positions in [_manualContent] — into that string.
   ///
-  /// Matches are wrapped in ASCII STX / ETX control bytes that
-  /// [_highlightSyntax] turns into `<mark>` elements. These characters never
-  /// appear in the manual and cannot collide with any markdown syntax.
+  /// Matches are wrapped in ASCII STX / ETX control bytes with the enclosing
+  /// link's href in front of the matched text: `\x02href\x04text\x03`.
+  /// [_highlightSyntax] turns those into `<mark>` elements. These characters
+  /// never appear in the manual and cannot collide with any markdown syntax.
   ({String content, List<int> renderedOffsets}) _buildDisplayContent(
     List<int> sourceOffsets,
   ) {
@@ -480,7 +553,8 @@ class _HelpWindowState extends State<HelpWindow>
         // as literal text and would never apply _highlightSyntax here).
         buffer.write(match.group(0)!);
       } else {
-        buffer.write('\x02${match.group(0)}\x03');
+        final href = _linkHrefAt(match.start) ?? '';
+        buffer.write('\x02$href\x04${match.group(0)}\x03');
       }
       lastEnd = match.end;
     }
@@ -1195,7 +1269,11 @@ class _HelpWindowState extends State<HelpWindow>
         'pre': CodeBlockElementBuilder(),
         // Each chunk starts at its own offset in the global match list;
         // otherwise every chunk would claim the first highlight keys.
-        'mark': MarkHighlightBuilder(_matchKeys, start: chunk.firstMatchIndex),
+        'mark': MarkHighlightBuilder(
+          _matchKeys,
+          start: chunk.firstMatchIndex,
+          onLinkTap: _handleLinkTap,
+        ),
         _kAnchorTag: HeadingAnchorBuilder(
           _headingAnchorKeys,
           _headingOccurrenceKeys,
@@ -1549,12 +1627,9 @@ class _HelpFocusSearchIntent extends Intent {
 }
 
 // -----------------------------------------------------------------------------
-// Custom InlineSyntax for `@@term@@` → `<mark>` element
+// Custom InlineSyntax for STX/EOT/ETX search markers → `<mark>` element
 // -----------------------------------------------------------------------------
 
-/// Parses text delimited by ASCII STX / ETX (\x02 … \x03) into a
-/// `md.Element` with tag `mark`.  These control characters cannot
-/// collide with manual content or markdown syntax.
 /// Search pattern for [term] that treats every whitespace run as a wildcard.
 ///
 /// The manual is preprocessed with hard line breaks, so a phrase can span a
@@ -1571,12 +1646,24 @@ RegExp _searchPattern(String term, {bool matchCase = false}) {
   );
 }
 
+/// Parses text delimited by ASCII STX / ETX (\x02 … \x03) into a
+/// `md.Element` with tag `mark`.  These control characters cannot
+/// collide with manual content or markdown syntax.
+///
+/// The optional text between STX and EOT (\x04) is the href of the link the
+/// match belongs to; it is stored on the element so the highlight can keep
+/// the link tappable.
 class _HighlightSyntax extends md.InlineSyntax {
-  _HighlightSyntax() : super('\x02([^\x02\x03]+)\x03');
+  _HighlightSyntax() : super('\x02([^\x02\x03\x04]*)\x04([^\x02\x03]+)\x03');
 
   @override
   bool onMatch(md.InlineParser parser, Match match) {
-    parser.addNode(md.Element.text('mark', match[1]!));
+    final element = md.Element.text('mark', match[2]!);
+    final href = match[1]!;
+    if (href.isNotEmpty) {
+      element.attributes['data-href'] = href;
+    }
+    parser.addNode(element);
     return true;
   }
 }
@@ -1689,11 +1776,21 @@ class _CaseSensitiveToggle extends StatelessWidget {
 /// text blocks and paints the match outside its sentence. The [WidgetSpan]
 /// keeps the highlighted run inside the paragraph's rich text, so the
 /// surrounding words flow around it exactly as before the search.
+///
+/// A match inside an inline link carries the link's href in its `data-href`
+/// attribute. The gold run is a widget of its own, so it does not inherit the
+/// link's tap recognizer from the surrounding text spans; it gets its own tap
+/// handler so the link stays clickable while its text is highlighted.
 class MarkHighlightBuilder extends MarkdownElementBuilder {
-  MarkHighlightBuilder(this.keys, {int start = 0}) : _cursor = start;
+  MarkHighlightBuilder(this.keys, {int start = 0, this.onLinkTap})
+    : _cursor = start;
 
   /// [GlobalKey]s, one per match, assigned in document order.
   final List<GlobalKey> keys;
+
+  /// Called with a link's destination when a highlight belonging to that
+  /// link is tapped.
+  final ValueChanged<String>? onLinkTap;
 
   /// Index of the first key this builder may claim.
   int _cursor;
@@ -1706,20 +1803,37 @@ class MarkHighlightBuilder extends MarkdownElementBuilder {
     TextStyle? parentStyle,
   ) {
     final key = _cursor < keys.length ? keys[_cursor++] : null;
+    final TextStyle highlightStyle = (parentStyle ?? const TextStyle())
+        .copyWith(
+          backgroundColor: const Color(0xFFFFD700),
+          color: Colors.black,
+        );
+    Widget highlight = Text(
+      element.textContent,
+      key: key,
+      style: highlightStyle,
+    );
+
+    final href = element.attributes['data-href'];
+    final onLinkTap = this.onLinkTap;
+    if (href != null && onLinkTap != null) {
+      highlight = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onLinkTap(href),
+          child: highlight,
+        ),
+      );
+    }
+
     return Text.rich(
       TextSpan(
         children: [
           WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
             baseline: TextBaseline.alphabetic,
-            child: Text(
-              element.textContent,
-              key: key,
-              style: (parentStyle ?? const TextStyle()).copyWith(
-                backgroundColor: const Color(0xFFFFD700),
-                color: Colors.black,
-              ),
-            ),
+            child: highlight,
           ),
         ],
       ),

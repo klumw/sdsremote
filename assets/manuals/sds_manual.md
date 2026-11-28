@@ -228,6 +228,7 @@ The Settings panel provides three fields for AI configuration ([4.1 AI Model Con
 * **AI Provider** — Dropdown list of supported providers.
 * **AI API Token** — Your provider API key. The field masks input for privacy and requires at least 8 characters. See [4.6 Security and Privacy](#46-security-and-privacy) for storage, file permissions and revocation.
 * **LLM Model** — The exact model name string as specified by your provider.
+* **SKILLS** — Opens the skill manager for the agent skills described in [4.7 Agent Skills](#47-agent-skills).
 
 ### 3.5 Export Options
 
@@ -542,6 +543,8 @@ The AI features send requests directly to the API of the provider selected in [4
 |:-----|:---------|
 | Chat message text, including speech transcripts | Sent to the provider. |
 | Conversation history and system prompts | Sent to the provider. |
+| Persistent memory entries | Stored locally as Markdown; the content of the visible memory is sent to the provider with every request. |
+| Skill instructions and resources loaded by the assistant | Read locally from the skills folder; the loaded text is sent to the provider. |
 | SCPI commands and query responses used by the assistant | Sent to the provider as tool calls and tool results. |
 | Measurements, waveform/spectrum summaries, classification and fault-analysis results | Computed locally; the text results are sent to the provider. |
 | Raw waveform samples | Analyzed locally; not sent to the provider. |
@@ -564,6 +567,122 @@ AI is optional. To disable it, clear the **AI Provider**, **AI API Token** or **
 #### AI and Measurement Safety
 
 AI-generated commands and interpretations are not a safety assessment. The assistant does not know the ratings of your probe, the common-mode voltage of your circuit, or whether the probe ground is connected safely unless you tell it and it can read the relevant device settings. Do not rely on the AI to decide whether a measurement is safe; follow [Electrical Safety](#electrical-safety).
+
+### 4.7 Agent Skills
+
+Agent skills are optional instruction packs that the AI assistants can load when a task matches them.
+A skill is a folder with a `SKILL.md` file: the short description is added to the AI request, and the detailed
+instructions are sent only after the assistant decides to load the skill. This keeps the normal request small and
+lets you add your own procedures without changing the application.
+
+#### Skill Folders
+
+Skills live in the application directory ([14. Application Directory](#14-application-directory)):
+
+* **Linux:** `~/.local/share/sdsremote/skills/`
+* **Windows:** `%LOCALAPPDATA%\sdsremote\skills\`
+
+The folder layout is:
+
+```
+skills/
+  global/<skill-id>/SKILL.md
+  frontend_agent/<skill-id>/SKILL.md
+  waveform_agent/<skill-id>/SKILL.md
+  digital_agent/<skill-id>/SKILL.md
+  ...
+```
+
+* `global` skills are available to every AI assistant.
+* A folder named after an assistant is only available to that assistant. SDS-Remote creates the folders for all
+  assistants automatically; examples are `frontend_agent` (AI Chat), `waveform_agent` (Acquire Waveform),
+  `digital_panel_agent` (Digital Panel), `control_panel_agent` (Control Panel) and `help_agent` (Help panel).
+* An assistant-specific skill with the same id as a global skill replaces the global skill for that assistant.
+  A user skill replaces a bundled skill with the same scope and id.
+
+#### SKILL.md Format
+
+A skill file starts with a small header followed by Markdown instructions:
+
+```markdown
+---
+name: Signal generator setup
+description: Guides a signal generator change with confirmation and read-back.
+---
+
+1. Read the current generator state.
+2. Propose the change and wait for confirmation.
+3. Apply the change and read the state back.
+```
+
+* `description` is required and should be one sentence that helps the assistant decide when the skill applies.
+* `name` is optional; the folder name is used when it is missing.
+* The folder name must be a lower-case slug, for example `signal-generator-setup`.
+* Additional text files in the folder (`.md`, `.txt`, `.json`, `.yaml`, `.csv`, `.xml`, `.ini`, `.cfg`, `.log`)
+  are resources. The assistant reads them only when the skill refers to them. Binary files and executable
+  scripts are not supported.
+
+#### Managing Skills
+
+Open **Settings** and click **SKILLS** next to **SHORTCUTS**. The skill manager shows every loaded skill grouped
+by scope:
+
+* The switch at the top enables or disables all skills.
+* Each skill has its own switch.
+* **RELOAD** re-reads the skill folders after you edit or add files.
+* **OPEN FOLDER** opens your user skills directory.
+
+Skill settings are saved in `preferences/preferences.json`. Start a new chat after changing skills so previous
+tool results are not replayed without their skill tools. Loading a skill counts as a normal tool call and uses
+part of the assistant's tool budget.
+
+The application ships with examples such as oscilloscope safety, a measurement workflow, signal generator setup,
+waveform analysis and digital protocol debugging. They are described in the
+[README](https://github.com/klumw/sdsremote#ai-agent-skills) of the project.
+
+#### Privacy
+
+Skill files are read locally. When the assistant loads a skill, its full instructions and any resource it reads
+are sent to the selected AI provider, just like other chat and tool content
+([4.6 Security and Privacy](#46-security-and-privacy)). Only add skill folders whose content you trust.
+
+---
+
+### 4.8 Persistent Memory
+
+The AI assistants can remember instructions and technical details across sessions. Memory is stored as Markdown
+in the application directory ([14. Application Directory](#14-application-directory)):
+
+* **Linux:** `~/.local/share/sdsremote/memory/`
+* **Windows:** `%LOCALAPPDATA%\sdsremote\memory\`
+
+The layout mirrors the skill folders ([4.7 Agent Skills](#47-agent-skills)):
+
+```
+memory/
+  global/<entry-id>/MEMORY.md          available to every assistant
+  frontend_agent/<entry-id>/MEMORY.md  local to the Frontend Agent
+  waveform_agent/<entry-id>/MEMORY.md  local to the Waveform Agent
+  ...
+```
+
+`global` memory is available to every assistant; a folder named after an assistant is local to that assistant.
+The assistant prefers local memory and uses global memory only when you ask for it or the information applies
+to every assistant. Each `MEMORY.md` contains a short title in its header and the stored Markdown content.
+
+Manage memory in normal chat, for example:
+
+* **"Remember that ..."** — the assistant saves an entry and tells you what it stored and whether it is local or
+  global memory.
+* **"Show me your local memory."** or **"Show your global memory."** — the assistant prints the stored entries.
+* **"Forget the entry about ..."** — the assistant deletes that entry and tells you what was removed.
+* **"Delete all global memory."** — the assistant deletes the whole scope after your explicit request.
+
+There is no memory manager or editor in SDS-Remote; all changes go through the assistant. Memory is injected into
+the assistant's system prompt on every request. One entry is limited to 4 KiB and one scope to 16 KiB, because the
+content is sent to the AI provider with every request. Memory is plain Markdown and is not encrypted. Do not store
+API tokens, passwords or other secrets, and only ask the assistant to remember content you are willing to send to
+the configured provider.
 
 ---
 

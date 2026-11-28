@@ -52,6 +52,113 @@ Send commands and ask questions about oscilloscope functionality using natural-l
 
 ![AI chat interface](docs/sdsremote_ai.png)
 
+### AI agent skills
+
+The AI assistants can load task-specific instructions from Markdown skill
+folders. Skills are provider-neutral: the description is added to the system
+prompt, and the full instructions are loaded on demand through the
+`load_skill` tool, so the same mechanism works with every supported LLM
+provider that supports tool calls.
+
+Skill folders live in the application data directory:
+
+- Linux: `~/.local/share/sdsremote/skills/`
+- Windows: `%LOCALAPPDATA%\sdsremote\skills\`
+
+```
+skills/
+  global/<skill-id>/SKILL.md          available to every agent
+  frontend_agent/<skill-id>/SKILL.md  only for the Frontend Agent
+  waveform_agent/<skill-id>/SKILL.md  only for the Waveform Agent
+  digital_agent/<skill-id>/SKILL.md   only for the Digital Agent
+  ...
+```
+
+`global` skills are available to every agent; a folder named after an agent key
+is only available to that agent. An agent-specific skill shadows a global skill
+with the same id, and a user skill replaces a bundled skill with the same scope
+and id. Agent keys are `frontend_agent`, `instrument_agent`, `search_agent`,
+`planner_agent`, `waveform_agent`, `waveform_designer_agent`, `audio_agent`,
+`digital_agent`, `digital_panel_agent`, `control_panel_agent`, `macro_agent`,
+`help_agent`, `calculator_agent`, `spec_analyst_agent` and
+`scope_analyst_agent`.
+
+`SKILL.md` uses YAML frontmatter followed by Markdown instructions:
+
+```markdown
+---
+name: Human readable name
+description: One sentence that tells the model when to use this skill.
+allowed-tools:
+  - optional_tool_name
+---
+
+Full instructions in Markdown.
+```
+
+`description` is required; `name` defaults to the folder name. The folder id
+must be a lower-case slug. Any text file in the skill folder is available as a
+resource through `read_skill_resource`; supported extensions are `md`, `txt`,
+`json`, `yaml`, `yml`, `csv`, `xml`, `ini`, `cfg` and `log` (64 KiB each).
+Binary files and executable scripts are not supported. Skill files are
+instructions for the model; only add skill folders whose content you trust.
+
+For every request the agent appends the enabled skill catalog (id, name,
+description) to its system prompt and registers `load_skill` and
+`read_skill_resource`. Enabling or disabling skills takes effect immediately;
+skill calls count toward the agent's tool-call limit. Bundled examples are
+`global/oscilloscope-safety`, `global/measurement-workflow`,
+`frontend_agent/signal-generator-setup`,
+`waveform_agent/waveform-analysis` (with a `references.md` checklist) and
+`digital_agent/protocol-debugging`.
+
+The device configuration panel has a **SKILLS** button that opens the skill
+manager, where the whole system or individual skills can be enabled, the
+folders reloaded and the user skills directory opened. Toggles are stored in
+`preferences/preferences.json` as `skills_enabled` and `skills_disabled`.
+Start a new chat after changing skills so previous tool results are not
+replayed without their skill tools.
+
+### Persistent memory
+
+Each AI assistant can remember instructions and technical details across
+sessions. Memory is stored as Markdown and is injected into the assistant's
+system prompt on every request, so the model can use it without an extra tool
+call. There is no memory manager or editor in the application: you manage
+memory by asking the assistant.
+
+```
+memory/
+  global/<entry-id>/MEMORY.md          available to every assistant
+  frontend_agent/<entry-id>/MEMORY.md  local to the Frontend Agent
+  waveform_agent/<entry-id>/MEMORY.md  local to the Waveform Agent
+  digital_agent/<entry-id>/MEMORY.md   local to the Digital Agent
+  ...
+```
+
+The same scopes as skills are used. The assistant prefers **local** memory
+(this assistant only) and uses **global** memory only when you ask for it or
+the information applies to every assistant. `MEMORY.md` starts with a small
+YAML frontmatter carrying the title, creation time and update time, followed
+by the Markdown content.
+
+Examples of what you can say in chat:
+
+- "Remember that the FY6900 output should stay at 1 Vpp for this setup." — the
+  assistant saves a local or global entry and tells you what it stored.
+- "Show me your local memory." or "Show your global memory." — the assistant
+  reads the entries and prints them.
+- "Forget the entry about the FY6900." or "Delete all global memory." — the
+  assistant deletes exactly what you asked for and reports what was removed.
+  Deleting a whole scope requires an explicit request and is confirmed by the
+  tool.
+
+One entry is limited to 4 KiB and one scope to 16 KiB because the memory is
+sent to the AI provider with every request. Memory is stored as plain Markdown
+and is not encrypted; do not store API tokens, passwords or other secrets.
+Only ask the assistant to remember content you are willing to send to the
+configured AI provider.
+
 ### Digital Analyzer
 
 4-channel oscilloscopes with a logic analyzer can utilize the Digital Analyzer panel. The analyzer automatically detects I2C, SPI, UART, CAN and I2S traffic and provides assistance with the measurement and troubleshooting of digital signals. A trigger setup panel configures trigger type, source and level, including pattern and serial-decode editors.

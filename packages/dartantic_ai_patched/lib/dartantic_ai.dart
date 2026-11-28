@@ -6,6 +6,8 @@ library;
 export 'package:dartantic_interface/dartantic_interface.dart';
 
 export 'src/agent/agent.dart';
+export 'src/agent/agent_memory_provider.dart';
+export 'src/agent/agent_skill_provider.dart';
 export 'src/agent/model_string_parser.dart';
 export 'src/agent/orchestrators/orchestrators.dart';
 export 'src/chat_models/chat_models.dart';

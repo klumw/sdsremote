@@ -18,6 +18,7 @@ import '../app/app_theme.dart';
 import '../app/app_preferences.dart';
 import '../app/screen_settings.dart';
 import '../app/window_state.dart';
+import '../ai/skills/skills_controller.dart';
 import '../ai/token_usage_tracker.dart';
 import '../waveform/cursor_geometry.dart';
 import '../trigger/decode_scpi.dart';

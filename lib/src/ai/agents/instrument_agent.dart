@@ -278,6 +278,7 @@ class InstrumentAgent with MaxToolCallsHandler {
        _agent = Agent(
          model,
          displayName: 'InstrumentAgent',
+         agentKey: 'instrument_agent',
          tools: agentTools,
          maxToolCalls: maxToolCalls,
        ) {

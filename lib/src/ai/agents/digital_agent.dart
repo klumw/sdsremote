@@ -127,6 +127,7 @@ class DigitalAgent {
     _agent = Agent(
       model,
       displayName: 'DigitalAgent',
+      agentKey: 'digital_agent',
       maxToolCalls: maxToolCalls,
       tools: _tools,
     );

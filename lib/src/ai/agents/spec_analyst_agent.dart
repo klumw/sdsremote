@@ -35,6 +35,7 @@ class SpecAnalystAgent {
     _agent = Agent(
       model,
       displayName: 'SpecAnalystAgent',
+      agentKey: 'spec_analyst_agent',
       maxToolCalls: maxToolCalls,
       tools: [
         Tool<Map<String, dynamic>>(

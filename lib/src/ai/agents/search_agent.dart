@@ -61,6 +61,7 @@ class SearchAgent with MaxToolCallsHandler {
   }) : _agent = Agent(
          model,
          displayName: 'SearchAgent',
+         agentKey: 'search_agent',
          tools: [
            createKnowledgebaseSearchTool(
              knowledgebasePath,

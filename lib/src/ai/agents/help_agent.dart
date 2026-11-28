@@ -41,6 +41,7 @@ class HelpAgent {
   }) : _agent = Agent(
          model,
          displayName: 'HelpAgent',
+         agentKey: 'help_agent',
          tools: [
            createReadLogFileTool(readLog: readLog, agentName: 'HelpAgent'),
            createDateTimeTool(agentName: 'HelpAgent'),

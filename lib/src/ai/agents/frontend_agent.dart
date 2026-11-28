@@ -125,6 +125,7 @@ class FrontendAgent {
   factory FrontendAgent({
     String model = 'deepseek:deepseek-flash',
     String? systemPrompt,
+    String agentKey = 'frontend_agent',
     String? vxi11Host,
     String knowledgebasePath = 'assets/devices/qa/siglent_sds1000xe_qa.md',
     String? instrumentModel,
@@ -159,6 +160,7 @@ class FrontendAgent {
     return FrontendAgent._(
       model: model,
       systemPrompt: systemPrompt,
+      agentKey: agentKey,
       instrumentModel: instrumentModel,
       knowledgebasePath: knowledgebasePath,
       instrumentAgent: instrumentAgent,
@@ -173,6 +175,7 @@ class FrontendAgent {
   FrontendAgent._({
     required String model,
     required String? systemPrompt,
+    required String agentKey,
     required String? instrumentModel,
     required String knowledgebasePath,
     required InstrumentAgent? instrumentAgent,
@@ -187,6 +190,7 @@ class FrontendAgent {
     _frontendAgent = Agent(
       model,
       displayName: 'FrontendAgent',
+      agentKey: agentKey,
       maxToolCalls: maxToolCalls,
       tools: [
         if (instrumentAgent != null)

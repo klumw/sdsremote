@@ -60,6 +60,7 @@ class CalculatorAgent {
   }) : _agent = Agent(
          model,
          displayName: 'CalculatorAgent',
+         agentKey: 'calculator_agent',
          maxToolCalls: maxToolCalls,
          tools: [
            createCalculatorTool(

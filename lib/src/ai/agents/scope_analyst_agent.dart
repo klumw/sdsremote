@@ -175,6 +175,7 @@ class ScopeAnalystAgent {
     return Agent(
       _model,
       displayName: 'ScopeAnalystAgent',
+      agentKey: 'scope_analyst_agent',
       maxToolCalls: _maxToolCalls,
       tools: [
         for (final tool in _tools)

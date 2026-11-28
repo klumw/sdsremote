@@ -45,6 +45,7 @@ extension _HomeSettings on _OsciHomePageState {
       llmModel: _llmModel,
       saveWithParams: _saveWithParams,
       askForFilenamePrefix: _askForFilenamePrefix,
+      skillsController: SkillsController.instance,
       callbacks: SettingsPanelCallbacks(
         onSave: (newIp, newProvider, newToken, newModel, newIsUsb) async {
           final logger = AppLogger(agentName: 'main', toolName: 'onSave');

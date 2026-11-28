@@ -115,6 +115,20 @@ class AppPaths {
   static Directory get calculatorDirectory =>
       Directory('${defaultSaveDirectory.path}${_sep}calculator');
 
+  /// `  <app working dir>/skills  `
+  ///
+  /// User-provided AI skills, organized as `<scope>/<id>/SKILL.md`. The scope
+  /// is `global` or an agent key such as `waveform_agent`.
+  static Directory get skillsDirectory =>
+      Directory('${defaultSaveDirectory.path}${_sep}skills');
+
+  /// `  <app working dir>/memory  `
+  ///
+  /// Persistent AI memory, organized as `<scope>/<entry-id>/MEMORY.md`. The
+  /// scope is `global` or an agent key such as `waveform_agent`.
+  static Directory get memoryDirectory =>
+      Directory('${defaultSaveDirectory.path}${_sep}memory');
+
   /// `  <app working dir>/ic/data  `
   ///
   /// Stores component and family reference documents that were extracted by

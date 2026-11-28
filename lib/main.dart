@@ -12,6 +12,8 @@ import 'src/app/app_paths.dart';
 import 'src/app/app_theme.dart';
 import 'src/app/feature_flags.dart';
 import 'src/app/window_state.dart';
+import 'src/ai/memory/memory_controller.dart';
+import 'src/ai/skills/skills_controller.dart';
 import 'src/ai/token_usage_tracker.dart';
 import 'src/calculator/calculator_controller.dart';
 import 'src/calculator/calculator_window_protocol.dart';
@@ -73,6 +75,33 @@ void main(List<String> args) async {
   // and no usage is accumulated.
   if (debugMode) {
     Agent.usageListener = TokenUsageTracker.instance.addUsage;
+  }
+
+  // Load agent skills for the main window and the calculator child window.
+  // The signal-generator engine has no AI assistant, but loading is cheap and
+  // keeps the startup path identical for every engine.
+  try {
+    await SkillsController.instance.initialize();
+    await AppLogger(agentName: 'Skills', toolName: 'startup').log(
+      'AI skills initialized: enabled=${SkillsController.instance.enabled}, '
+      'skills=${SkillsController.instance.registry.allSkills.length}',
+    );
+  } catch (error) {
+    await AppLogger(
+      agentName: 'Skills',
+      toolName: 'startup',
+    ).error('AI skills initialization failed: $error');
+  }
+
+  // Persistent memory is loaded for every engine that can host an AI
+  // assistant. A failure leaves the memory tools disabled.
+  try {
+    await MemoryController.instance.initialize();
+  } catch (error) {
+    await AppLogger(
+      agentName: 'Memory',
+      toolName: 'startup',
+    ).error('AI memory initialization failed: $error');
   }
 
   AppLogger().info('SDS-Remote: application starting');

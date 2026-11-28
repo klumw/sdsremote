@@ -46,6 +46,7 @@ class ControlPanelAgent {
   }) : _agent = FrontendAgent(
          model: model,
          vxi11Host: vxi11Host,
+         agentKey: 'control_panel_agent',
          systemPrompt: controlPanelAgentSystemPrompt,
          instrumentDeviceContext: instrumentDeviceContext,
          onCommandSent: onCommandSent,

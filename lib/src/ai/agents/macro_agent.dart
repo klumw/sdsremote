@@ -87,6 +87,7 @@ class MacroAgent {
   }) : _agent = Agent(
          model,
          displayName: 'MacroAgent',
+         agentKey: 'macro_agent',
          maxToolCalls: maxToolCalls,
          tools: [
            createReadMacroTool(
