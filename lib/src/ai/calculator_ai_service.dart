@@ -6,6 +6,7 @@ import '../calculator/calc_session.dart';
 import '../calculator/calculator_service.dart';
 import '../core/logger.dart';
 import 'agents/calculator_agent.dart';
+import 'token_usage_tracker.dart';
 
 /// Streaming service for the Engineering Calculator's AI assistant.
 ///
@@ -128,6 +129,7 @@ class CalculatorAiService {
   /// session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   void dispose() {

@@ -8,6 +8,7 @@ import 'agents/waveform_agent.dart';
 import 'cancellation.dart';
 import 'measurement_form.dart';
 import 'planner/planner_agent.dart';
+import 'token_usage_tracker.dart';
 import 'tools/acquire_waveform_tool.dart';
 import 'tools/chat_choice_tool.dart';
 import 'tools/audio/audio_tools.dart';
@@ -171,6 +172,7 @@ class WaveformAiService {
   /// fresh session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   /// Applies the response timeout while no user input is pending.

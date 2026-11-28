@@ -4,6 +4,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../core/logger.dart';
 import 'agents/macro_agent.dart';
+import 'token_usage_tracker.dart';
 import 'tools/device_command_reference_tool.dart';
 import 'tools/macro_tools.dart';
 
@@ -122,6 +123,7 @@ class MacroAiService {
   /// session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   /// Disposes the service and releases the agent.

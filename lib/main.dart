@@ -12,6 +12,7 @@ import 'src/app/app_paths.dart';
 import 'src/app/app_theme.dart';
 import 'src/app/feature_flags.dart';
 import 'src/app/window_state.dart';
+import 'src/ai/token_usage_tracker.dart';
 import 'src/calculator/calculator_controller.dart';
 import 'src/calculator/calculator_window_protocol.dart';
 import 'src/core/logger.dart';
@@ -67,6 +68,12 @@ void main(List<String> args) async {
       }
     },
   );
+
+  // The token counter is a debug aid: without `--debug` the hook stays unset
+  // and no usage is accumulated.
+  if (debugMode) {
+    Agent.usageListener = TokenUsageTracker.instance.addUsage;
+  }
 
   AppLogger().info('SDS-Remote: application starting');
 

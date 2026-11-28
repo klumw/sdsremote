@@ -5,6 +5,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
 import 'agents/frontend_agent.dart';
+import 'token_usage_tracker.dart';
 import 'tools/acquire_waveform_tool.dart';
 import 'tools/signal_generator_tool.dart';
 
@@ -167,6 +168,7 @@ class AiChatService {
   /// session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   /// Deactivates the service by clearing the agent without permanently

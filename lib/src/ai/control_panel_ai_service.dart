@@ -5,6 +5,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
 import 'agents/control_panel_agent.dart';
+import 'token_usage_tracker.dart';
 import 'tools/macro_tools.dart';
 import 'tools/vxi11_tool.dart';
 
@@ -113,6 +114,7 @@ class ControlPanelAiService {
   /// session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   /// Disposes the service and releases the agent.

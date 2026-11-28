@@ -65,6 +65,9 @@ extension _HomeChrome on _OsciHomePageState {
       isOnline: _isOnline,
       signalGeneratorDetected: _sigGenDetected,
       signalGeneratorModel: _sigGenService?.deviceInfo?.modelName ?? 'JDS6600',
+      tokenCount: widget.debugMode
+          ? TokenUsageTracker.instance.totalTokens.value
+          : null,
     );
   }
 

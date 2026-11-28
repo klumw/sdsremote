@@ -9,6 +9,7 @@ import 'agents/digital_panel_agent.dart';
 import 'chat_choice.dart';
 import 'measurement_form.dart';
 import 'planner/models/input_form.dart';
+import 'token_usage_tracker.dart';
 import 'tools/analyzer_data_tool.dart';
 import 'tools/analyzer_measure_tool.dart';
 import 'tools/chat_choice_tool.dart';
@@ -299,6 +300,7 @@ class DigitalPanelAiService {
   /// session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   /// Disposes the service and releases the agent.

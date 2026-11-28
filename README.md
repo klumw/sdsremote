@@ -1,29 +1,32 @@
-# SDS-Remote – Version 0.5.0 available
+# SDS-Remote – New version 0.5.0 available
 
 Version 0.5.0 adds a dedicated digital-channel workspace with protocol decoding, trigger setup and AI-assisted analysis, together with math traces and histograms, cursor measurements in the spectrum view, and improved zoom and pan for the data logger and Bode plots.
-
-**SDS-Remote** is a remote-control interface and help center for Siglent SDS1000X-E series oscilloscopes. It provides a modern graphical user interface for instrument control, waveform acquisition, screen capture, data logging, and interaction through an integrated AI-powered chat interface. SDS-Remote runs on **Linux** and **Windows**.
-
-For a quick overview, watch the [introductory video](https://youtu.be/sbQIYpyg1p4).
 
 ---
 
 ## 1. What Is SDS-Remote?
 
 SDS-Remote enables remote control and AI-assisted operation of the Siglent SDS1202X-E, SDS1104X-E and SDS1204X-E oscilloscopes from **Linux** and **Windows** systems.
+For a quick overview, watch the [introductory video](https://youtu.be/sbQIYpyg1p4).
 
 ### Key features
 
 - **Remote oscilloscope control:** Control your oscilloscope remotely over a network or via USB.
 - **Waveform acquisition and analysis:** Acquire and display waveform data from enabled channels, and analyze signals using the available measurement and analysis tools.
+- **Math traces and histograms:** Combine channel data into four math traces with arithmetic, digital filters, derivatives, integrals or custom equations, and overlay amplitude histograms with a Gaussian fit.
+- **Digital analyzer:** Capture and visualize digital signals, decode I2C, SPI, UART, CAN and I2S traffic on 4-channel oscilloscopes with logic-analyzer inputs, and configure triggers with AI-assisted troubleshooting.
 - **Device parameter monitoring:** Monitor parameters such as the timebase, sample rate, and voltage settings in real time. Cursor-based measurements and AI-assisted analysis are also supported.
 - **Data logging:** Record selected measurement values over time. Generate PDF measurement reports containing charts and key metrics, or export all recorded measurement points as CSV files.
 - **Signal generator and Bode plot support:** If you own a **JDS6600** or **FY6900** signal generator, you can create Bode plots using a range of parameters. You can also configure alarms and generate detailed reports.
 - **Macro recorder:** Record, edit, and replay SCPI command sequences. The macro recorder supports variables, conditional statements, loops, and both network and USB connections for automated test procedures.
+- **Engineering calculator:** Perform unit-aware calculations with complex numbers, variables and a formula library in a separate window, including sensor calibration and an AI assistant.
+- **Timelapse capture:** Capture screenshot sequences at fixed intervals and play them back in the control panel.
 
 ### Remote control panel
 
 Capture and display oscilloscope screenshots in real time. Control your oscilloscope remotely using the virtual front panel.
+
+The Timelapse function records screenshot sequences at intervals between 2 seconds and 5 minutes (up to 1000 frames or 24 hours) and plays them back in the control panel.
 
 ![Remote control panel](docs/sdsremote_cp.png)
 
@@ -31,13 +34,15 @@ Capture and display oscilloscope screenshots in real time. Control your oscillos
 
 Acquire and visualize waveform data from your oscilloscope. Use X/Y cursors and zoom controls to perform detailed measurements and analyze signals. The AI assistant can help with time-domain and frequency-domain analysis. Export waveform data as PDF reports and CSV datasets.
 
+Four math traces (M1–M4) support arithmetic combinations, derivatives, integrals, square roots, digital filters, power analysis and custom equations. An amplitude histogram with an optional Gaussian fit can be overlaid on the waveform. A guided ripple/noise measurement applies AC coupling and an optional 20 MHz bandwidth limit, reads RMS and Vpp, and restores the previous channel settings.
+
 #### Waveform analysis
 
 ![Waveform analysis](docs/sdsremote_wf.png)
 
 #### Spectrum analysis
 
-Evaluate signal spectra, measure harmonic distortion, detect noise and jitter and check for electromagnetic interference.  
+Evaluate signal spectra, measure harmonic distortion, detect noise and jitter and check for electromagnetic interference. Frequency and level cursors provide readouts at any point of the spectrum.  
 
 ![Spectrum analysis](docs/sdsremote_sp.png)
 
@@ -49,7 +54,7 @@ Send commands and ask questions about oscilloscope functionality using natural-l
 
 ### Digital Analyzer
 
-4-channel oscilloscopes with a logic analyzer can utilize the Digital Analyzer panel. In addition to protocol decoding, the analyzer provides assistance with the measurement and troubleshooting of digital signals.
+4-channel oscilloscopes with a logic analyzer can utilize the Digital Analyzer panel. The analyzer automatically detects I2C, SPI, UART, CAN and I2S traffic and provides assistance with the measurement and troubleshooting of digital signals. A trigger setup panel configures trigger type, source and level, including pattern and serial-decode editors.
 
 ![Digital Analyzer](docs/sdsremote_da.png)
 
@@ -71,9 +76,11 @@ SDS-Remote supports the widely used FY6900 and JDS6600 signal generators.
 
 You can control a signal generator remotely using its dedicated control panel or through the AI assistants integrated into several SDS-Remote workspaces.
 
+For supported generators, an arbitrary-waveform editor designs waveforms from mathematical formulas with optional DC removal and normalization, a live preview and an AI assistant.
+
 ### Bode Plot
 
-User non Siglent Signal Generators to create Bode Plots with optional report.
+Use non Siglent Signal Generators to create Bode Plots with optional report.
 
 ![Bode Plot](docs/sdsremote_bp.png)
 
@@ -83,11 +90,19 @@ Record, edit, and replay SCPI command sequences to automate repetitive measureme
 
 ![Macro recorder](docs/sdsremote_mr.png)
 
+### Engineering calculator
+
+Open the engineering calculator in a separate window with the default shortcut `Ctrl+R`. It evaluates unit-aware expressions, complex numbers in rectangular or polar notation, variables and formulas from a built-in library, and keeps a searchable calculation history. A sensor-calibration tool fits a linear correction and generates an Arduino/ESP32-ready code snippet, and the calculator includes its own AI assistant.
+
+### Keyboard shortcuts
+
+Reassign the global shortcuts for the signal generator window, the calculator window and screenshot capture in the central keyboard shortcut dialog.
+
 ---
 
 ## 2. Installation
 
-Before installing the application, make sure your oscilloscope is running the latest available firmware version.
+***Before installing the application, make sure your oscilloscope is running the latest available firmware version.***
 
 ### 2.1 Linux Debian package (`.deb`)
 

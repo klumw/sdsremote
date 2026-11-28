@@ -18,6 +18,7 @@ import '../app/app_theme.dart';
 import '../app/app_preferences.dart';
 import '../app/screen_settings.dart';
 import '../app/window_state.dart';
+import '../ai/token_usage_tracker.dart';
 import '../waveform/cursor_geometry.dart';
 import '../trigger/decode_scpi.dart';
 import '../trigger/trigger_driver.dart';
@@ -575,6 +576,9 @@ class _OsciHomePageState extends State<OsciHomePage>
   Completer<void>? _chatSendCompleter;
   bool _chatCancelRequested = false;
 
+  /// Rebuilds the status bar when the debug AI token counter changes.
+  late final VoidCallback _tokenUsageListener;
+
   // Waveform AI assistant
   final WaveformChatController _waveformChatController =
       WaveformChatController();
@@ -660,6 +664,8 @@ class _OsciHomePageState extends State<OsciHomePage>
   @override
   void initState() {
     super.initState();
+    _tokenUsageListener = () => _setState(() {});
+    TokenUsageTracker.instance.totalTokens.addListener(_tokenUsageListener);
     _macroDebugController = MacroDebugController(
       readSource: () => _currentMacroContent,
       beforeStart: () {
@@ -948,6 +954,7 @@ class _OsciHomePageState extends State<OsciHomePage>
   void dispose() {
     Vxi11Instrument.onUsbConnectionLost = null;
     HardwareKeyboard.instance.removeHandler(_onGlobalKeyEvent);
+    TokenUsageTracker.instance.totalTokens.removeListener(_tokenUsageListener);
     // Cancel a paused/running debug session without calling setState during
     // dispose. Its run future closes the instrument and ignores the cleared
     // session.

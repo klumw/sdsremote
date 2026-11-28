@@ -13,6 +13,7 @@ class HomePageStatusBar extends StatelessWidget {
     required this.isOnline,
     required this.signalGeneratorDetected,
     required this.signalGeneratorModel,
+    this.tokenCount,
   });
 
   /// Whether the oscilloscope is connected over USB.
@@ -29,6 +30,12 @@ class HomePageStatusBar extends StatelessWidget {
 
   /// Model name of the detected signal generator.
   final String signalGeneratorModel;
+
+  /// Total AI tokens used since the last chat-session clear.
+  ///
+  /// Only supplied when the app runs in debug mode; when null the counter is
+  /// hidden.
+  final int? tokenCount;
 
   @override
   Widget build(BuildContext context) {
@@ -95,6 +102,25 @@ class HomePageStatusBar extends StatelessWidget {
           ),
           Row(
             children: [
+              if (tokenCount != null) ...[
+                const Icon(Icons.token, color: Colors.white70, size: 20),
+                const SizedBox(width: 8),
+                const Text(
+                  "Tokens:",
+                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '$tokenCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(width: 24),
+              ],
               Text(
                 isOnline ? "ONLINE" : "OFFLINE",
                 style: TextStyle(

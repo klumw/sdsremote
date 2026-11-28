@@ -4,6 +4,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../core/logger.dart';
 import 'agents/help_agent.dart';
+import 'token_usage_tracker.dart';
 
 /// Service that wraps a [HelpAgent] and provides the streaming chat interface
 /// for the help window's AI assistant.
@@ -99,6 +100,7 @@ class HelpAiService {
   /// session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   /// Disposes the service and releases the agent.

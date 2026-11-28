@@ -7,6 +7,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../core/logger.dart';
 import 'agents/waveform_designer_agent.dart';
+import 'token_usage_tracker.dart';
 import 'tools/arbitrary_waveform_tools.dart';
 
 class ArbitraryWaveformAiService {
@@ -99,6 +100,7 @@ class ArbitraryWaveformAiService {
 
   void clearSession() {
     _agent?.clearHistory();
+    TokenUsageTracker.instance.reset();
   }
 
   void dispose() {

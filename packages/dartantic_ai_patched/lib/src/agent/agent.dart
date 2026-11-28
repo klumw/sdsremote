@@ -355,11 +355,19 @@ class Agent {
       try {
         // Main streaming loop
         while (!state.done) {
+          // Usage of the model call in this iteration. The orchestrator may
+          // emit the same usage on several results (for example after tool
+          // calls), so only the last usage seen in this iteration is reported.
+          LanguageModelUsage? iterationUsage;
           await for (final result in orchestrator.processIteration(
             model,
             state,
             outputSchema: outputSchema,
           )) {
+            if (result.usage != null) {
+              iterationUsage = result.usage;
+            }
+
             // The orchestrator force-stops with a technical message when the
             // model keeps requesting tools after the limit. Ask the model once
             // more without tools so the user receives a real answer based on
@@ -446,6 +454,9 @@ class Agent {
             if (!result.shouldContinue) {
               state.complete();
             }
+          }
+          if (iterationUsage != null) {
+            Agent.usageListener?.call(iterationUsage);
           }
         }
       } finally {
@@ -705,6 +716,14 @@ class Agent {
   /// and ignore Platform.environment. This is useful for testing to ensure
   /// complete control over environment variables.
   static bool useAgentEnvironmentOnly = false;
+
+  /// Optional listener invoked once per model call with the usage reported by
+  /// the provider.
+  ///
+  /// The app installs this in debug mode to accumulate a token counter. It is
+  /// called for every [Agent] instance, so model calls made by delegated
+  /// sub-agents are counted as well.
+  static void Function(LanguageModelUsage usage)? usageListener;
 
   /// Global logging configuration for all Agent operations.
   ///
