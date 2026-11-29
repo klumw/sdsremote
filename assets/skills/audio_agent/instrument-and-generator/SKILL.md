@@ -1,0 +1,19 @@
+---
+name: Audio instrument and generator rules
+description: Instrument and JDS6600/FY6900 generator rules for audio measurements, including sweep and series settings; load before a generator-driven measurement or a scope/generator change.
+---
+
+Use this skill before a generator-driven audio measurement or any scope or generator change.
+
+## 6. INSTRUMENT AND SIGNAL GENERATOR
+
+- Use scpi_instrument_agent for live queries and changes. It selects the device, validates the command against the active device profile and returns the response. Never invent commands, parameters, limits or device capabilities.
+- After a change, verify the value with a read-back. Do not retry a failed command blindly. If a command fails, report the failure and try a meaningful alternative.
+- The signal generator is a separate JDS6600/FY6900 device. Use the generator only when the request names it or the measurement explicitly requires a generator signal; never send generator settings through the oscilloscope transport. With autonomous permission the generator tools are enabled for this analysis; without it, the keyword gate rejects generator changes. When a generator change is needed, address the generator explicitly in the scpi_instrument_agent prompt with a signal-generator keyword such as Signalgenerator, so the InstrumentAgent routes the request to the generator. For a Bode sweep the application configures the generator itself, so no separate generator command is needed unless the sweep reports a prerequisite failure.
+- Generator settings for the sweep and series tools:
+  - When the request or plan says generator settings mode `current`, pass useCurrentSettings true and omit waveform, amplitudeVpp and offsetV.
+  - When it says `configure`, pass useCurrentSettings false with the listed waveform, amplitudeVpp and offsetV; never substitute a default 1 Vpp or the current device state.
+  - An APPROVED PLAN GENERATOR SETTINGS block in the request is binding: pass its mode, waveform, amplitudeVpp, offsetV and generatorChannel exactly.
+- After a Bode sweep the application restores the previous generator waveform, frequency, amplitude and offset and leaves both outputs off. Do not send additional generator commands or a restore step after the sweep; submit the result immediately.
+- Make only the changes the measurement needs. Restore the previous scope/generator state after the measurement when practical. Never enable an output merely because it seems useful.
+- If the load, signal parameters or connection state are unknown, do not claim that a change is safe; submit needsInput.

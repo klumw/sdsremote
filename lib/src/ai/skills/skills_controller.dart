@@ -13,11 +13,12 @@ import 'skill_prompt.dart';
 import 'skill_registry.dart';
 import 'skill_tools.dart';
 
-/// Owns the loaded skills and the enabled state.
+/// Owns the loaded skills and the per-skill disabled state.
 ///
 /// The controller implements [AgentSkillProvider], so the patched dartantic
-/// [Agent] queries it for every request. Implements enable/disable toggles take
-/// effect immediately without recreating agents.
+/// [Agent] queries it for every request. Per-skill toggles take effect
+/// immediately without recreating agents. The skill system itself is always
+/// enabled.
 class SkillsController extends ChangeNotifier implements AgentSkillProvider {
   SkillsController._();
 
@@ -26,30 +27,21 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
 
   /// Creates a controller with a prepared registry for widget tests.
   @visibleForTesting
-  factory SkillsController.forTesting({
-    SkillRegistry? registry,
-    bool enabled = true,
-  }) {
+  factory SkillsController.forTesting({SkillRegistry? registry}) {
     final controller = SkillsController._();
     controller._registry = registry ?? SkillRegistry.empty();
-    controller._enabled = enabled;
     controller._initialized = true;
     return controller;
   }
 
-  static const String _enabledPreference = 'skills_enabled';
   static const String _disabledPreference = 'skills_disabled';
 
   SkillRegistry _registry = SkillRegistry.empty();
-  bool _enabled = true;
   Set<String> _disabledSkillKeys = <String>{};
   bool _initialized = false;
   String? _lastError;
   Future<void>? _initialization;
   final Map<String, List<Tool>> _toolCache = <String, List<Tool>>{};
-
-  /// Whether the skill system is enabled.
-  bool get enabled => _enabled;
 
   /// Whether [initialize] has completed.
   bool get initialized => _initialized;
@@ -68,7 +60,6 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
 
   Future<void> _initialize() async {
     try {
-      _enabled = await AppPreferences.getBool(_enabledPreference) ?? true;
       _disabledSkillKeys = _decodeDisabled(
         await AppPreferences.getString(_disabledPreference),
       );
@@ -87,22 +78,6 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
   Future<void> reload() async {
     await _loadRegistry();
     notifyListeners();
-  }
-
-  /// Enables or disables the whole skill system.
-  Future<void> setEnabled(bool value) async {
-    if (_enabled == value) return;
-    _enabled = value;
-    _toolCache.clear();
-    notifyListeners();
-    try {
-      await AppPreferences.setBool(_enabledPreference, value);
-    } catch (error) {
-      await AppLogger(
-        agentName: 'Skills',
-        toolName: 'setEnabled',
-      ).error('Could not persist $_enabledPreference: $error');
-    }
   }
 
   /// Enables or disables one skill.
@@ -125,8 +100,7 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
   }
 
   /// Whether [skill] is currently enabled.
-  bool isSkillEnabled(Skill skill) =>
-      _enabled && !_disabledSkillKeys.contains(skill.key);
+  bool isSkillEnabled(Skill skill) => !_disabledSkillKeys.contains(skill.key);
 
   /// All skills of [scope], including disabled ones, for the settings dialog.
   List<Skill> skillsForScope(String scope) => _registry.skillsForScope(scope);
@@ -148,14 +122,11 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
   ).map((skill) => skill.id).toList(growable: false);
 
   @override
-  String buildCatalog(String? agentKey) {
-    if (!_enabled) return '';
-    return buildSkillCatalogText(_skillsForAgent(agentKey));
-  }
+  String buildCatalog(String? agentKey) =>
+      buildSkillCatalogText(_skillsForAgent(agentKey));
 
   @override
   List<Tool> toolsFor(String? agentKey) {
-    if (!_enabled) return const <Tool>[];
     if (_skillsForAgent(agentKey).isEmpty) return const <Tool>[];
     final cacheKey = agentKey ?? '';
     return _toolCache.putIfAbsent(
@@ -195,7 +166,6 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
   }
 
   List<Skill> _skillsForAgent(String? agentKey) {
-    if (!_enabled) return const <Skill>[];
     return _registry
         .skillsForAgent(agentKey)
         .where((skill) => !_disabledSkillKeys.contains(skill.key))

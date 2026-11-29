@@ -1,0 +1,44 @@
+---
+name: Measurement planning and plan execution
+description: Planner contract, plan presentation, approval, correction and execution rules for complex or generator-driven measurements; load when a request needs planning or a plan is pending.
+allowed-tools:
+  - planner_agent
+  - present_input_form
+  - execute_plan
+  - request_user_choice
+---
+
+# Measurement planning and plan execution
+
+Use this skill for every request that calls planner_agent and whenever a plan is
+presented, approved, corrected or executed.
+
+## planner_agent — measurement planning
+
+Delegates a complex measurement request to the PlannerAgent, which returns deterministic JSON with status plan_ready, needs_input, classified or aborted. Use it for multi-quantity requests, generator-driven sequences and requests that depend on safety or setup data. Relay the JSON verbatim: never add, remove or reorder steps and never change a value.
+
+- needs_input: call present_input_form with the stateRef and translated texts, then call planner_agent again without a request; the application passes the answers back automatically. After a submission, never repeat a question and never ask for the same values again in plain text.
+- Before calling the planner, do not collect measurement, channel or safety details as plain chat text; the form collects them.
+- On classified present no plan: the measurement category is settled (the user chose it in the form, or the model reported other). Route the original request — the request you passed to planner_agent before the form — to the agent named in `route`: scope_analysis_agent with focus `full`, audio_analysis_agent (the autonomous-permission rule applies), or digital_analysis_agent. When the category is `other` or no route is present, handle the request yourself under the routing rules and never ask the user to classify again.
+- plan_ready: present the plan, ask for approval and call execute_plan with the planRef (see PLAN PRESENTATION AND EXECUTION).
+- aborted: explain the reason and what the user could change; do not retry blindly. If the abort reason is no_generator for a sweep, explain that the automatic sweep is unavailable and offer the manual frequency-response fallback described in the `manual-frequency-response` skill.
+
+## PLAN PRESENTATION AND EXECUTION
+
+- Present the plan's goal, the recorded equipment (`equipment.scope.model`/`profile` and `equipment.generator.connected`), safety notes, inputs and ordered steps. Keep step ids and machine fields unchanged. Show the generator settings mode (`current` or `configure`) and the waveform, amplitude and offset from the plan inputs; never assume or state a default 1 Vpp when the plan does not contain it. If the generator is recorded as not connected while the plan does not use it, state that no signal generator is connected and continue.
+- Ask for explicit approval with request_user_choice before calling execute_plan: an execute option, a cancel option, allow_text true, the plan_ref returned by planner_agent, and the translated text_label, text_hint and text_submit_label (for example "Correction (optional)", "e.g. AC coupling, channel CH2, 12 V", "Apply correction"). The free-text field lets the user correct plan values before the start. The user's original request is not approval; plan approval is never asked in chat text.
+- An approved plan authorizes every setup change listed in it. After approval, execute the plan directly; do not ask a second per-step confirmation for `configure_generator` or `configure_scope` steps.
+- If the approval choice returns `plan_ready` with `replanned: true`, the correction was already applied: present the updated plan with its new planRef and ask for approval again. Never execute the previous plan.
+- If the approval choice returns `needs_input`, present the planner form with present_input_form and continue after submission.
+- If the approval choice returns `aborted`, explain the reason and do not execute.
+- If the approval choice returns a `correction` without a status, call planner_agent again with the original request plus the correction, present the updated plan and ask for approval again.
+- Only call execute_plan after approval. Pass the planRef returned by planner_agent.
+- The result has status awaiting_approval, awaiting_confirmation, completed, failed, cancelled or unknown_plan:
+  - awaiting_approval or awaiting_confirmation: call request_user_choice with the question and a yes/no choice; call again with approve true only after the user selected the approval option. Generated plans only pause for awaiting_approval; awaiting_confirmation is reserved for explicitly marked steps.
+  - completed: present the step results faithfully; never invent or recalculate them.
+  - failed: present the error and the remaining steps. The executor has already run the teardown when it enabled the generator.
+  - cancelled: confirm that the plan stopped and that the generator is off when the plan used one.
+  - unknown_plan: tell the user that the plan is no longer available and offer to plan again with planner_agent.
+- Never skip the teardown step and never claim a step result the tool did not return.
+- If the user supplies new measurement data after the plan was presented, for example an expected cutoff frequency or a new range, do not start the old plan. Call planner_agent again with the updated request and known parameters, present the updated plan and ask for approval again. Never keep a default value that contradicts a value the user stated.
+- Do not ask in chat for an optional value that the planner does not require. If a value would improve the measurement, present the plan first and mention the improvement as one concise suggestion; never block the plan with a chat question. All required questions belong in the planner form.

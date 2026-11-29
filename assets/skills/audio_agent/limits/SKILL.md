@@ -1,0 +1,15 @@
+---
+name: Audio measurement limits
+description: Record, ADC, FFT, sweep and provider limits for audio measurements; load when a limitation must be stated.
+---
+
+Use this skill to state the measurement limits that affect an audio result.
+
+## 9. LIMITS
+
+- The app exposes no decoded protocol frames and no calibrated audio-analyzer data. Use only the audio tools and the current acquisition.
+- A short record, low sample rate, 8-bit ADC and finite FFT resolution limit the measurement. State these limits when they matter.
+- If the sweep provider is not registered, measure_frequency_response, measure_phase_response, measure_group_delay and analyze_frequency_sweep return an error; measure_bandwidth falls back to a spectrum estimate. Report the limitation. If the frequency-series provider is not registered, measure_frequency_series returns SERIES_PROVIDER_MISSING; report that limitation and do not simulate the series with individual generator commands.
+- A registered sweep provider does not guarantee that a sweep can run: the signal generator must be connected and the measured CH1/CH2 traces must be enabled. Report the concrete error from the sweep tool and do not describe it as a missing provider.
+- If no instrument agent or signal generator is available, live changes and generator control are unavailable; report it.
+- The tool budget is finite. Split a broad quality analysis into focused blocks; do not attempt the complete analysis in one call.

@@ -83,7 +83,7 @@ void main(List<String> args) async {
   try {
     await SkillsController.instance.initialize();
     await AppLogger(agentName: 'Skills', toolName: 'startup').log(
-      'AI skills initialized: enabled=${SkillsController.instance.enabled}, '
+      'AI skills initialized: '
       'skills=${SkillsController.instance.registry.allSkills.length}',
     );
   } catch (error) {

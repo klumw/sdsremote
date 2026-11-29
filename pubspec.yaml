@@ -55,9 +55,55 @@ flutter:
     - assets/devices/knowledge/
     - assets/devices/qa/
     - assets/manuals/
-    - assets/skills/global/oscilloscope-safety/
     - assets/skills/global/measurement-workflow/
-    - assets/skills/frontend_agent/signal-generator-setup/
-    - assets/skills/waveform_agent/waveform-analysis/
+    - assets/skills/global/oscilloscope-safety/
+    - assets/skills/audio_agent/instrument-and-generator/
+    - assets/skills/audio_agent/limits/
+    - assets/skills/audio_agent/measurement-rules/
+    - assets/skills/audio_agent/tool-map/
+    - assets/skills/calculator_agent/engineering-conventions/
+    - assets/skills/control_panel_agent/front-panel-commands/
+    - assets/skills/control_panel_agent/output-examples/
+    - assets/skills/digital_agent/fault-profile/
+    - assets/skills/digital_agent/limits/
+    - assets/skills/digital_agent/logic-level-rules/
     - assets/skills/digital_agent/protocol-debugging/
+    - assets/skills/digital_agent/signal-integrity/
+    - assets/skills/digital_agent/tool-map/
+    - assets/skills/digital_panel_agent/application-help/
+    - assets/skills/digital_panel_agent/panel-operation/
+    - assets/skills/digital_panel_agent/protocol-reference/
+    - assets/skills/digital_panel_agent/test-setup/
+    - assets/skills/help_agent/log-troubleshooting/
+    - assets/skills/frontend_agent/panel-referrals/
+    - assets/skills/frontend_agent/signal-generator-setup/
+    - assets/skills/instrument_agent/channel-switch/
+    - assets/skills/instrument_agent/fft-timebase/
+    - assets/skills/instrument_agent/log-diagnostics/
+    - assets/skills/instrument_agent/measurement-tools/
+    - assets/skills/instrument_agent/signal-generator/
+    - assets/skills/macro_agent/calculation-tools/
+    - assets/skills/macro_agent/macro-language-reference/
+    - assets/skills/macro_agent/scpi-command-reference/
+    - assets/skills/scope_analyst_agent/acquisition-and-history/
+    - assets/skills/scope_analyst_agent/classification-rules/
+    - assets/skills/scope_analyst_agent/fault-analysis/
+    - assets/skills/scope_analyst_agent/fft-rules/
+    - assets/skills/scope_analyst_agent/report-creation/
+    - assets/skills/scope_analyst_agent/tool-reference/
+    - assets/skills/spec_analyst_agent/parameter-mapping/
+    - assets/skills/waveform_agent/audio-analysis/
+    - assets/skills/waveform_agent/digital-analysis/
+    - assets/skills/waveform_agent/manual-frequency-response/
+    - assets/skills/waveform_agent/math-traces/
+    - assets/skills/waveform_agent/planner-workflow/
+    - assets/skills/waveform_agent/report-creation/
+    - assets/skills/waveform_agent/scope-changes/
+    - assets/skills/waveform_agent/spectrum-analysis/
+    - assets/skills/waveform_agent/waveform-analysis/
+    - assets/skills/waveform_agent/waveform-panel-controls/
+    - assets/skills/waveform_designer_agent/design-example/
+    - assets/skills/waveform_designer_agent/device-limits/
+    - assets/skills/waveform_designer_agent/formula-language/
+    - assets/skills/waveform_designer_agent/hand-drawn-waveforms/
 

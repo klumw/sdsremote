@@ -9,7 +9,14 @@ import '../app/app_theme.dart';
 /// the top-left light source. Named functional groups pass [title];
 /// structural frames and self-explanatory clusters leave it null.
 class SectionFrame extends StatelessWidget {
-  const SectionFrame({super.key, this.title, required this.child});
+  const SectionFrame({
+    super.key,
+    this.title,
+    required this.child,
+    this.surfaceColor,
+    this.borderColor,
+    this.titleColor,
+  });
 
   /// Legend drawn on the top line. Use a short English name for functional
   /// groups; leave null for structural frames.
@@ -19,6 +26,15 @@ class SectionFrame extends StatelessWidget {
   /// frame is purely decorative and imposes no minimum size.
   final Widget child;
 
+  /// Optional surface override for dialogs with a different palette.
+  final Color? surfaceColor;
+
+  /// Optional border override for dialogs with a different palette.
+  final Color? borderColor;
+
+  /// Optional legend color override for dialogs with a different palette.
+  final Color? titleColor;
+
   /// Opaque surface, deliberately darker than the panel background.
   static const Color surface = Color(0xFF0E1E35);
 
@@ -27,14 +43,17 @@ class SectionFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final resolvedSurface = surfaceColor ?? surface;
+    final resolvedBorder = borderColor ?? AppColors.border;
+    final resolvedTitle = titleColor ?? Colors.blueAccent;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
           child: Container(
             decoration: BoxDecoration(
-              color: surface,
-              border: Border.all(color: AppColors.border),
+              color: resolvedSurface,
+              border: Border.all(color: resolvedBorder),
               borderRadius: BorderRadius.circular(8),
             ),
             clipBehavior: Clip.antiAlias,
@@ -64,14 +83,14 @@ class SectionFrame extends StatelessWidget {
             top: -8,
             left: 10,
             child: Container(
-              color: surface,
+              color: resolvedSurface,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 title!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: Colors.blueAccent,
+                  color: resolvedTitle,
                 ),
               ),
             ),

@@ -589,9 +589,6 @@ lets you add your own procedures without changing the application. SDS-Remote cr
 
 Skills live in the application directory ([14. Application Directory](#14-application-directory)):
 
-* **Linux:** `~/.local/share/sdsremote/skills/`
-* **Windows:** `%LOCALAPPDATA%\sdsremote\skills\`
-
 The folder layout is:
 
 ```

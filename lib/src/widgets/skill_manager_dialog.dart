@@ -17,16 +17,49 @@ Future<void> showSkillManagerDialog(
   );
 }
 
-/// Lets the user enable filesystem-backed AI skills and inspect their scopes.
-class SkillManagerDialog extends StatelessWidget {
+/// Lets the user inspect and enable or disable the loaded AI skills.
+///
+/// The skill system itself is always enabled. The source filter narrows the
+/// list to bundled skills, user skills or all skills; the switch on each row
+/// still enables or disables that individual skill.
+class SkillManagerDialog extends StatefulWidget {
   const SkillManagerDialog({super.key, required this.controller});
 
   /// Controller that owns the loaded skills.
   final SkillsController controller;
 
-  static const Color _panel = Color(0xFF172A45);
-  static const Color _surface = Color(0xFF0E1E35);
-  static const Color _line = Color(0xFF475569);
+  @override
+  State<SkillManagerDialog> createState() => _SkillManagerDialogState();
+}
+
+/// Source filter of the skill list.
+enum _SkillSourceFilter { all, bundled, user }
+
+class _SkillManagerDialogState extends State<SkillManagerDialog> {
+  static const Color _panel = Color(0xFF1E1E1E);
+  static const Color _surface = Color(0xFF252525);
+  static const Color _line = Colors.white24;
+
+  SkillsController get controller => widget.controller;
+
+  _SkillSourceFilter _sourceFilter = _SkillSourceFilter.all;
+
+  bool _matchesFilter(Skill skill) {
+    switch (_sourceFilter) {
+      case _SkillSourceFilter.all:
+        return true;
+      case _SkillSourceFilter.bundled:
+        return skill.source == SkillSource.bundled;
+      case _SkillSourceFilter.user:
+        return skill.source == SkillSource.user;
+    }
+  }
+
+  List<String> _visibleScopes() {
+    return controller.scopes
+        .where((scope) => controller.skillsForScope(scope).any(_matchesFilter))
+        .toList(growable: false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,12 +67,13 @@ class SkillManagerDialog extends StatelessWidget {
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(24),
       child: Container(
+        key: const ValueKey('skill-manager-dialog'),
         width: 820,
         height: 640,
         decoration: BoxDecoration(
           color: _panel,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _line),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.cyanAccent, width: 1.5),
         ),
         child: Column(
           children: [
@@ -61,7 +95,11 @@ class SkillManagerDialog extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
       decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: _line)),
+        color: _surface,
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(16),
+          topRight: Radius.circular(16),
+        ),
       ),
       child: Row(
         children: [
@@ -106,31 +144,26 @@ class SkillManagerDialog extends StatelessWidget {
   }
 
   Widget _buildBody(BuildContext context) {
-    final scopes = controller.scopes;
+    final allSkills = controller.registry.allSkills;
+    final scopes = _visibleScopes();
+    final visibleCount = allSkills.where(_matchesFilter).length;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionFrame(
-            title: 'Skills',
-            child: Row(
+          _section(
+            'Skills',
+            Row(
               children: [
-                Transform.scale(
-                  scale: 0.7,
-                  child: Switch(
-                    key: const ValueKey('skills-enabled-switch'),
-                    value: controller.enabled,
-                    activeThumbColor: Colors.cyanAccent,
-                    onChanged: (value) =>
-                        unawaited(controller.setEnabled(value)),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Expanded(
+                const Icon(Icons.filter_list, color: Colors.white54, size: 16),
+                const SizedBox(width: 6),
+                _buildSourceFilter(),
+                const SizedBox(width: 10),
+                Expanded(
                   child: Text(
-                    'Enable AI skills',
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                    '$visibleCount of ${allSkills.length}',
+                    style: const TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                 ),
                 _buildActionButton(
@@ -165,12 +198,20 @@ class SkillManagerDialog extends StatelessWidget {
               style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
             ),
           ],
-          if (scopes.isEmpty) ...[
+          if (allSkills.isEmpty) ...[
             const SizedBox(height: 16),
             const Text(
               'No skills found. Add a folder with a SKILL.md file below the '
               'skills directory, then press RELOAD.',
               style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ] else if (scopes.isEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              _sourceFilter == _SkillSourceFilter.bundled
+                  ? 'No bundled skills match the filter.'
+                  : 'No user skills match the filter.',
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
           ] else
             for (final scope in scopes) ...[
@@ -178,6 +219,55 @@ class SkillManagerDialog extends StatelessWidget {
               _buildScopeSection(scope),
             ],
         ],
+      ),
+    );
+  }
+
+  Widget _section(String title, Widget child) {
+    return SectionFrame(
+      title: title,
+      surfaceColor: _surface,
+      borderColor: _line,
+      titleColor: Colors.cyanAccent,
+      child: child,
+    );
+  }
+
+  Widget _buildSourceFilter() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: _surface,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: _line),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<_SkillSourceFilter>(
+          key: const ValueKey('skills-source-filter'),
+          value: _sourceFilter,
+          dropdownColor: _surface,
+          borderRadius: BorderRadius.circular(6),
+          iconEnabledColor: Colors.cyanAccent,
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+          items: const [
+            DropdownMenuItem<_SkillSourceFilter>(
+              value: _SkillSourceFilter.all,
+              child: Text('All skills', key: ValueKey('skills-filter-all')),
+            ),
+            DropdownMenuItem<_SkillSourceFilter>(
+              value: _SkillSourceFilter.bundled,
+              child: Text('Bundled', key: ValueKey('skills-filter-bundled')),
+            ),
+            DropdownMenuItem<_SkillSourceFilter>(
+              value: _SkillSourceFilter.user,
+              child: Text('User', key: ValueKey('skills-filter-user')),
+            ),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            setState(() => _sourceFilter = value);
+          },
+        ),
       ),
     );
   }
@@ -200,10 +290,13 @@ class SkillManagerDialog extends StatelessWidget {
   }
 
   Widget _buildScopeSection(String scope) {
-    final skills = controller.skillsForScope(scope);
-    return SectionFrame(
-      title: _scopeLabel(scope),
-      child: Column(
+    final skills = controller
+        .skillsForScope(scope)
+        .where(_matchesFilter)
+        .toList(growable: false);
+    return _section(
+      _scopeLabel(scope),
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var index = 0; index < skills.length; index++) ...[
@@ -225,9 +318,8 @@ class SkillManagerDialog extends StatelessWidget {
             key: ValueKey<String>('skill-switch-${skill.key}'),
             value: controller.isSkillEnabled(skill),
             activeThumbColor: Colors.cyanAccent,
-            onChanged: controller.enabled
-                ? (value) => unawaited(controller.setSkillEnabled(skill, value))
-                : null,
+            onChanged: (value) =>
+                unawaited(controller.setSkillEnabled(skill, value)),
           ),
         ),
         const SizedBox(width: 4),
@@ -298,10 +390,9 @@ class SkillManagerDialog extends StatelessWidget {
     return OutlinedButton.icon(
       style: OutlinedButton.styleFrom(
         foregroundColor: Colors.cyanAccent,
-        backgroundColor: _surface,
-        side: const BorderSide(color: _line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        side: const BorderSide(color: Colors.cyanAccent),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
       onPressed: onPressed,
       icon: Icon(icon, size: 16),
@@ -331,10 +422,9 @@ class SkillManagerDialog extends StatelessWidget {
           OutlinedButton(
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.cyanAccent,
-              backgroundColor: _surface,
-              side: const BorderSide(color: _line),
+              side: const BorderSide(color: Colors.cyanAccent),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
             onPressed: () => Navigator.of(context).pop(),

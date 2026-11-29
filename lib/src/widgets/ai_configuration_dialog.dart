@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../ai/skills/skills_controller.dart';
@@ -84,9 +82,9 @@ class AiConfigurationDialog extends StatefulWidget {
 }
 
 class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
-  static const Color _panel = Color(0xFF172A45);
-  static const Color _surface = Color(0xFF0E1E35);
-  static const Color _line = Color(0xFF475569);
+  static const Color _panel = Color(0xFF1E1E1E);
+  static const Color _surface = Color(0xFF252525);
+  static const Color _line = Colors.white24;
 
   late final TextEditingController _tokenController;
   late final TextEditingController _modelController;
@@ -135,8 +133,8 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
         constraints: BoxConstraints(maxHeight: screenSize.height - 96),
         decoration: BoxDecoration(
           color: _panel,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _line),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.cyanAccent, width: 1.5),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -148,17 +146,11 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SectionFrame(
-                      title: 'AI Provider',
-                      child: _buildProviderDropdown(),
-                    ),
+                    _section('AI Provider', _buildProviderDropdown()),
                     const SizedBox(height: 18),
-                    SectionFrame(
-                      title: 'AI API Token',
-                      child: _buildTokenField(),
-                    ),
+                    _section('AI API Token', _buildTokenField()),
                     const SizedBox(height: 18),
-                    SectionFrame(title: 'LLM Model', child: _buildModelField()),
+                    _section('LLM Model', _buildModelField()),
                     const SizedBox(height: 18),
                     _buildSkillsSection(),
                   ],
@@ -176,7 +168,11 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
       decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: _line)),
+        color: _surface,
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(16),
+          topRight: Radius.circular(16),
+        ),
       ),
       child: Row(
         children: [
@@ -279,27 +275,16 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
       animation: _skillsController,
       builder: (context, _) {
         final skillCount = _skillsController.registry.allSkills.length;
-        return SectionFrame(
-          title: 'Skills',
-          child: Column(
+        return _section(
+          'Skills',
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Transform.scale(
-                    scale: 0.7,
-                    child: Switch(
-                      key: const ValueKey('ai-skills-enabled-switch'),
-                      value: _skillsController.enabled,
-                      activeThumbColor: Colors.cyanAccent,
-                      onChanged: (value) =>
-                          unawaited(_skillsController.setEnabled(value)),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
                   const Expanded(
                     child: Text(
-                      'Enable AI skills',
+                      'Skills add instructions the assistants load on demand.',
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                   ),
@@ -314,17 +299,23 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                _skillsController.enabled
-                    ? '$skillCount skill${skillCount == 1 ? '' : 's'} loaded. '
-                          'Skills add instructions the assistants load on '
-                          'demand.'
-                    : 'AI skills are disabled.',
+                '$skillCount skill${skillCount == 1 ? '' : 's'} loaded.',
                 style: const TextStyle(color: Colors.white54, fontSize: 11),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _section(String title, Widget child) {
+    return SectionFrame(
+      title: title,
+      surfaceColor: _surface,
+      borderColor: _line,
+      titleColor: Colors.cyanAccent,
+      child: child,
     );
   }
 
@@ -338,10 +329,9 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
       key: key,
       style: OutlinedButton.styleFrom(
         foregroundColor: Colors.cyanAccent,
-        backgroundColor: _surface,
-        side: const BorderSide(color: _line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        side: const BorderSide(color: Colors.cyanAccent),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
       onPressed: onPressed,
       icon: Icon(icon, size: 16),
@@ -371,10 +361,9 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
             key: const ValueKey('ai-configuration-cancel-button'),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.cyanAccent,
-              backgroundColor: _surface,
-              side: const BorderSide(color: _line),
+              side: const BorderSide(color: Colors.cyanAccent),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
             onPressed: () => Navigator.of(context).pop(),
@@ -386,8 +375,9 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.cyan[800],
               foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
             onPressed: _save,
