@@ -515,8 +515,10 @@ class _HelpWindowState extends State<HelpWindow>
       }
       // Re-chunk the highlighted content. The chunks mount progressively so
       // a search stays responsive instead of re-laying out the whole manual
-      // in a single frame.
-      _rebuildChunks();
+      // in a single frame. Clearing the search keeps the mounted chunks, so
+      // the page does not collapse and the reader stays at the match that
+      // was on screen.
+      _rebuildChunks(preserveMounts: term.isEmpty);
     });
     _scheduleNextChunk();
   }
@@ -599,7 +601,13 @@ class _HelpWindowState extends State<HelpWindow>
   /// [_chunkTargetChars] characters. Mounting them over several frames keeps
   /// the loading indicator animating instead of blocking the UI thread on
   /// one full-document parse and layout pass.
-  void _rebuildChunks() {
+  ///
+  /// With [preserveMounts], the chunks already mounted stay mounted. Clearing
+  /// the search uses this: the rendered page keeps its full height, so the
+  /// scroll position does not collapse to the first chunk and the reader
+  /// stays at the match that was on screen.
+  void _rebuildChunks({bool preserveMounts = false}) {
+    final previousMounted = _mountedChunks;
     if (_manualContent.isEmpty) {
       _chunks = const [];
       _mountedChunks = 0;
@@ -643,7 +651,15 @@ class _HelpWindowState extends State<HelpWindow>
     }
 
     _chunks = chunks;
-    _mountedChunks = chunks.isEmpty ? 0 : 1;
+    if (chunks.isEmpty) {
+      _mountedChunks = 0;
+    } else if (preserveMounts && previousMounted > 0) {
+      _mountedChunks = previousMounted < chunks.length
+          ? previousMounted
+          : chunks.length;
+    } else {
+      _mountedChunks = 1;
+    }
     _isRenderingChunks = _mountedChunks < chunks.length;
     if (!_isRenderingChunks) {
       _scrollToDeferredHeading();
