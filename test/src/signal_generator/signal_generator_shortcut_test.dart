@@ -156,6 +156,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('hides actions that are not in the actions list', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: KeyboardShortcutDialog(
+          actions: const [ShortcutAction.calculator, ShortcutAction.screenshot],
+          shortcuts: {
+            for (final action in ShortcutAction.values)
+              action: action.defaultShortcut,
+          },
+          onShortcutChanged: (_, _) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Signal Generator Window'), findsNothing);
+    expect(find.text('Calculator Window'), findsOneWidget);
+    expect(find.text('Screenshot Hotkey'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hidden actions do not reserve their shortcut', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final changes = <ShortcutAction, KeyboardShortcut>{};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: KeyboardShortcutDialog(
+          actions: const [ShortcutAction.calculator, ShortcutAction.screenshot],
+          shortcuts: {
+            for (final action in ShortcutAction.values)
+              action: action.defaultShortcut,
+          },
+          onShortcutChanged: (action, shortcut) => changes[action] = shortcut,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ctrl + R'));
+    await tester.pumpAndSettle();
+
+    // Ctrl+Shift+J belongs to the hidden signal generator action. Since the
+    // generator row is not listed, the combination is free for the calculator.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyJ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyJ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+
+    expect(find.text('Ready to set.'), findsOneWidget);
+    await tester.tap(find.text('Set'));
+    await tester.pumpAndSettle();
+
+    expect(changes[ShortcutAction.calculator]?.id, 'ctrl+shift+j');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('capture popup rejects duplicate shortcuts', (tester) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1.0;

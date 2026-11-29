@@ -10,12 +10,14 @@ Future<void> showKeyboardShortcutDialog(
   required Map<ShortcutAction, KeyboardShortcut> shortcuts,
   required void Function(ShortcutAction action, KeyboardShortcut shortcut)
   onShortcutChanged,
+  List<ShortcutAction> actions = ShortcutAction.values,
 }) {
   return showDialog<void>(
     context: context,
     barrierColor: Colors.black54,
     builder: (_) => KeyboardShortcutDialog(
       shortcuts: shortcuts,
+      actions: actions,
       onShortcutChanged: onShortcutChanged,
     ),
   );
@@ -28,6 +30,7 @@ class KeyboardShortcutDialog extends StatefulWidget {
     super.key,
     required this.shortcuts,
     required this.onShortcutChanged,
+    this.actions = ShortcutAction.values,
   });
 
   /// Current shortcut for every action, keyed by action.
@@ -36,6 +39,13 @@ class KeyboardShortcutDialog extends StatefulWidget {
   /// Called after the user pressed Set in the capture popup.
   final void Function(ShortcutAction action, KeyboardShortcut shortcut)
   onShortcutChanged;
+
+  /// Actions listed in the dialog, in display order.
+  ///
+  /// Actions that are not listed keep their shortcut for conflict checks but
+  /// have no row, which hides shortcuts that cannot fire in the current
+  /// configuration.
+  final List<ShortcutAction> actions;
 
   @override
   State<KeyboardShortcutDialog> createState() => _KeyboardShortcutDialogState();
@@ -55,7 +65,7 @@ class _KeyboardShortcutDialogState extends State<KeyboardShortcutDialog> {
         action: action,
         current: _shortcuts[action]!,
         otherShortcuts: {
-          for (final other in ShortcutAction.values)
+          for (final other in widget.actions)
             if (other != action) other: _shortcuts[other]!,
         },
       ),
@@ -102,9 +112,13 @@ class _KeyboardShortcutDialogState extends State<KeyboardShortcutDialog> {
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 16),
-                    for (final action in ShortcutAction.values) ...[
-                      _buildActionRow(action),
-                      if (action != ShortcutAction.values.last)
+                    for (
+                      var index = 0;
+                      index < widget.actions.length;
+                      index++
+                    ) ...[
+                      _buildActionRow(widget.actions[index]),
+                      if (index < widget.actions.length - 1)
                         const SizedBox(height: 12),
                     ],
                   ],
@@ -220,7 +234,8 @@ class _ShortcutCaptureDialog extends StatefulWidget {
   final ShortcutAction action;
   final KeyboardShortcut current;
 
-  /// Shortcuts of the other actions; used to reject duplicate assignments.
+  /// Shortcuts of the other listed actions; used to reject duplicate
+  /// assignments. Shortcuts of hidden actions are not checked.
   final Map<ShortcutAction, KeyboardShortcut> otherShortcuts;
 
   @override

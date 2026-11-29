@@ -109,6 +109,7 @@ import '../devices/firmware_compatibility.dart';
 import '../devices/profile_controller.dart';
 import '../devices/flutter_device_asset_source.dart';
 import 'ai_assistant_button.dart';
+import 'ai_configuration_dialog.dart';
 import 'osci_physical_panel.dart';
 import 'section_frame.dart';
 import 'osci_chat_window.dart';

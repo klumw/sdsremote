@@ -29,6 +29,7 @@ extension _HomeSettings on _OsciHomePageState {
         }
       },
       onOpenShortcuts: _openKeyboardShortcutsDialog,
+      onOpenAiConfiguration: _openAiConfigurationDialog,
       screenshotDestination: _screenshotDestination.id,
       onScreenshotDestinationChanged: (value) async {
         final destination = ScreenshotDestination.fromPreference(value);
@@ -39,21 +40,12 @@ extension _HomeSettings on _OsciHomePageState {
           destination.id,
         );
       },
-      providerNames: providerConfigs.map((c) => c.providerName).toList(),
-      selectedProvider: _aiProvider,
-      aiApiToken: _aiApiToken,
-      llmModel: _llmModel,
       saveWithParams: _saveWithParams,
       askForFilenamePrefix: _askForFilenamePrefix,
-      skillsController: SkillsController.instance,
       callbacks: SettingsPanelCallbacks(
-        onSave: (newIp, newProvider, newToken, newModel, newIsUsb) async {
+        onSave: (newIp, newIsUsb) async {
           final logger = AppLogger(agentName: 'main', toolName: 'onSave');
-          logger.log(
-            'Saving config: ip=$newIp, provider=$newProvider, '
-            'token=${newToken.isNotEmpty ? "***${newToken.substring(newToken.length - 4)}" : "(empty)"}, '
-            'model="$newModel", isUsb=$newIsUsb',
-          );
+          logger.log('Saving config: ip=$newIp, isUsb=$newIsUsb');
 
           // The live session belongs to the old address/mode.
           _restoreLiveOnPanelReturn = false;
@@ -64,9 +56,6 @@ extension _HomeSettings on _OsciHomePageState {
             _ipAddress = newIp;
             _isUsb = newIsUsb;
             Vxi11Instrument.isUsbMode = newIsUsb;
-            _aiProvider = newProvider;
-            _aiApiToken = newToken;
-            _llmModel = newModel;
             _deviceName = null;
             _deviceModel = null;
             _firmwareCompatibility = null;
@@ -79,26 +68,11 @@ extension _HomeSettings on _OsciHomePageState {
           _startPingTimer();
 
           if (_isAiEnabled) {
-            logger.log('_isAiEnabled is true, calling _configureAiService()');
+            logger.log(
+              'AI is enabled, calling _configureAiService() for the new '
+              'device address',
+            );
             _configureAiService();
-          } else if (_aiProvider.isNotEmpty && _aiApiToken.trim().length >= 8) {
-            logger.log(
-              '_isAiEnabled is false (model probably empty), calling deactivate() '
-              '_aiProvider="$_aiProvider", token length=${_aiApiToken.trim().length}, '
-              '_llmModel="$_llmModel"',
-            );
-            // Provider and token are valid but model is empty;
-            // deactivate the agent without configuring a new one.
-            _aiChatService.deactivate();
-            if (mounted) {
-              _setState(() {});
-            }
-          } else {
-            logger.log(
-              '_isAiEnabled is false and no partial config: '
-              '_aiProvider="$_aiProvider", token length=${_aiApiToken.trim().length}, '
-              '_llmModel="$_llmModel"',
-            );
           }
         },
         onClose: () => _setState(() => _showSettings = false),
@@ -115,14 +89,74 @@ extension _HomeSettings on _OsciHomePageState {
     );
   }
 
+  /// Opens the AI configuration dialog for provider, token, model and skills.
+  Future<void> _openAiConfigurationDialog() async {
+    final result = await showAiConfigurationDialog(
+      context,
+      providerNames: providerConfigs
+          .map((config) => config.providerName)
+          .toList(),
+      providerName: _aiProvider,
+      apiToken: _aiApiToken,
+      modelName: _llmModel,
+      skillsController: SkillsController.instance,
+    );
+    if (result == null || !mounted) return;
+    await _applyAiConfiguration(result);
+  }
+
+  /// Persists the AI settings saved in the AI configuration dialog and
+  /// reconfigures the AI features for the new provider, token and model.
+  Future<void> _applyAiConfiguration(AiConfigurationResult result) async {
+    final logger = AppLogger(
+      agentName: 'main',
+      toolName: '_applyAiConfiguration',
+    );
+    logger.log(
+      'Saving AI config: provider=${result.providerName}, '
+      'token length=${result.apiToken.length}, model="${result.modelName}"',
+    );
+
+    _setState(() {
+      _aiProvider = result.providerName;
+      _aiApiToken = result.apiToken;
+      _llmModel = result.modelName;
+    });
+    await _saveConfig();
+    _configureWaveformAi();
+
+    if (_isAiEnabled) {
+      _configureAiService();
+    } else {
+      // Provider, token or model is incomplete; stop the agent so no AI
+      // request is sent with the previous configuration.
+      _aiChatService.deactivate();
+      if (mounted) {
+        _setState(() {});
+      }
+    }
+  }
+
+  /// Whether a signal generator family is selected in the settings.
+  bool get _hasSignalGenerator =>
+      _signalGenerator == 'jds6600' || _signalGenerator == 'fy6900';
+
   /// Opens the central keyboard shortcut dialog and applies changes
   /// immediately.
+  ///
+  /// Without a selected signal generator the generator window cannot open, so
+  /// its shortcut is not listed.
   Future<void> _openKeyboardShortcutsDialog() async {
     if (_keyboardShortcutDialogOpen) return;
     _keyboardShortcutDialogOpen = true;
     try {
       await showKeyboardShortcutDialog(
         context,
+        actions: [
+          if (_hasSignalGenerator) ShortcutAction.signalGenerator,
+          ShortcutAction.calculator,
+          ShortcutAction.screenshot,
+        ],
         shortcuts: {
           ShortcutAction.signalGenerator: _signalGeneratorShortcut,
           ShortcutAction.calculator: _calculatorShortcut,

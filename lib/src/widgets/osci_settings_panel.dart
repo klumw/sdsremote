@@ -1,28 +1,20 @@
 import 'package:flutter/material.dart';
 
-import '../ai/skills/skills_controller.dart';
 import '../screenshot/screenshot_destination.dart';
-import 'skill_manager_dialog.dart';
 
 /// Fixed width of the settings panel, shared with the centering code.
 const double settingsPanelWidth = 520;
 
-/// Approximate height used to center the settings panel.
+/// Approximate height used to center the device configuration panel.
 ///
 /// The rendered height follows the content; this value only positions the
-/// panel and matches the two-column layout closely enough for centering.
-const double settingsPanelApproximateHeight = 600;
+/// panel and matches the two-column layout closely enough for centering. The
+/// AI settings live in their own dialog and are not part of this height.
+const double settingsPanelApproximateHeight = 450;
 
 /// Callbacks for the settings panel to communicate with the parent state.
 class SettingsPanelCallbacks {
-  final void Function(
-    String ip,
-    String provider,
-    String token,
-    String model,
-    bool isUsb,
-  )
-  onSave;
+  final void Function(String ip, bool isUsb) onSave;
   final void Function() onClose;
   final void Function(Offset delta) onDrag;
 
@@ -41,23 +33,16 @@ class SettingsPanel extends StatefulWidget {
   final String signalGenerator;
   final ValueChanged<String> onSignalGeneratorChanged;
   final VoidCallback onOpenShortcuts;
+
+  /// Opens the AI configuration dialog for provider, token, model and skills.
+  final VoidCallback onOpenAiConfiguration;
   final String screenshotDestination;
   final ValueChanged<String>? onScreenshotDestinationChanged;
-  final List<String> providerNames;
-  final String selectedProvider;
-  final String aiApiToken;
-  final String llmModel;
   final bool saveWithParams;
   final bool askForFilenamePrefix;
   final SettingsPanelCallbacks callbacks;
   final ValueChanged<bool> onSaveWithParamsChanged;
   final ValueChanged<bool> onAskForFilenamePrefixChanged;
-
-  /// Controller used by the SKILLS button.
-  ///
-  /// Defaults to [SkillsController.instance] when omitted, which keeps the
-  /// panel usable in widget tests without an initialized skill registry.
-  final SkillsController? skillsController;
 
   const SettingsPanel({
     super.key,
@@ -67,15 +52,11 @@ class SettingsPanel extends StatefulWidget {
     required this.signalGenerator,
     required this.onSignalGeneratorChanged,
     required this.onOpenShortcuts,
+    required this.onOpenAiConfiguration,
     this.screenshotDestination = 'file',
     this.onScreenshotDestinationChanged,
-    required this.providerNames,
-    required this.selectedProvider,
-    required this.aiApiToken,
-    required this.llmModel,
     required this.saveWithParams,
     required this.askForFilenamePrefix,
-    this.skillsController,
     required this.callbacks,
     required this.onSaveWithParamsChanged,
     required this.onAskForFilenamePrefixChanged,
@@ -87,9 +68,6 @@ class SettingsPanel extends StatefulWidget {
 
 class _SettingsPanelState extends State<SettingsPanel> {
   late TextEditingController _ipController;
-  late TextEditingController _aiApiTokenController;
-  late TextEditingController _llmModelController;
-  String? _selectedProvider;
   late bool _isUsb;
   late String _signalGenerator;
   late String _screenshotDestination;
@@ -99,11 +77,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
     super.initState();
     _isUsb = widget.isUsb;
     _ipController = TextEditingController(text: widget.ipAddress);
-    _aiApiTokenController = TextEditingController(text: widget.aiApiToken);
-    _llmModelController = TextEditingController(text: widget.llmModel);
-    _selectedProvider = widget.selectedProvider.isNotEmpty
-        ? widget.selectedProvider
-        : null;
     _signalGenerator = widget.signalGenerator;
     _screenshotDestination = ScreenshotDestination.fromPreference(
       widget.screenshotDestination,
@@ -127,24 +100,11 @@ class _SettingsPanelState extends State<SettingsPanel> {
     if (oldWidget.ipAddress != widget.ipAddress) {
       _ipController.text = widget.ipAddress;
     }
-    if (oldWidget.aiApiToken != widget.aiApiToken) {
-      _aiApiTokenController.text = widget.aiApiToken;
-    }
-    if (oldWidget.llmModel != widget.llmModel) {
-      _llmModelController.text = widget.llmModel;
-    }
-    if (oldWidget.selectedProvider != widget.selectedProvider) {
-      _selectedProvider = widget.selectedProvider.isNotEmpty
-          ? widget.selectedProvider
-          : null;
-    }
   }
 
   @override
   void dispose() {
     _ipController.dispose();
-    _aiApiTokenController.dispose();
-    _llmModelController.dispose();
     super.dispose();
   }
 
@@ -272,28 +232,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
                         ),
                         const SizedBox(height: 16),
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: _buildProviderDropdown()),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: _buildSettingsField(
-                                _aiApiTokenController,
-                                'AI API Token',
-                                hint: 'Your Provider API token',
-                                obscureText: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSettingsField(
-                          _llmModelController,
-                          'LLM Model',
-                          hint: 'e.g. gpt-4o',
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
                           children: [
                             Expanded(
                               child: Row(
@@ -382,7 +320,9 @@ class _SettingsPanelState extends State<SettingsPanel> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: OutlinedButton.icon(
-                                key: const ValueKey('open-skills-button'),
+                                key: const ValueKey(
+                                  'open-ai-configuration-button',
+                                ),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: Colors.cyanAccent,
                                   side: const BorderSide(
@@ -395,14 +335,10 @@ class _SettingsPanelState extends State<SettingsPanel> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                 ),
-                                onPressed: () => showSkillManagerDialog(
-                                  context,
-                                  widget.skillsController ??
-                                      SkillsController.instance,
-                                ),
-                                icon: const Icon(Icons.psychology, size: 20),
+                                onPressed: widget.onOpenAiConfiguration,
+                                icon: const Icon(Icons.smart_toy, size: 20),
                                 label: const Text(
-                                  'SKILLS',
+                                  'AI CONFIGURATION',
                                   style: TextStyle(fontWeight: FontWeight.bold),
                                 ),
                               ),
@@ -421,9 +357,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
                           ),
                           onPressed: () => widget.callbacks.onSave(
                             _ipController.text,
-                            _selectedProvider ?? '',
-                            _aiApiTokenController.text,
-                            _llmModelController.text,
                             _isUsb,
                           ),
                           child: const Text(
@@ -440,39 +373,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildProviderDropdown() {
-    return DropdownButtonFormField<String>(
-      initialValue: _selectedProvider,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: 'AI Provider',
-        floatingLabelBehavior: FloatingLabelBehavior.always,
-        hintText: 'Select AI Provider',
-        hintStyle: const TextStyle(color: Colors.white24, fontSize: 13),
-        labelStyle: const TextStyle(color: Colors.white70, fontSize: 14),
-        enabledBorder: const OutlineInputBorder(
-          borderSide: BorderSide(color: Colors.white24),
-        ),
-        focusedBorder: const OutlineInputBorder(
-          borderSide: BorderSide(color: Colors.cyanAccent),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
-      ),
-      dropdownColor: const Color(0xFF252525),
-      style: const TextStyle(color: Colors.white, fontSize: 14),
-      iconEnabledColor: Colors.cyanAccent,
-      items: widget.providerNames.map((name) {
-        return DropdownMenuItem<String>(value: name, child: Text(name));
-      }).toList(),
-      onChanged: (v) {
-        setState(() => _selectedProvider = v);
-      },
     );
   }
 
@@ -557,21 +457,20 @@ class _SettingsPanelState extends State<SettingsPanel> {
   Widget _buildSettingsField(
     TextEditingController controller,
     String label, {
-    String? hint,
-    TextInputType? keyboardType,
-    bool obscureText = false,
     bool enabled = true,
   }) {
     return TextField(
       controller: controller,
-      obscureText: obscureText,
       enabled: enabled,
       decoration: InputDecoration(
         labelText: label,
         floatingLabelBehavior: FloatingLabelBehavior.always,
-        hintText: hint,
-        hintStyle: const TextStyle(color: Colors.white24, fontSize: 13),
         labelStyle: const TextStyle(color: Colors.white70, fontSize: 14),
+        // Keep the outline and the height when the field is disabled (USB
+        // mode hides the IP address).
+        border: const OutlineInputBorder(
+          borderSide: BorderSide(color: Colors.white24),
+        ),
         enabledBorder: const OutlineInputBorder(
           borderSide: BorderSide(color: Colors.white24),
         ),
@@ -583,7 +482,6 @@ class _SettingsPanelState extends State<SettingsPanel> {
           vertical: 14,
         ),
       ),
-      keyboardType: keyboardType,
       style: const TextStyle(color: Colors.white, fontSize: 14),
     );
   }

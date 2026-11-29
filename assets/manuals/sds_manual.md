@@ -221,14 +221,18 @@ Enter the IPv4 address of the oscilloscope. The address must be reachable from t
 The current IP address is also displayed in the status bar at the bottom of the main window.  
 If the address is incorrect or the device is unreachable, the status bar shows `OFFLINE` in red.
 
-### 3.4 AI Provider Settings
+### 3.4 AI Configuration
 
-The Settings panel provides three fields for AI configuration ([4.1 AI Model Configuration](#41-ai-model-configuration)):
+The **AI CONFIGURATION** button in the Device Configuration panel opens a dialog with the AI settings
+([4.1 AI Model Configuration](#41-ai-model-configuration)):
 
 * **AI Provider** — Dropdown list of supported providers.
 * **AI API Token** — Your provider API key. The field masks input for privacy and requires at least 8 characters. See [4.6 Security and Privacy](#46-security-and-privacy) for storage, file permissions and revocation.
 * **LLM Model** — The exact model name string as specified by your provider.
-* **SKILLS** — Opens the skill manager for the agent skills described in [4.7 Agent Skills](#47-agent-skills).
+* **Skills** — Switches all agent skills on or off and opens the skill manager for the skills described in [4.7 Agent Skills](#47-agent-skills).
+
+Click **SAVE** in the dialog to apply the AI settings immediately. **SAVE CONFIGURATION** in the Device Configuration panel
+only stores the device connection settings; it does not change the AI settings.
 
 ### 3.5 Export Options
 
@@ -281,11 +285,13 @@ For USB (USBTMC), select that connection mode instead and connect the USB cable;
 
 ### 3.8 Saving Configuration
 
-Click the **SAVE CONFIGURATION** button to persist all settings. The application:
+Click the **SAVE CONFIGURATION** button to persist the device settings. The application:
 
-1. Stores the connection mode, IP address, signal generator selection, AI provider, API token, and model name to the preferences file.
+1. Stores the connection mode, IP address and signal generator selection to the preferences file.
 2. Reconnects to the oscilloscope using the new connection settings.
 3. Closes the Settings panel.
+
+The AI provider, API token and model name are saved separately with **SAVE** in the [AI Configuration dialog](#34-ai-configuration).
 
 The status bar updates to reflect the new connection state. If `ONLINE` is shown, the oscilloscope is reachable and ready for operation.
 
@@ -310,6 +316,7 @@ any supported key combination can be recorded.
 The selection is restored on the next launch.
 There is no toolbar button: the window is available only through the configured shortcut while a generator is selected and detected.
 The shortcut is ignored while a macro is playing.
+With **No Signal Generator** selected, the Signal Generator Window row is not shown in the Keyboard Shortcuts dialog and the shortcut cannot fire.
 
 ### 3.11 Screenshot Hotkey
 
@@ -341,7 +348,9 @@ When no capturable diagram is visible — for example on the welcome screen or i
 
 ### 3.12 Keyboard Shortcuts
 
-**Settings → SHORTCUTS** opens the central **Keyboard Shortcuts** dialog. It lists every action with a global shortcut on the left and the current shortcut as a button on the right.
+**Settings → SHORTCUTS** opens the central **Keyboard Shortcuts** dialog. It lists every action with an active global shortcut on the left and the
+current shortcut as a button on the right. With **No Signal Generator** selected, the Signal Generator Window row is hidden and its combination is
+free for the other actions.
 
 1. Click the shortcut button of an action.
 2. A small popup opens and shows the keyboard image `assets/icons/keyboard.png`.
@@ -377,7 +386,7 @@ The AI communicates directly with your chosen provider's API (no intermediate se
 
 ### 4.1 AI Model Configuration
 
-Configure the AI in the **Settings** panel ([3.4 AI Provider Settings](#34-ai-provider-settings)): select a provider, enter the API token and the model name, and click **SAVE CONFIGURATION**.
+Configure the AI in the **AI Configuration** dialog ([3.4 AI Configuration](#34-ai-configuration)): open **Settings**, click **AI CONFIGURATION**, select a provider, enter the API token and the model name, and click **SAVE**.
 
 After saving, the **AI Chat** button in the top toolbar becomes enabled and the AI features are initialized immediately; no restart is needed. All AI assistants and microphone buttons use the same configuration.
 
@@ -498,7 +507,7 @@ the AI directs you to the built-in Help system rather than attempting to answer 
 
 * **AI Chat button appears disabled (gray)**
   * The AI has not been configured or configuration is incomplete.
-  * Verify that all three fields in Settings are populated: Provider, API Token, and Model name.
+  * Verify that all three fields in the AI Configuration dialog are populated: Provider, API Token, and Model name.
   * The API token must be at least 8 characters.
   * Save the configuration and check that the button becomes enabled.
 
@@ -533,7 +542,7 @@ The **AI API Token** is stored in plain text in `preferences/preferences.json` i
 * Restrict the file to your user account. On Linux: `chmod 600 ~/.local/share/sdsremote/preferences/preferences.json`. On Windows: remove access for other users in the file's security properties.
 * Do not copy `preferences.json` into backups, bug reports, chat messages, screenshots or support requests. Redact the `ai_api_token` field if you must share the file.
 * In normal operation the application logs only the token length, not the token itself. Log files can still contain SCPI commands, measurement values and file paths; review them before sharing.
-* To replace a key, create a new key in your provider's dashboard, enter it in **Settings → AI API Token**, and click **SAVE CONFIGURATION**. Then revoke the old key at the provider. Clearing the field and saving disables the AI features in SDS-Remote, but it does not revoke the key at the provider.
+* To replace a key, create a new key in your provider's dashboard, enter it in **Settings → AI CONFIGURATION → AI API Token**, and click **SAVE**. Then revoke the old key at the provider. Clearing the field and saving disables the AI features in SDS-Remote, but it does not revoke the key at the provider.
 
 #### What Is Sent to the AI Provider
 
@@ -562,7 +571,7 @@ Remote processing includes natural-language understanding, command generation, r
 
 #### Disabling AI
 
-AI is optional. To disable it, clear the **AI Provider**, **AI API Token** or **LLM Model** field and click **SAVE CONFIGURATION**. The AI Chat button remains disabled, the assistant microphones stay disabled, and no AI requests are sent. All non-AI features — Control Panel, Acquire Waveform, Data Logger, Bode Plot, Macro Recorder, calculator and file operations — continue to work. AI features require an internet connection; the core measurement and control features do not.
+AI is optional. To disable it, clear the **AI Provider**, **AI API Token** or **LLM Model** field in the AI Configuration dialog and click **SAVE**. The AI Chat button remains disabled, the assistant microphones stay disabled, and no AI requests are sent. All non-AI features — Control Panel, Acquire Waveform, Data Logger, Bode Plot, Macro Recorder, calculator and file operations — continue to work. AI features require an internet connection; the core measurement and control features do not.
 
 #### AI and Measurement Safety
 
@@ -639,8 +648,8 @@ example is listed and switched on like any other skill, so you can also switch i
 
 #### Managing Skills
 
-Open **Settings** and click **SKILLS** next to **SHORTCUTS**. The skill manager shows every loaded skill grouped
-by scope, including the [example skill](#example-skill) in your user skills folder:
+Open **Settings**, click **AI CONFIGURATION**, then click **MANAGE SKILLS** in the Skills section. The skill manager shows
+every loaded skill grouped by scope, including the [example skill](#example-skill) in your user skills folder:
 
 * The switch at the top enables or disables all skills.
 * Each skill has its own switch.

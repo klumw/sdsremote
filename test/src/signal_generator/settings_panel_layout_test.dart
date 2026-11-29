@@ -7,6 +7,7 @@ void main() {
     WidgetTester tester, {
     required bool isUsb,
     VoidCallback? onOpenShortcuts,
+    VoidCallback? onOpenAiConfiguration,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -20,14 +21,11 @@ void main() {
                 signalGenerator: 'none',
                 onSignalGeneratorChanged: (_) {},
                 onOpenShortcuts: onOpenShortcuts ?? () {},
-                providerNames: const ['Test Provider'],
-                selectedProvider: 'Test Provider',
-                aiApiToken: '',
-                llmModel: '',
+                onOpenAiConfiguration: onOpenAiConfiguration ?? () {},
                 saveWithParams: false,
                 askForFilenamePrefix: false,
                 callbacks: SettingsPanelCallbacks(
-                  onSave: (_, _, _, _, _) {},
+                  onSave: (_, _) {},
                   onClose: () {},
                   onDrag: (_) {},
                 ),
@@ -54,7 +52,6 @@ void main() {
       closeTo(dyOf('Oscilloscope Connection Mode'), 1),
     );
     expect(dyOf('Screenshot Target'), closeTo(dyOf('Signal Generator'), 1));
-    expect(dyOf('AI API Token'), closeTo(dyOf('AI Provider'), 1));
     expect(tester.takeException(), isNull);
   });
 
@@ -85,21 +82,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('shows a Shortcuts button instead of shortcut dropdowns', (
-    tester,
-  ) async {
-    var opened = false;
-    await pumpPanel(tester, isUsb: false, onOpenShortcuts: () => opened = true);
+  testWidgets('shows Shortcuts and AI Configuration buttons', (tester) async {
+    var shortcutsOpened = false;
+    var aiOpened = false;
+    await pumpPanel(
+      tester,
+      isUsb: false,
+      onOpenShortcuts: () => shortcutsOpened = true,
+      onOpenAiConfiguration: () => aiOpened = true,
+    );
 
     expect(find.text('SHORTCUTS'), findsOneWidget);
+    expect(find.text('AI CONFIGURATION'), findsOneWidget);
     expect(find.text('Window shortcut'), findsNothing);
     expect(find.text('Signal Generator Window'), findsNothing);
     expect(find.text('Calculator'), findsNothing);
     expect(find.text('Screenshot Hotkey'), findsNothing);
+    expect(find.text('AI Provider'), findsNothing);
+    expect(find.text('AI API Token'), findsNothing);
+    expect(find.text('LLM Model'), findsNothing);
+    expect(find.text('SKILLS'), findsNothing);
 
     await tester.tap(find.text('SHORTCUTS'));
     await tester.pump();
-    expect(opened, isTrue);
+    expect(shortcutsOpened, isTrue);
+
+    await tester.tap(find.text('AI CONFIGURATION'));
+    await tester.pump();
+    expect(aiOpened, isTrue);
     expect(tester.takeException(), isNull);
   });
 
