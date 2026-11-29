@@ -1,3 +1,5 @@
+import 'package:dartantic_ai/dartantic_ai.dart';
+
 import '../../devices/device_agent_context.dart';
 import '../measurement_form.dart';
 import '../tools/analyzer_data_tool.dart';
@@ -7,16 +9,20 @@ import '../tools/date_time_tool.dart';
 import '../tools/help_agent_tool.dart';
 import '../tools/input_form_tool.dart';
 import '../tools/macro_tools.dart';
+import '../tools/scpi_agent_tool.dart';
+import '../tools/search_agent_tool.dart';
 import '../tools/trigger_settings_tool.dart';
 import '../tools/vxi11_tool.dart';
-import 'frontend_agent.dart';
+import 'buffered_agent_chat.dart';
 import 'help_agent.dart';
+import 'instrument_agent.dart';
+import 'search_agent.dart';
 import 'systemprompts.dart';
 
 /// User-facing agent for the Digital Panel's AI assistant.
 ///
-/// The agent helps with the Digital Panel, protocol analysis and
-/// troubleshooting on the data lines D0–D15. Its tools are:
+/// The agent calls the [InstrumentAgent] and [SearchAgent] sub-agents directly;
+/// it does not use the FrontendAgent. Its tools are:
 /// - `analyzer_data` — acquisition metadata, line labels, transition times,
 ///   levels at another line's edges and the current protocol decode.
 /// - `analyzer_measure` — edge times, cross-line edge delays, pulse widths
@@ -35,10 +41,6 @@ import 'systemprompts.dart';
 /// - `read_oscilloscope_status` — live connection and model state.
 /// - `search_agent` — knowledgebase questions about the oscilloscope.
 /// - `current_date_time` — current local date and time.
-///
-/// It is built on [FrontendAgent] for the same reason as the Control Panel
-/// assistant: that class already composes the instrument and knowledgebase
-/// sub-agents and implements buffered streaming history.
 class DigitalPanelAgent {
   /// Fallback model used when the caller does not pass one.
   static const String defaultModel = 'deepseek:deepseek-flash';
@@ -50,15 +52,35 @@ class DigitalPanelAgent {
   /// final answer instead of an open-ended analyzer loop.
   static const int defaultMaxToolCalls = 12;
 
-  /// The underlying frontend agent with the Digital Panel system prompt.
-  final FrontendAgent _agent;
+  /// Default knowledgebase used by the SearchAgent.
+  static const String defaultKnowledgebasePath =
+      'assets/devices/qa/siglent_sds1000xe_qa.md';
+
+  /// Default tool-call limit of the InstrumentAgent sub-agent.
+  static const int defaultInstrumentToolCalls = 10;
+
+  /// Default tool-call limit of the SearchAgent sub-agent.
+  static const int defaultSearchToolCalls = 8;
+
+  final BufferedAgentChat _chat;
+  final InstrumentAgent? _instrumentAgent;
+  final SearchAgent _searchAgent;
+  final List<Tool> _tools;
 
   /// The manual-based help sub-agent, when a manual was supplied.
   final HelpAgent? _helpAgent;
 
-  DigitalPanelAgent._({required FrontendAgent agent, HelpAgent? helpAgent})
-    : _agent = agent,
-      _helpAgent = helpAgent;
+  DigitalPanelAgent._({
+    required BufferedAgentChat chat,
+    required InstrumentAgent? instrumentAgent,
+    required SearchAgent searchAgent,
+    required List<Tool> tools,
+    HelpAgent? helpAgent,
+  }) : _chat = chat,
+       _instrumentAgent = instrumentAgent,
+       _searchAgent = searchAgent,
+       _tools = List.unmodifiable(tools),
+       _helpAgent = helpAgent;
 
   /// Creates a [DigitalPanelAgent].
   ///
@@ -101,72 +123,105 @@ class DigitalPanelAgent {
     ChatChoiceProvider? requestUserChoice,
     SharedInstrumentProvider? sharedInstrument,
     String? helpManual,
-    int instrumentToolCalls = FrontendAgent.defaultInstrumentToolCalls,
-    int searchToolCalls = FrontendAgent.defaultSearchToolCalls,
+    String knowledgebasePath = defaultKnowledgebasePath,
+    int instrumentToolCalls = defaultInstrumentToolCalls,
+    int searchToolCalls = defaultSearchToolCalls,
     int maxToolCalls = defaultMaxToolCalls,
   }) {
     final manual = helpManual?.trim();
     final helpAgent = manual == null || manual.isEmpty
         ? null
         : HelpAgent(model: model, manual: manual);
-    final agent = FrontendAgent(
+    final instrumentAgent = vxi11Host == null
+        ? null
+        : InstrumentAgent(
+            model: model,
+            vxi11Host: vxi11Host,
+            maxToolCalls: instrumentToolCalls,
+            onCommandSent: onCommandSent,
+            deviceContext: instrumentDeviceContext,
+            sharedInstrument: sharedInstrument,
+          );
+    final searchAgent = SearchAgent(
       model: model,
-      vxi11Host: vxi11Host,
-      agentKey: 'digital_panel_agent',
-      systemPrompt: digitalPanelAgentSystemPrompt,
-      instrumentDeviceContext: instrumentDeviceContext,
-      sharedInstrument: sharedInstrument,
-      onCommandSent: onCommandSent,
-      instrumentToolCalls: instrumentToolCalls,
-      searchToolCalls: searchToolCalls,
-      maxToolCalls: maxToolCalls,
-      tools: [
-        if (helpAgent != null)
-          createHelpAgentTool(helpAgent, agentName: 'DigitalPanelAgent'),
-        createReadOscilloscopeStatusTool(
-          readStatus: readOscilloscopeStatus,
+      knowledgebasePath: knowledgebasePath,
+      maxToolCalls: searchToolCalls,
+      systemPrompt: searchAgentSystemPrompt,
+    );
+    final tools = <Tool>[
+      if (instrumentAgent != null)
+        createScpiAgentTool(instrumentAgent, agentName: 'DigitalPanelAgent'),
+      createSearchAgentTool(searchAgent, agentName: 'DigitalPanelAgent'),
+      if (helpAgent != null)
+        createHelpAgentTool(helpAgent, agentName: 'DigitalPanelAgent'),
+      createReadOscilloscopeStatusTool(
+        readStatus: readOscilloscopeStatus,
+        agentName: 'DigitalPanelAgent',
+      ),
+      createDateTimeTool(agentName: 'DigitalPanelAgent'),
+      if (analyzerData != null)
+        createAnalyzerDataTool(
+          provider: analyzerData,
           agentName: 'DigitalPanelAgent',
         ),
-        createDateTimeTool(agentName: 'DigitalPanelAgent'),
-        if (analyzerData != null)
-          createAnalyzerDataTool(
-            provider: analyzerData,
-            agentName: 'DigitalPanelAgent',
-          ),
-        if (analyzerMeasure != null)
-          createAnalyzerMeasureTool(
-            provider: analyzerMeasure,
-            agentName: 'DigitalPanelAgent',
-          ),
-        if (triggerRead != null || triggerWrite != null)
-          createTriggerSettingsTool(
-            read: triggerRead,
-            write: triggerWrite,
-            agentName: 'DigitalPanelAgent',
-          ),
-        if (requestInputForm != null)
-          createInputFormTool(
-            requestForm: requestInputForm,
-            agentName: 'DigitalPanelAgent',
-          ),
-        if (requestUserChoice != null)
-          createChatChoiceTool(
-            requestChoice: requestUserChoice,
-            agentName: 'DigitalPanelAgent',
-          ),
-      ],
+      if (analyzerMeasure != null)
+        createAnalyzerMeasureTool(
+          provider: analyzerMeasure,
+          agentName: 'DigitalPanelAgent',
+        ),
+      if (triggerRead != null || triggerWrite != null)
+        createTriggerSettingsTool(
+          read: triggerRead,
+          write: triggerWrite,
+          agentName: 'DigitalPanelAgent',
+        ),
+      if (requestInputForm != null)
+        createInputFormTool(
+          requestForm: requestInputForm,
+          agentName: 'DigitalPanelAgent',
+        ),
+      if (requestUserChoice != null)
+        createChatChoiceTool(
+          requestChoice: requestUserChoice,
+          agentName: 'DigitalPanelAgent',
+        ),
+    ];
+    final agent = Agent(
+      model,
+      displayName: 'DigitalPanelAgent',
+      agentKey: 'digital_panel_agent',
+      maxToolCalls: maxToolCalls,
+      tools: tools,
     );
-    return DigitalPanelAgent._(agent: agent, helpAgent: helpAgent);
+    return DigitalPanelAgent._(
+      chat: BufferedAgentChat(
+        agent: agent,
+        systemPrompt: digitalPanelAgentSystemPrompt,
+      ),
+      instrumentAgent: instrumentAgent,
+      searchAgent: searchAgent,
+      tools: tools,
+      helpAgent: helpAgent,
+    );
   }
 
+  /// Names of the registered tools, exposed for diagnostics and tests.
+  List<String> get toolNames => <String>[for (final tool in _tools) tool.name];
+
+  /// The instrument sub-agent, exposed for diagnostics and tests.
+  InstrumentAgent? get instrumentAgent => _instrumentAgent;
+
+  /// The knowledgebase sub-agent, exposed for diagnostics and tests.
+  SearchAgent get searchAgent => _searchAgent;
+
   /// The display name of the agent.
-  String get displayName => _agent.displayName;
+  String get displayName => _chat.agent.displayName;
 
   /// The current model name being used.
-  String get model => _agent.model;
+  String get model => _chat.agent.model;
 
   /// Sends a [prompt] and streams the response chunks.
-  Stream<String> sendStream(String prompt) => _agent.sendStream(prompt);
+  Stream<String> sendStream(String prompt) => _chat.sendStream(prompt);
 
   /// Clears the conversation history so the next request starts a fresh
   /// session without the previous turns.
@@ -174,7 +229,7 @@ class DigitalPanelAgent {
   /// The help sub-agent's history is cleared too, so an old manual answer does
   /// not influence a new session.
   void clearHistory() {
-    _agent.clearHistory();
+    _chat.clearHistory();
     _helpAgent?.clearHistory();
   }
 }

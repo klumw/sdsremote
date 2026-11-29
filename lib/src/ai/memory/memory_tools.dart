@@ -24,18 +24,26 @@ Tool<Map<String, dynamic>> _buildSaveTool({
     name: 'memory_save',
     description:
         'Persist a long-term instruction or technical detail in Markdown '
-        'memory. Use this only when the user explicitly asks you to remember '
-        'something, or when the information is clearly relevant across '
-        'sessions. The global scope is available to every assistant and is '
-        'the default for facts about the user or the shared setup, such as a '
-        'name, language, units or device configuration. The local scope '
-        'belongs to this assistant only. When the user names a scope, pass '
-        'exactly that scope. Write the title and content in English even when '
-        'the user speaks another language. The entry id is the English '
-        'kebab-case folder name and defaults to the slug of the title. After '
-        'saving, tell the user what you stored and whether it is local or '
-        'global memory, using the scope returned by the tool. Never store API '
-        'tokens, passwords or other secrets.',
+        'memory. Use it when the user explicitly asks you to remember '
+        'something, or when the information is a durable fact about the user '
+        'or the setup that applies to future sessions, such as the user name '
+        'or a recurring basic device configuration. The global scope is the default for general facts about '
+        'the user and the shared setup, such as the user name, language, '
+        'units, or recurring basic device or lab configurations like probe '
+        'attenuation and standard channel or trigger settings. Always use the '
+        'local scope for durable facts specific to this assistant workspace, '
+        'such as recurring waveform measurement settings, Digital Panel '
+        'wiring or labels, or this assistant workflow conventions. When the '
+        'user names a scope, pass exactly that scope. Pass the scope '
+        'explicitly for workspace-specific facts instead of relying on the '
+        'global default. Write the title and '
+        'content in English even when the user speaks another language. The '
+        'entry id is the English kebab-case folder name and defaults to the '
+        'slug of the title. After saving, tell the user what you stored and '
+        'whether it is local or global memory, using the scope returned by '
+        'the tool. Internal sub-agents that do not talk to the user include '
+        'the saved entry and scope in their result so the parent can inform '
+        'the user. Never store API tokens, passwords or other secrets.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -43,8 +51,9 @@ Tool<Map<String, dynamic>> _buildSaveTool({
           'type': 'string',
           'enum': [globalMemoryLabel, localMemoryLabel],
           'description':
-              'Use "global" (the default) for every assistant or for '
-              'user-level facts, or "local" for this assistant only.',
+              'Use "global" (the default) for user-level facts and recurring '
+              'basic device or lab configurations shared by every assistant, '
+              'or "local" for durable facts of this assistant workspace only.',
         },
         'title': {
           'type': 'string',
@@ -90,8 +99,8 @@ Tool<Map<String, dynamic>> _buildSaveTool({
           'id': entry.id,
           'title': entry.title,
           'message':
-              'Memory saved. Tell the user what was stored and whether it is '
-              'local or global memory.',
+              'Memory saved. Tell the user what was stored and in which '
+              'memory (local or global), using the returned scope.',
         };
       } on MemoryFormatException catch (error) {
         return <String, dynamic>{'error': error.message};
@@ -222,7 +231,9 @@ Tool<Map<String, dynamic>> _buildDeleteTool({
         return <String, dynamic>{
           'deleted': deleted,
           'scope': scope,
-          'message': 'Memory deleted. Tell the user what was removed.',
+          'message':
+              'Memory deleted. Tell the user what was removed and from which '
+              'memory (local or global).',
         };
       } on MemoryFormatException catch (error) {
         return <String, dynamic>{'error': error.message};

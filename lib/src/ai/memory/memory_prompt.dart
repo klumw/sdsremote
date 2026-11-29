@@ -14,19 +14,24 @@ String buildMemoryInstructions({
     ..writeln('## Persistent memory')
     ..writeln(
       'You can store long-term instructions and technical details in Markdown '
-      'memory files. Use the `memory_save` tool only when the user explicitly '
-      'asks you to remember something, or when the information is clearly '
-      'relevant across sessions.',
+      'memory files. Use the `memory_save` tool when the user explicitly asks '
+      'you to remember something, or when the information is a durable fact '
+      'about the user or the setup that applies to future sessions (for '
+      'example the user name or a recurring basic device configuration).',
     )
     ..writeln(
-      'Choose the scope from the user request. Use the global scope when the '
-      'user asks for memory that every assistant should see, or when the fact '
-      'is about the user or the shared setup (for example the user name, '
-      'preferred language or units, or the device and lab configuration). Use '
-      'the local scope only when the user asks to keep the information for '
-      'this assistant, or when it is specific to this assistant task. If the '
-      'user names a scope, pass exactly that scope to `memory_save`; never '
-      'replace a requested scope with the other one. If it is genuinely '
+      'Choose the scope before saving:\n'
+      '- Use the global scope for general facts about the user and the shared '
+      'setup: the user name, preferred language or units, and recurring basic '
+      'device or lab configurations that apply to every assistant.\n'
+      '- Always use the local scope for durable facts that belong to this '
+      "assistant's workspace only, for example recurring waveform measurement "
+      'settings, Digital Panel wiring or labels, or workflow conventions of '
+      'this assistant. Never store workspace-specific facts globally.\n'
+      'If the user names a scope, pass exactly that scope to `memory_save`; '
+      'never replace a requested scope with the other one. Pass the scope '
+      'explicitly and do not rely on the default, which is global and would '
+      'be wrong for workspace-specific facts. If the scope is genuinely '
       'unclear, ask one short question before saving.',
     )
     ..writeln(
@@ -37,19 +42,21 @@ String buildMemoryInstructions({
     )
     ..writeln(
       'Write every memory entry in English, regardless of the language the '
-      'user speaks. Translate the title and the content into English before '
-      'saving. Use an English kebab-case entry id as the folder name; when '
-      'you pass an id, use lowercase ASCII words separated by hyphens (for '
-      'example "user-name" or "preferred-units"). Never store titles, '
+      'user speaks. Use an English lowercase kebab-case id as the folder name '
+      '(for example "user-name" or "preferred-units"). Never store titles, '
       'sentences or path names in another language.',
     )
     ..writeln(
-      'After saving, tell the user what you stored and whether it is local or '
-      'global memory. Use the scope returned by the tool, not the scope you '
-      'intended to use. Use `memory_read` when the user asks to see the memory. '
-      'Use `memory_delete` only for exactly what the user asked to delete, and '
-      'tell the user what was removed. Set `confirm` to true for deleting all '
-      'entries only after the user explicitly asked for it. Deleting all '
+      'After saving, always tell the user what you stored and in which memory: '
+      'summarize the title/content and name the scope as local or global. If '
+      'you are an internal sub-agent that does not talk to the user, include '
+      'the stored entry and its scope in your result or structured submission '
+      'so the parent agent can tell the user. Use '
+      'the scope returned by the tool, not the scope you intended to use. Use '
+      '`memory_read` when the user asks to see the memory. Use `memory_delete` '
+      'only for exactly what the user asked to delete, and tell the user what '
+      'was removed and from which scope. Set `confirm` to true for deleting '
+      'all entries only after the user explicitly asked for it. Deleting all '
       'memory means deleting the local scope and the global scope separately.',
     )
     ..writeln(
