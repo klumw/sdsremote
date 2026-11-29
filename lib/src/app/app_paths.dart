@@ -158,6 +158,16 @@ class AppPaths {
   static File get screenSettingsFile =>
       File('${defaultSaveDirectory.path}${_sep}preferences${_sep}screen.json');
 
+  /// `<app working dir>/preferences/waveform_suggestion_memory.json`
+  ///
+  /// Per-session suggestion memory for the Waveform AI assistant. It stores
+  /// the suggestions and their tried/rejected status and is deleted when the
+  /// user clears the Waveform AI session.
+  static File get suggestionMemoryFile => File(
+    '${defaultSaveDirectory.path}${_sep}preferences'
+    '${_sep}waveform_suggestion_memory.json',
+  );
+
   // ---------------------------------------------------------------------------
   // Convenience: ensure-and-get
   // ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import 'chat_choice_prompt.dart';
 import 'measurement_form_prompt.dart';
 import 'component_name_prompt.dart';
 import 'osci_chat_window.dart';
+import 'suggestion_feedback_card.dart';
 
 /// Sliding AI side panel of the Acquire Waveform view.
 ///
@@ -120,6 +121,7 @@ class _WaveformAiPanelState extends State<WaveformAiPanel> {
                     autofocus: _chat.isOpen,
                     inputController: _input,
                     inputHistory: _chat.inputHistory,
+                    messageFooterBuilder: _buildSuggestionFooter,
                     hintText: 'Ask about the waveform or spectrum...',
                     inputBanner: _buildInputBanner(),
                     emptyStateText:
@@ -185,6 +187,25 @@ class _WaveformAiPanelState extends State<WaveformAiPanel> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Shows the suggestion feedback actions below an assistant answer.
+  Widget? _buildSuggestionFooter(BuildContext context, int index) {
+    if (_chat.isChatting) return null;
+    final message = index < _chat.messages.length
+        ? _chat.messages[index]
+        : null;
+    if (message == null ||
+        (message['content'] ?? '').isEmpty ||
+        message['content'] == 'terminated by user') {
+      return null;
+    }
+    final suggestions = _chat.suggestionsFor(index);
+    if (suggestions.isEmpty) return null;
+    return SuggestionFeedbackCard(
+      suggestions: suggestions,
+      onMark: _chat.markSuggestion,
     );
   }
 

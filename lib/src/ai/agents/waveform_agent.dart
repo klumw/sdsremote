@@ -25,6 +25,7 @@ import '../tools/execute_plan_tool.dart';
 import '../tools/math_trace_tool.dart';
 import '../tools/planner_agent_tool.dart';
 import '../tools/present_input_form_tool.dart';
+import '../tools/propose_suggestions_tool.dart';
 import '../tools/scope_analyst_tool.dart';
 import '../tools/scpi_agent_tool.dart';
 import '../tools/signal_generator_tool.dart';
@@ -126,6 +127,7 @@ class WaveformAgent {
     MathTraceAccess? mathTrace,
     MeasurementFormProvider? requestInputForm,
     ChatChoiceProvider? requestUserChoice,
+    ProposeSuggestionsProvider? proposeSuggestions,
     PlannerAgent? plannerAgent,
     PlannerModelRunner? plannerModelRunner,
     EquipmentProbe? equipmentProbe,
@@ -323,6 +325,13 @@ class WaveformAgent {
         onLongRunningStart: suspendResponseTimeout,
         onLongRunningEnd: resumeResponseTimeout,
       ),
+      if (proposeSuggestions != null)
+        createProposeSuggestionsTool(
+          propose: proposeSuggestions,
+          agentName: 'WaveformAgent',
+          onLongRunningStart: suspendResponseTimeout,
+          onLongRunningEnd: resumeResponseTimeout,
+        ),
     ];
     _tools = tools;
     _agent = Agent(

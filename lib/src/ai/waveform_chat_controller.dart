@@ -14,6 +14,11 @@ import 'input_history.dart';
 import 'measurement_form.dart';
 import 'planner/models/input_form.dart';
 import 'specification_upload.dart';
+import 'suggestions/similarity.dart';
+import 'suggestions/suggestion.dart';
+import 'suggestions/suggestion_proposer.dart';
+import 'suggestions/suggestion_session.dart';
+import 'suggestions/suggestion_store.dart';
 import 'tools/audio/audio_tools.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
@@ -41,9 +46,17 @@ class WaveformChatController extends ChangeNotifier {
     WaveformAiService Function()? serviceFactory,
     SpecificationFilePicker? filePicker,
     SpecificationTextExtractor? textExtractor,
+    SuggestionStore? suggestionStore,
+    LlmCall? suggestionLlm,
+    Similarity? suggestionSimilarity,
+    double suggestionThreshold = defaultDuplicateThreshold,
   }) : _serviceFactory = serviceFactory ?? WaveformAiService.new,
        _filePicker = filePicker ?? pickSpecificationFile,
-       _textExtractor = textExtractor ?? extractSpecificationText {
+       _textExtractor = textExtractor ?? extractSpecificationText,
+       _suggestionStore = suggestionStore ?? SuggestionStore(),
+       _suggestionLlmOverride = suggestionLlm,
+       _suggestionSimilarity = suggestionSimilarity,
+       _suggestionThreshold = suggestionThreshold {
     _choicePrompt.addListener(notifyListeners);
     _checklistPrompt.addListener(notifyListeners);
     _componentNamePrompt.addListener(notifyListeners);
@@ -53,8 +66,23 @@ class WaveformChatController extends ChangeNotifier {
   final WaveformAiService Function() _serviceFactory;
   final SpecificationFilePicker _filePicker;
   final SpecificationTextExtractor _textExtractor;
+  final SuggestionStore _suggestionStore;
+  final LlmCall? _suggestionLlmOverride;
+  final Similarity? _suggestionSimilarity;
+  final double _suggestionThreshold;
   final List<Map<String, String>> _messages = [];
   final InputHistory _inputHistory = InputHistory();
+
+  /// Suggestion memory of the active Waveform chat session.
+  SuggestionSession? _suggestionSession;
+  String? _suggestionModel;
+
+  /// Suggestion ids associated with the exact AI message map.
+  ///
+  /// A map identity survives the message-index shift caused by a specification
+  /// attachment inserted before the streaming AI placeholder.
+  final Map<Map<String, String>, List<String>> _suggestionIdsByMessage = {};
+  Map<String, String>? _activeAiMessage;
 
   /// Reusable radio-button prompt and its session-wide answers.
   final ChatChoicePromptController _choicePrompt = ChatChoicePromptController();
@@ -220,6 +248,7 @@ class WaveformChatController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    _setupSuggestionSession(settings);
     if (_settings == settings &&
         _vxi11Host == vxi11Host &&
         _instrumentDeviceContext == instrumentDeviceContext &&
@@ -266,9 +295,85 @@ class WaveformChatController extends ChangeNotifier {
       digitalFrequencySeries: _digitalFrequencySeries,
       requestInputForm: _requestMeasurementForm,
       requestUserChoice: requestUserChoice,
+      proposeSuggestions: _proposeSuggestions,
     );
     _service = service;
     notifyListeners();
+  }
+
+  /// Creates or replaces the suggestion session when the AI model changes.
+  void _setupSuggestionSession(AiSettings settings) {
+    if (_suggestionSession != null && _suggestionModel == settings.model) {
+      return;
+    }
+    _suggestionModel = settings.model;
+    final llm =
+        _suggestionLlmOverride ??
+        AgentSuggestionLlm(model: settings.model).call;
+    final session = SuggestionSession(
+      store: _suggestionStore,
+      llm: llm,
+      similarity: _suggestionSimilarity,
+      threshold: _suggestionThreshold,
+    );
+    _suggestionSession = session;
+    unawaited(
+      session.ensureLoaded().then((_) {
+        if (!_disposed) notifyListeners();
+      }),
+    );
+  }
+
+  /// Tool provider for the Waveform Agent's `propose_suggestions` tool.
+  Future<Map<String, dynamic>> _proposeSuggestions({
+    required String problem,
+    int count = 3,
+  }) async {
+    final session = _suggestionSession;
+    if (session == null) {
+      return <String, dynamic>{
+        'error': 'Suggestion generation is not available.',
+        'suggestions': <dynamic>[],
+      };
+    }
+    final generation = _generation;
+    final result = await session.propose(problem: problem, count: count);
+    if (!_disposed && generation == _generation && !_cancelRequested) {
+      final message = _activeAiMessage;
+      if (message != null && result.suggestions.isNotEmpty) {
+        _suggestionIdsByMessage[message] = <String>[
+          for (final suggestion in result.suggestions) suggestion.id,
+        ];
+        notifyListeners();
+      }
+    }
+    return result.toJson();
+  }
+
+  /// Suggestions associated with the AI message at [messageIndex].
+  List<Suggestion> suggestionsFor(int messageIndex) {
+    if (messageIndex < 0 || messageIndex >= _messages.length) {
+      return const <Suggestion>[];
+    }
+    final ids = _suggestionIdsByMessage[_messages[messageIndex]];
+    if (ids == null || ids.isEmpty) return const <Suggestion>[];
+    final session = _suggestionSession;
+    if (session == null) return const <Suggestion>[];
+    final byId = <String, Suggestion>{
+      for (final suggestion in session.items) suggestion.id: suggestion,
+    };
+    return <Suggestion>[
+      for (final id in ids)
+        if (byId.containsKey(id)) byId[id]!,
+    ];
+  }
+
+  /// Records user feedback for one suggestion.
+  Future<void> markSuggestion(String id, SuggestionStatus status) async {
+    final session = _suggestionSession;
+    if (session == null) return;
+    await session.mark(id, status);
+    if (!_disposed) notifyListeners();
   }
 
   void setOpen(bool open) {
@@ -329,6 +434,7 @@ class WaveformChatController extends ChangeNotifier {
     final aiMessage = <String, String>{'role': 'ai', 'content': ''};
     _messages.add({'role': 'user', 'content': trimmed});
     _messages.add(aiMessage);
+    _activeAiMessage = aiMessage;
     _isChatting = true;
     _cancelRequested = false;
     final completer = Completer<void>();
@@ -373,6 +479,7 @@ class WaveformChatController extends ChangeNotifier {
       aiMessage['content'] = 'No response from the AI provider.';
     }
     _isChatting = false;
+    if (identical(_activeAiMessage, aiMessage)) _activeAiMessage = null;
     notifyListeners();
   }
 
@@ -412,6 +519,7 @@ class WaveformChatController extends ChangeNotifier {
     _previousSignalGeneratorKeyword = false;
     _cancelRequested = true;
     _generation++;
+    _activeAiMessage = null;
     final subscription = _subscription;
     _subscription = null;
     final aiMessage = _messages.isNotEmpty && _messages.last['role'] == 'ai'
@@ -451,6 +559,12 @@ class WaveformChatController extends ChangeNotifier {
     }
     if (_specUpload != null) _finishSpecificationUpload(null);
     _messages.clear();
+    _suggestionIdsByMessage.clear();
+    _activeAiMessage = null;
+    final suggestionSession = _suggestionSession;
+    if (suggestionSession != null) {
+      unawaited(suggestionSession.clear());
+    }
     _service?.clearSession();
     _clearMeasurementHistory?.call();
     notifyListeners();
@@ -658,6 +772,7 @@ class WaveformChatController extends ChangeNotifier {
   void _cancelActiveRequest() {
     _activeCancelToken?.cancel();
     _activeCancelToken = null;
+    _activeAiMessage = null;
     _signalGeneratorIntent = false;
     _previousSignalGeneratorKeyword = false;
     if (_specUpload != null) _finishSpecificationUpload(null);

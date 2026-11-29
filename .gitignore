@@ -15,6 +15,8 @@ tests/
 !/test/src/signal_generator/**
 !/test/src/bode/
 !/test/src/bode/**
+!/test/fixtures/
+!/test/fixtures/duplicate_pairs.json
 !/test/jds6600_check.dart
 
 # Miscellaneous
