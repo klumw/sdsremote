@@ -74,6 +74,34 @@ const List<ProviderConfig> providerConfigs = [
 ];
 
 // ===========================================================================
+// Secret Storage
+// ===========================================================================
+
+/// Preference key that held the AI API token in plain text in older versions.
+///
+/// The value is migrated to [aiApiTokenSecretId] on the first start and then
+/// removed from `preferences.json`.
+const String aiApiTokenLegacyPreferenceKey = 'ai_api_token';
+
+/// Logical secret identifier for the AI API token.
+const String aiApiTokenSecretId = 'ai_api_token';
+
+/// Preference key for the secret reference schema.
+///
+/// The value is a JSON object:
+///
+/// ```json
+/// {
+///   "schema": 1,
+///   "ai_api_token": {"backend": "aes_fallback"}
+/// }
+/// ```
+const String secretReferencesPreferenceKey = 'secret_refs';
+
+/// Version of the schema stored under [secretReferencesPreferenceKey].
+const int secretReferencesSchemaVersion = 1;
+
+// ===========================================================================
 // Application Enums
 // ===========================================================================
 

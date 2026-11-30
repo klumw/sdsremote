@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import '../ai/ai_settings.dart';
 import '../ai/arbitrary_waveform_chat_controller.dart';
 import '../app/app_preferences.dart';
+import '../app/secret_store.dart';
 import '../signal_generator/arbitrary_waveform.dart';
 import '../signal_generator/arbitrary_waveform_controller.dart';
 import '../signal_generator/siggen_window_client.dart';
@@ -203,7 +204,7 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
   Future<void> _loadAiSettings({bool force = false}) async {
     AppPreferences.invalidateCache();
     final provider = await AppPreferences.getString('ai_provider') ?? '';
-    final token = await AppPreferences.getString('ai_api_token') ?? '';
+    final token = await SecretStore.readToken() ?? '';
     final model = await AppPreferences.getString('llm_model') ?? '';
     final settings =
         provider.trim().isNotEmpty &&

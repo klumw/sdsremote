@@ -80,10 +80,13 @@ extension _HomeInitConfig on _OsciHomePageState {
   }
 
   Future<void> _loadConfig() async {
+    // Move a plaintext token from an older version into secure storage before
+    // any AI setting is read.
+    await SecretStore.initialize();
     final ip = await AppPreferences.getString('osci_ip');
     final isUsb = await AppPreferences.getBool('osci_is_usb');
     final provider = await AppPreferences.getString('ai_provider');
-    final token = await AppPreferences.getString('ai_api_token');
+    final token = await SecretStore.readToken();
     final model = await AppPreferences.getString('llm_model');
     final saveWithParams = await AppPreferences.getBool('save_with_params');
     final askForFilenamePrefix = await AppPreferences.getBool(
@@ -131,11 +134,16 @@ extension _HomeInitConfig on _OsciHomePageState {
   }
 
   Future<void> _saveConfig() async {
+    // The token belongs in the OS credential store. preferences.json keeps
+    // only the reference; the plaintext key is a last resort when no secure
+    // backend is available, so the AI configuration is never lost.
+    final tokenStored = await SecretStore.writeToken(_aiApiToken);
     await AppPreferences.setAll({
       'osci_ip': _ipAddress,
       'osci_is_usb': _isUsb,
       'ai_provider': _aiProvider,
-      'ai_api_token': _aiApiToken,
+      if (!tokenStored && _aiApiToken.trim().isNotEmpty)
+        aiApiTokenLegacyPreferenceKey: _aiApiToken,
       'llm_model': _llmModel,
       'siggen_device': _signalGenerator,
       'digital_channel_visibility': _digitalChannelVisibilityPreference(),

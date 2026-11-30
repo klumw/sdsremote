@@ -197,7 +197,9 @@ The **AI Agent** button next to the **SDS-Remote Help** title opens the Help AI 
 
 ## 3. Settings
 
-The **Settings** panel is opened by clicking the gear icon in the top toolbar. All settings are persisted to the application preferences file and restored on the next launch.
+The **Settings** panel is opened by clicking the gear icon in the top toolbar. All settings except the AI API token  
+are persisted to the application preferences file and restored on the next launch.  
+The token is stored in the operating system's credential store; see [4.6 Security and Privacy](#46-security-and-privacy).
 
 ### 3.1 Opening Settings
 
@@ -227,7 +229,8 @@ The **AI CONFIGURATION** button in the Device Configuration panel opens a dialog
 ([4.1 AI Model Configuration](#41-ai-model-configuration)):
 
 * **AI Provider** — Dropdown list of supported providers.
-* **AI API Token** — Your provider API key. The field masks input for privacy and requires at least 8 characters. See [4.6 Security and Privacy](#46-security-and-privacy) for storage, file permissions and revocation.
+* **AI API Token** — Your provider API key. The field masks input for privacy and requires at least 8 characters.  
+  See [4.6 Security and Privacy](#46-security-and-privacy) for storage, backups and revocation.
 * **LLM Model** — The exact model name string as specified by your provider.
 * **Skills** — Switches all agent skills on or off and opens the skill manager for the skills described in [4.7 Agent Skills](#47-agent-skills).
 
@@ -295,8 +298,10 @@ The AI provider, API token and model name are saved separately with **SAVE** in 
 
 The status bar updates to reflect the new connection state. If `ONLINE` is shown, the oscilloscope is reachable and ready for operation.
 
-> **Note:** The API token is stored in plain text in the preferences file (`preferences/preferences.json`) within the application directory; it is not encrypted.  
-> Ensure appropriate file system permissions if working in a shared environment, and see [4.6 Security and Privacy](#46-security-and-privacy) for details and revocation instructions.
+> **Note:** The API token is kept outside the preferences file in the operating system's secure credential store:  
+> Secret Service on Linux and Credential Manager on Windows. If no credential store is available, SDS-Remote  
+> keeps the token in an encrypted file that is bound to this computer.  
+> See [4.6 Security and Privacy](#46-security-and-privacy) for details and revocation instructions.
 
 ### 3.9 Calculator Shortcut
 
@@ -537,12 +542,20 @@ the AI directs you to the built-in Help system rather than attempting to answer 
 
 #### API Key Storage
 
-The **AI API Token** is stored in plain text in `preferences/preferences.json` in the application directory ([14. Application Directory](#14-application-directory)). It is **not encrypted**. Anyone who can read that file can read the token and use it against your provider account.
+The **AI API Token** is stored in the operating system's secure credential store. On Linux, SDS-Remote uses the Secret Service  
+through libsecret when available; on Windows, it uses Credential Manager, which protects the entry with your Windows user account.  
+`preferences/preferences.json` contains only a reference to the stored token, not the token itself.
 
-* Restrict the file to your user account. On Linux: `chmod 600 ~/.local/share/sdsremote/preferences/preferences.json`. On Windows: remove access for other users in the file's security properties.
-* Do not copy `preferences.json` into backups, bug reports, chat messages, screenshots or support requests. Redact the `ai_api_token` field if you must share the file.
-* In normal operation the application logs only the token length, not the token itself. Log files can still contain SCPI commands, measurement values and file paths; review them before sharing.
-* To replace a key, create a new key in your provider's dashboard, enter it in **Settings → AI CONFIGURATION → AI API Token**, and click **SAVE**. Then revoke the old key at the provider. Clearing the field and saving disables the AI features in SDS-Remote, but it does not revoke the key at the provider.
+* If no secure credential store is available, SDS-Remote keeps the token in an encrypted file that can only be read on this computer.  
+  The file is located in the `preferences/secrets` subfolder.
+* When you upgrade from an older version, SDS-Remote moves the token out of `preferences.json` automatically on the next start.
+* Do not share the `preferences` folder, the credential store entry or the encrypted fallback file in bug reports, chat messages,  
+  screenshots or support requests.
+* In normal operation the application logs only the token length, not the token itself. Log files can still contain SCPI commands,  
+  measurement values and file paths; review them before sharing.
+* To replace a key, create a new key in your provider's dashboard, enter it in **Settings → AI CONFIGURATION → AI API Token**, and click **SAVE**.  
+  Then revoke the old key at the provider. Clearing the field and saving removes the stored token and disables the AI features in SDS-Remote,  
+  but it does not revoke the key at the provider.
 
 #### What Is Sent to the AI Provider
 
@@ -3201,7 +3214,8 @@ The directory is OS specific:
 
 | Subfolder | Description |
 | :-------- | :-------- |
-| `preferences` | Application settings, including the AI API token in plain text |
+| `preferences` | Application settings; AI token reference |
+| `preferences/secrets` | Encrypted AI API token fallback (no OS credential store) |
 | `screenshots/reports` | Control Panel screenshot PDF reports |
 | `screenshots/<panel>` | PNG screenshots taken with the screenshot hotkey (`control`, `waveform`, `digital`, `logger`, `bode`) |
 | `waveform/csv` | Waveform CSV data |

@@ -15,6 +15,7 @@ import '../ai/calculator_chat_controller.dart';
 import '../app/app_paths.dart';
 import '../app/app_preferences.dart';
 import '../app/app_theme.dart';
+import '../app/secret_store.dart';
 import '../calculator/calc_format.dart';
 import '../calculator/calc_formulas.dart';
 import '../calculator/calc_session.dart';
@@ -126,7 +127,7 @@ class _CalculatorPanelState extends State<CalculatorPanel>
   Future<void> _loadAiSettings() async {
     AppPreferences.invalidateCache();
     final provider = await AppPreferences.getString('ai_provider') ?? '';
-    final token = await AppPreferences.getString('ai_api_token') ?? '';
+    final token = await SecretStore.readToken() ?? '';
     final model = await AppPreferences.getString('llm_model') ?? '';
     final settings =
         provider.trim().isNotEmpty &&

@@ -34,6 +34,9 @@ dependencies:
   fftea: ^1.5.0+1
   whisper_ggml: ^2.8.1
   record: ^7.1.2
+  cryptography: ^2.9.0
+  win32: 5.15.0
+  ffi: ^2.1.4
 
 dev_dependencies:
   flutter_test:

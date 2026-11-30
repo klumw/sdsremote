@@ -16,6 +16,7 @@ import 'package:image/image.dart' as img;
 import '../app/app_config.dart';
 import '../app/app_theme.dart';
 import '../app/app_preferences.dart';
+import '../app/secret_store.dart';
 import '../app/screen_settings.dart';
 import '../app/window_state.dart';
 import '../ai/skills/skills_controller.dart';

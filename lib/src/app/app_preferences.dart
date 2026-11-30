@@ -98,6 +98,27 @@ class AppPreferences {
     await _save();
   }
 
+  /// Returns the raw value for [key], whatever its JSON type.
+  static Future<dynamic> getValue(String key) async {
+    final map = await _load();
+    return map[key];
+  }
+
+  /// Stores a JSON-compatible value under [key].
+  static Future<void> setValue(String key, dynamic value) async {
+    final map = await _load();
+    map[key] = value;
+    await _save();
+  }
+
+  /// Removes [key] and persists the change.
+  static Future<void> remove(String key) async {
+    final map = await _load();
+    if (map.remove(key) != null) {
+      await _save();
+    }
+  }
+
   /// Discards the in-memory cache so the next read reloads from disk.
   static void invalidateCache() {
     _cache = null;
