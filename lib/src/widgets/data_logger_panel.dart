@@ -43,6 +43,9 @@ class DataLoggerPanel extends StatefulWidget {
   /// Analog channel count of the connected instrument (2 or 4).
   final int channelCount;
 
+  /// Device name written into the live recording CSV header.
+  final String deviceName;
+
   /// Called when the panel should be closed.
   final VoidCallback onClose;
 
@@ -83,6 +86,7 @@ class DataLoggerPanel extends StatefulWidget {
     required this.getInstrument,
     required this.isOnline,
     this.channelCount = 2,
+    this.deviceName = 'Oscilloscope',
     required this.onClose,
     this.plotKey,
     this.onRunningChanged,
@@ -114,6 +118,13 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
   double? _hoveredTime;
   double _hoverX = 0;
   double _hoverY = 0;
+
+  // Timing integrity shown in the status section. The values are maintained
+  // from the emitted points so they survive after the service stops.
+  int _jitterWarningSamples = 0;
+  double _maxJitterSeconds = 0;
+  String? _recordingFileName;
+  String? _recordingWriteError;
 
   /// Horizontal zoom/pan window of the chart. Zooming is available for
   /// completed recordings with more than 50 samples.
@@ -161,6 +172,9 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _config = const DataLoggerConfig();
     }
     _config = _sanitizeConfig(_config!);
+    // Restored recordings keep their timing information in the points, so a
+    // jitter warning is still visible when the panel is reopened.
+    _recomputeTimingWarning();
     // Restored recordings replay their alarm events from the stored samples
     // and rules; the live stream only feeds a running session.
     if (_points.isNotEmpty && _config!.hasActiveAlarms) {
@@ -209,7 +223,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
 
   void _ensureService() {
     if (_service != null) return;
-    _service = DataLoggerService(widget.getInstrument);
+    _service = DataLoggerService(
+      widget.getInstrument,
+      deviceName: widget.deviceName,
+    );
     _subscription = _service!.pointStream.listen(_onDataPoint);
     _alarmSubscription = _service!.alarmStream.listen(_onAlarmEvent);
     widget.onServiceCreated?.call(_service!);
@@ -267,13 +284,51 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     }
   }
 
+  /// Recomputes the timing-jitter counters from the stored [points].
+  ///
+  /// Used when a restored recording is loaded; live samples update the
+  /// counters incrementally in [_recordTimingWarning].
+  void _recomputeTimingWarning() {
+    final threshold = dataLoggerJitterWarningThresholdSeconds(
+      _config?.intervalSeconds ?? 10,
+    );
+    var samples = 0;
+    var maxJitter = 0.0;
+    for (final point in _points) {
+      final jitter = point.jitterSeconds;
+      if (jitter == null || jitter.abs() <= threshold) continue;
+      samples++;
+      if (jitter.abs() > maxJitter.abs()) maxJitter = jitter;
+    }
+    _jitterWarningSamples = samples;
+    _maxJitterSeconds = maxJitter;
+  }
+
+  /// Adds one sample to the timing-jitter counters when it exceeded the
+  /// warning threshold.
+  void _recordTimingWarning(DataLoggerPoint point) {
+    final jitter = point.jitterSeconds;
+    if (jitter == null) return;
+    final threshold = dataLoggerJitterWarningThresholdSeconds(
+      _config?.intervalSeconds ?? 10,
+    );
+    if (jitter.abs() <= threshold) return;
+    _jitterWarningSamples++;
+    if (jitter.abs() > _maxJitterSeconds.abs()) {
+      _maxJitterSeconds = jitter;
+    }
+  }
+
   void _onDataPoint(DataLoggerPoint point) {
     if (!mounted) return;
     setState(() {
       // Create a new list reference so CustomPainter's shouldRepaint
       // detects the change via != operator.
       _points = [..._points, point];
+      _recordTimingWarning(point);
       _elapsedSeconds = point.elapsedSeconds.round();
+      _recordingFileName = _service?.recordingFileName;
+      _recordingWriteError = _service?.recordingWriteError;
       if (_service != null && !_service!.isRunning) {
         _status = DataLoggerStatus.stopped;
         _pulseController.stop();
@@ -328,6 +383,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _points.clear();
       _alarmEvents.clear();
       _elapsedSeconds = 0;
+      _jitterWarningSamples = 0;
+      _maxJitterSeconds = 0;
+      _recordingFileName = null;
+      _recordingWriteError = null;
       _showAlarmsPanel = false;
       _showDeltasPanel = false;
       _viewport = const DataLoggerViewport();
@@ -362,6 +421,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _points.clear();
       _alarmEvents.clear();
       _elapsedSeconds = 0;
+      _jitterWarningSamples = 0;
+      _maxJitterSeconds = 0;
+      _recordingFileName = null;
+      _recordingWriteError = null;
       _showAlarmsPanel = false;
       _showDeltasPanel = false;
       _viewport = const DataLoggerViewport();
@@ -379,6 +442,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
       _points.clear();
       _alarmEvents.clear();
       _elapsedSeconds = 0;
+      _jitterWarningSamples = 0;
+      _maxJitterSeconds = 0;
+      _recordingFileName = null;
+      _recordingWriteError = null;
       _showAlarmsPanel = false;
       _showDeltasPanel = false;
       _viewport = const DataLoggerViewport();
@@ -533,6 +600,16 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     );
   }
 
+  /// Whether the recorded points reached the configured duration.
+  ///
+  /// A manual stop before the duration leaves a partial recording; it must
+  /// not be presented as complete.
+  bool get _isRecordingComplete {
+    if (_points.isEmpty) return false;
+    final configuredSeconds = (_config?.durationMinutes ?? 0) * 60.0;
+    return _points.last.elapsedSeconds + 1e-9 >= configuredSeconds;
+  }
+
   /// Whether the Zoom group is available: a completed recording with more
   /// than 50 samples, so there is enough data to zoom into individual points.
   bool get _showChartZoom =>
@@ -613,6 +690,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
   /// Recording progress and point counts in the side panel.
   Widget _buildStatusSection() {
     final running = _status == DataLoggerStatus.running;
+    final complete = !running && _isRecordingComplete;
+    final statusColor = running || complete
+        ? Colors.greenAccent
+        : Colors.orangeAccent;
     final totalPoints = _config?.totalPoints ?? 0;
     final interval = _config?.intervalSeconds ?? 0;
     final remaining = totalPoints > 0
@@ -631,17 +712,21 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
               if (running)
                 const AnimatedSyncIcon(size: 16, color: Colors.greenAccent)
               else
-                const Icon(
-                  Icons.check_circle,
+                Icon(
+                  complete ? Icons.check_circle : Icons.stop_circle,
                   size: 16,
-                  color: Colors.greenAccent,
+                  color: statusColor,
                 ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  running ? 'Recording...' : 'Recording Complete',
-                  style: const TextStyle(
-                    color: Colors.greenAccent,
+                  running
+                      ? 'Recording...'
+                      : complete
+                      ? 'Recording Complete'
+                      : 'Recording Stopped',
+                  style: TextStyle(
+                    color: statusColor,
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
                   ),
@@ -657,6 +742,28 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
           _buildParamRow('Elapsed', _fmtDuration(_elapsedSeconds)),
           if (running && remaining > 0)
             _buildParamRow('Remaining', _fmtDuration(remaining)),
+          if (_recordingFileName != null) ...[
+            const SizedBox(height: 4),
+            _buildParamRow('File', _recordingFileName!),
+          ],
+          if (_recordingWriteError != null) ...[
+            const SizedBox(height: 8),
+            _buildStatusWarning(
+              Icons.error_outline,
+              'Disk write failed. Samples remain in memory only.',
+              Colors.redAccent,
+            ),
+          ] else if (_jitterWarningSamples > 0) ...[
+            const SizedBox(height: 8),
+            _buildStatusWarning(
+              Icons.warning_amber_rounded,
+              'Timing jitter: $_jitterWarningSamples '
+              '${_jitterWarningSamples == 1 ? 'sample' : 'samples'} outside '
+              '±${dataLoggerJitterWarningThresholdSeconds(_config?.intervalSeconds ?? 10).toStringAsFixed(1)} s '
+              '(max ${_maxJitterSeconds.abs().toStringAsFixed(1)} s).',
+              Colors.orangeAccent,
+            ),
+          ],
         ],
       ),
     );
@@ -837,6 +944,20 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
           ),
         ],
       ),
+    );
+  }
+
+  /// A compact warning line in the status section.
+  Widget _buildStatusWarning(IconData icon, String text, Color color) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(text, style: TextStyle(color: color, fontSize: 10)),
+        ),
+      ],
     );
   }
 
@@ -1659,7 +1780,9 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
               const SizedBox(width: 8),
               Text(
                 _status == DataLoggerStatus.stopped
-                    ? 'Data Logger — Complete'
+                    ? _isRecordingComplete
+                          ? 'Data Logger — Complete'
+                          : 'Data Logger — Stopped'
                     : 'Data Logger',
                 style: const TextStyle(
                   color: Colors.white,

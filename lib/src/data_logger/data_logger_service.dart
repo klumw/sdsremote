@@ -10,13 +10,29 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'data_logger_alarms.dart';
+import 'data_logger_csv_writer.dart';
 import 'data_logger_models.dart';
+import '../app/app_paths.dart';
 import '../core/logger.dart';
 import '../instrument/dart_vxi11.dart';
 
+/// Factory for the CSV file that receives samples while a recording runs.
+///
+/// Returns null to disable continuous writing. The default factory creates a
+/// unique file in `logger/csv/`; tests can provide a temporary file or null.
+typedef DataLoggerCsvFileFactory =
+    Future<File?> Function(DataLoggerConfig config, DateTime startedAt);
+
 /// Service that performs periodic SCPI measurements for the Data Logger.
+///
+/// While a recording runs, every sample is appended to a CSV file and
+/// flushed, so a crash or an aborted session leaves the already measured
+/// samples on disk. Each sample also carries the actual time measured on a
+/// monotonic clock; deviations beyond
+/// [dataLoggerJitterWarningThresholdSeconds] raise a jitter warning.
 class DataLoggerService {
   /// Async factory function that returns a connected [Vxi11Instrument].
   final Future<Vxi11Instrument?> Function() _getInstrument;
@@ -25,7 +41,34 @@ class DataLoggerService {
   Timer? _finalTimer;
   int _pointCount = 0;
   DateTime? _startTime;
+  DateTime? _startedAt;
   bool _hasStopped = false;
+
+  /// Device name written into the CSV header.
+  final String deviceName;
+
+  /// Factory for the live recording file; null uses the default location.
+  final DataLoggerCsvFileFactory? _csvFileFactory;
+
+  /// Injectable monotonic clock. Defaults to a [Stopwatch] owned by the
+  /// service; tests can pass a fake clock so timing can be driven explicitly.
+  final Duration Function()? _monotonicNow;
+  final Stopwatch _stopwatch = Stopwatch();
+
+  /// Monotonic time at which the current sample clock started.
+  Duration _monotonicOrigin = Duration.zero;
+
+  /// Duration of the one-time initial setup, in seconds.
+  double _setupDurationSeconds = 0;
+
+  /// Future that resolves to the streaming CSV writer of the active session.
+  /// Null while no recording is active or after the writer was finalized.
+  Future<DataLoggerCsvStreamWriter?>? _csvWriterFuture;
+
+  String? _recordingFilePath;
+  String? _recordingWriteError;
+  int _jitterWarningSamples = 0;
+  double _maxJitterSeconds = 0;
 
   /// True while a sample's SCPI sequence is still running. The first sample
   /// can take longer than the sampling interval because of ASET and its
@@ -45,14 +88,17 @@ class DataLoggerService {
   /// Maximum number of ASET commands allowed per recording session.
   static const int _maxAsetCommands = 4;
 
-  /// Time to wait after ASET before the measurements are queried.
+  /// Default time to wait after ASET before the measurements are queried.
   ///
   /// ASET changes the timebase and vertical scale. The scope keeps answering
   /// PAVA queries from the previous acquisition until a new acquisition with
   /// the auto-set timebase has completed. Keep this long enough for the new
   /// acquisition: with a slow timebase, measurements taken 6 s after ASET
   /// still showed the old, clipped values, while 10 s was sufficient.
-  static const Duration _asetSettle = Duration(seconds: 6);
+  static const Duration _defaultAsetSettle = Duration(seconds: 6);
+
+  /// Time to wait after ASET before the measurements are queried.
+  final Duration _asetSettle;
 
   /// Expose probe divider values for UI display.
   double get probeDividerCh1 => _probeDividerCh1;
@@ -88,12 +134,54 @@ class DataLoggerService {
   /// so the UI layer can update its config copy to display the values.
   void Function()? onProbeDividersUpdated;
 
-  DataLoggerService(this._getInstrument, {DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  DataLoggerService(
+    this._getInstrument, {
+    DateTime Function()? now,
+    Duration Function()? monotonicNow,
+    this.deviceName = 'Oscilloscope',
+    DataLoggerCsvFileFactory? csvFileFactory,
+    Duration asetSettle = _defaultAsetSettle,
+  }) : _now = now ?? DateTime.now,
+       _monotonicNow = monotonicNow,
+       _csvFileFactory = csvFileFactory,
+       _asetSettle = asetSettle;
 
   /// Clock used for scheduling and point timestamps. Injectable so tests can
   /// drive the timer-based scheduling with a fake clock.
   final DateTime Function() _now;
+
+  /// Whether at least one sample exceeded the jitter warning threshold.
+  bool get hasJitterWarning => _jitterWarningSamples > 0;
+
+  /// Number of samples that exceeded the jitter warning threshold.
+  int get jitterWarningSamples => _jitterWarningSamples;
+
+  /// Largest signed timing deviation observed in this session, in seconds.
+  ///
+  /// Positive values mean the samples were taken late. Valid after at least
+  /// one jitter warning; otherwise zero.
+  double get maxJitterSeconds => _maxJitterSeconds;
+
+  /// Full path of the live recording CSV, when continuous writing is active.
+  String? get recordingFilePath => _recordingFilePath;
+
+  /// File name of the live recording CSV, for display in the UI.
+  String? get recordingFileName {
+    final path = _recordingFilePath;
+    if (path == null) return null;
+    return path.split(Platform.pathSeparator).last;
+  }
+
+  /// Error that stopped continuous writing, or null when writes are healthy.
+  ///
+  /// The recording keeps running in memory when this is set; the data is
+  /// still saved through the normal CSV export at the end.
+  String? get recordingWriteError => _recordingWriteError;
+
+  Duration _monotonic() => _monotonicNow?.call() ?? _stopwatch.elapsed;
+
+  double _monotonicSeconds() =>
+      (_monotonic() - _monotonicOrigin).inMicroseconds / 1000000.0;
 
   /// Start periodic sampling with the given [cfg].
   ///
@@ -109,7 +197,9 @@ class DataLoggerService {
   bool _probeDividersQueried = false;
 
   void start(DataLoggerConfig cfg) {
-    stop();
+    // A previous session that is still running is aborted, not stopped by
+    // the user; its file must not be reported as a complete recording.
+    _stopInternal(DataLoggerRecordingStatus.aborted, log: false);
     _sessionId++;
     _hasStopped = false;
     _pointCount = 0;
@@ -119,8 +209,24 @@ class DataLoggerService {
     _awaitingInitialSetup = true;
     _activeAlarms = {};
     _startTime = _now();
+    _startedAt = _startTime;
+    _setupDurationSeconds = 0;
+    _recordingFilePath = null;
+    _recordingWriteError = null;
+    _jitterWarningSamples = 0;
+    _maxJitterSeconds = 0;
+    if (_monotonicNow == null) {
+      _stopwatch
+        ..reset()
+        ..start();
+    }
+    _monotonicOrigin = _monotonic();
     config = cfg;
     _probeDividersQueried = false;
+
+    // Start the streaming CSV file before the first sample; the initial
+    // ASET settle gives the file creation ample time to complete.
+    _startCsvRecording(cfg);
 
     // Take the first sample immediately (t=0).
     // Probe dividers are queried as part of the first _doSample call,
@@ -195,19 +301,26 @@ class DataLoggerService {
           // Start the sampling clock now so the setup time does not eat the
           // first interval and the t=interval point is not skipped.
           _awaitingInitialSetup = false;
+          final setupEnd = _monotonic();
+          _setupDurationSeconds =
+              (setupEnd - _monotonicOrigin).inMicroseconds / 1000000.0;
+          // The actual sample clock starts after the one-time setup, exactly
+          // like the wall-clock sampling clock. Setup time therefore does
+          // not appear as jitter of the first regular sample.
+          _monotonicOrigin = setupEnd;
           _startTime = _now();
           final totalDuration = cfg.durationMinutes * 60;
           if (cfg.intervalSeconds <= totalDuration) {
             _scheduleAt(cfg, cfg.intervalSeconds);
           } else {
             // Only the t=0 sample fits into the configured duration.
-            stop();
+            _stopInternal(DataLoggerRecordingStatus.complete);
           }
           return;
         }
         // A skipped final target never reaches _doSample's stop path.
         if (_lastSampleDispatched && _timer == null) {
-          stop();
+          _stopInternal(DataLoggerRecordingStatus.complete);
         }
       });
     }
@@ -234,6 +347,12 @@ class DataLoggerService {
   /// via the same connection so there's no race condition.
   Future<void> _doSample(DataLoggerConfig cfg, int elapsedTarget) async {
     if (_hasStopped) return;
+
+    // Capture the sample time before the first asynchronous SCPI call. The
+    // wall clock is used for display and alarm timestamps; the monotonic
+    // clock is the authoritative actual sample time stored in the CSV.
+    final sampleTimestamp = _now();
+    final actualSeconds = _monotonicSeconds();
 
     try {
       final instr = await _getInstrument();
@@ -491,7 +610,23 @@ class DataLoggerService {
         ).log('First sample values: ${values.join(', ')}');
       }
 
-      final pointTimestamp = _now();
+      final jitterSeconds = actualSeconds - elapsedTarget;
+      final jitterLimit = dataLoggerJitterWarningThresholdSeconds(
+        cfg.intervalSeconds,
+      );
+      if (jitterSeconds.abs() > jitterLimit) {
+        _jitterWarningSamples++;
+        if (jitterSeconds.abs() > _maxJitterSeconds.abs()) {
+          _maxJitterSeconds = jitterSeconds;
+        }
+        AppLogger(agentName: 'DataLogger', toolName: '_doSample').warning(
+          'Timing jitter: sample at t=${elapsedTarget}s was taken at '
+          '${actualSeconds.toStringAsFixed(3)}s '
+          '(${jitterSeconds.toStringAsFixed(3)}s deviation, '
+          'limit ${jitterLimit.toStringAsFixed(3)}s)',
+        );
+      }
+
       final values = <String, double?>{
         'ch1_vpp': ch1Vpp,
         'ch1_mean': ch1Mean,
@@ -518,15 +653,17 @@ class DataLoggerService {
       final alarmEvaluation = evaluateDataLoggerAlarms(
         config: cfg,
         values: values,
-        timestamp: pointTimestamp,
+        timestamp: sampleTimestamp,
         elapsedSeconds: elapsedTarget.toDouble(),
         previouslyActive: _activeAlarms,
       );
       _activeAlarms = alarmEvaluation.active;
 
       final point = DataLoggerPoint(
-        timestamp: pointTimestamp,
+        timestamp: sampleTimestamp,
         elapsedSeconds: elapsedTarget.toDouble(),
+        actualSeconds: actualSeconds,
+        jitterSeconds: jitterSeconds,
         ch1Vpp: ch1Vpp,
         ch1Mean: ch1Mean,
         ch1Rms: ch1Rms,
@@ -551,9 +688,14 @@ class DataLoggerService {
         activeAlarms: alarmEvaluation.active,
       );
 
+      // Persist the sample before it is shown. The writer flushes every row,
+      // so a crash after this point cannot lose already measured data.
+      await _writePointToCsv(point);
+
       _pointController.add(point);
       for (final event in alarmEvaluation.events) {
         _alarmController.add(event);
+        await _writeAlarmEventToCsv(event);
         AppLogger(agentName: 'DataLogger', toolName: '_doSample').warning(
           'Alarm: ${event.parameterLabel}=${event.value} '
           '(${event.direction.name}, lower=${event.lower}, '
@@ -563,7 +705,7 @@ class DataLoggerService {
       _pointCount++;
       // Stop immediately after emitting the final point at t=duration.
       if (_lastSampleDispatched) {
-        stop();
+        _stopInternal(DataLoggerRecordingStatus.complete);
       }
     } catch (e) {
       AppLogger(
@@ -734,21 +876,160 @@ class DataLoggerService {
   }
 
   /// Stop the logger immediately. No more samples will be emitted.
-  void stop() {
+  ///
+  /// The live CSV file is finalized with
+  /// [DataLoggerRecordingStatus.stopped]: it keeps every sample measured so
+  /// far but is not a complete recording.
+  void stop() => _stopInternal(DataLoggerRecordingStatus.stopped);
+
+  void _stopInternal(DataLoggerRecordingStatus status, {bool log = true}) {
     _hasStopped = true;
     _timer?.cancel();
     _timer = null;
     _finalTimer?.cancel();
     _finalTimer = null;
+
+    final writerFuture = _csvWriterFuture;
+    _csvWriterFuture = null;
+    if (writerFuture != null) {
+      unawaited(
+        _finishCsvRecording(writerFuture, status, _setupDurationSeconds),
+      );
+    }
+
+    if (log) {
+      AppLogger(agentName: 'DataLogger', toolName: 'stop').log(
+        'Data Logger stopped (${status.name}). '
+        'Points collected: $_pointCount',
+      );
+    }
+  }
+
+  /// Creates the streaming CSV file for [cfg].
+  void _startCsvRecording(DataLoggerConfig cfg) {
+    final session = _sessionId;
+    final startedAt = _startedAt!;
+    final factory = _csvFileFactory ?? _defaultCsvFileFactory;
+    _csvWriterFuture = () async {
+      try {
+        final file = await factory(cfg, startedAt);
+        if (file == null) return null;
+        final writer = await DataLoggerCsvStreamWriter.create(
+          file: file,
+          config: cfg,
+          deviceName: deviceName,
+          startedAt: startedAt,
+        );
+        if (session != _sessionId || _hasStopped) {
+          await writer.finish(DataLoggerRecordingStatus.aborted);
+          return null;
+        }
+        _recordingFilePath = file.path;
+        AppLogger(
+          agentName: 'DataLogger',
+          toolName: '_startCsvRecording',
+        ).log('Streaming samples to ${file.path}');
+        return writer;
+      } catch (e) {
+        _recordingWriteError = e.toString();
+        AppLogger(
+          agentName: 'DataLogger',
+          toolName: '_startCsvRecording',
+        ).error('Could not start the recording CSV: $e');
+        return null;
+      }
+    }();
+  }
+
+  /// Appends one sample to the live CSV file.
+  Future<void> _writePointToCsv(DataLoggerPoint point) async {
+    final writerFuture = _csvWriterFuture;
+    if (writerFuture == null) return;
+    try {
+      final writer = await writerFuture;
+      await writer?.addPoint(point);
+    } catch (e) {
+      _failCsvRecording(e, 'Recording CSV write failed');
+    }
+  }
+
+  /// Appends one alarm event to the live CSV file.
+  Future<void> _writeAlarmEventToCsv(DataLoggerAlarmEvent event) async {
+    final writerFuture = _csvWriterFuture;
+    if (writerFuture == null) return;
+    try {
+      final writer = await writerFuture;
+      await writer?.addAlarmEvent(event);
+    } catch (e) {
+      _failCsvRecording(e, 'Recording CSV alarm write failed');
+    }
+  }
+
+  /// Stops continuous writing after an I/O failure.
+  ///
+  /// The file is finalized as interrupted so it can never be mistaken for a
+  /// complete recording. The recording itself continues in memory and the
+  /// user is informed through [recordingWriteError].
+  void _failCsvRecording(Object error, String context) {
+    _recordingWriteError ??= error.toString();
+    final writerFuture = _csvWriterFuture;
+    _csvWriterFuture = null;
+    if (writerFuture != null) {
+      unawaited(
+        _finishCsvRecording(
+          writerFuture,
+          DataLoggerRecordingStatus.interrupted,
+          _setupDurationSeconds,
+        ),
+      );
+    }
     AppLogger(
       agentName: 'DataLogger',
-      toolName: 'stop',
-    ).log('Data Logger stopped. Points collected: $_pointCount');
+      toolName: '_failCsvRecording',
+    ).error('$context: $error');
+  }
+
+  /// Writes the completion footer and closes the live CSV file.
+  Future<void> _finishCsvRecording(
+    Future<DataLoggerCsvStreamWriter?> writerFuture,
+    DataLoggerRecordingStatus status,
+    double setupDurationSeconds,
+  ) async {
+    try {
+      final writer = await writerFuture;
+      await writer?.finish(status, setupDurationSeconds: setupDurationSeconds);
+    } catch (e) {
+      _recordingWriteError = e.toString();
+      AppLogger(
+        agentName: 'DataLogger',
+        toolName: '_finishCsvRecording',
+      ).error('Could not finalize the recording CSV: $e');
+    }
+  }
+
+  /// Default location for the live recording file.
+  Future<File?> _defaultCsvFileFactory(
+    DataLoggerConfig config,
+    DateTime startedAt,
+  ) async {
+    final dir = await AppPaths.getOrCreateLoggerCsvDir();
+    final stamp = _fileTimestamp(startedAt);
+    return AppPaths.getUniqueFilePath(dir, 'data_logger_$stamp', 'csv');
+  }
+
+  /// File-name timestamp, e.g. `20261130_143005`.
+  String _fileTimestamp(DateTime time) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${time.year}${two(time.month)}${two(time.day)}_'
+        '${two(time.hour)}${two(time.minute)}${two(time.second)}';
   }
 
   /// Dispose all resources (timers, stream controller).
+  ///
+  /// A still-running recording is finalized as aborted: the file keeps the
+  /// measured samples but is not a complete recording.
   void dispose() {
-    stop();
+    _stopInternal(DataLoggerRecordingStatus.aborted, log: false);
     _pointController.close();
     _alarmController.close();
   }

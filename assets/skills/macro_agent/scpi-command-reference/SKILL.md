@@ -950,7 +950,8 @@ Exact command pattern: `<group>:TSM <type>` (group = L8, H8; type = TTL, CMOS, L
 Query: `<group>:TSM?`
 
 **VOLTPRT** (Over voltage protection)  
-Sets or gets the over-voltage protection state of the waveform generator (4-channel models only).  
+Sets or gets the over-voltage protection state of the optional SAG1021I waveform generator (4-channel models with the module); it does not control the separate FY6900/JDS6600 signal generator.  
+`VOLTPRT ON` enables protection; `VOLTPRT OFF` disables it.  
 Exact command pattern: `VOLTPRT <state>` (ON, OFF)  
 Query: `VOLTPRT?`
 

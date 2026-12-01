@@ -28,6 +28,7 @@ extension _HomeDataLogger on _OsciHomePageState {
       getInstrument: _getInstrument,
       isOnline: _isOnline,
       channelCount: _numChannels,
+      deviceName: _deviceName ?? _ipAddress,
       savedPoints: _savedDlPoints,
       savedConfig: _savedDlConfig,
       savedStatus: _savedDlStatus,

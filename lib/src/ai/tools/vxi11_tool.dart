@@ -3,6 +3,14 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../core/logger.dart';
 import '../../devices/device_agent_context.dart';
 import '../../instrument/dart_vxi11.dart';
+import 'agent_command_policy.dart';
+
+/// Blocklist applied to every agent SCPI call.
+///
+/// The policy is deliberately used here and not in the transport: the macro
+/// player, the Control Panel's direct front-panel handlers and the
+/// application's own drivers do not go through this tool.
+const AgentCommandPolicy _agentCommandPolicy = AgentCommandPolicy();
 
 /// Callback invoked whenever a SCPI command is sent to the device via the
 /// vxi11 tool. Receives the command string and the operation type
@@ -60,7 +68,13 @@ Tool<Map<String, dynamic>> createVxi11Tool({
         'or "query" to send a query and get a response. '
         'Every command is validated against the active device profile before '
         'it is sent; a rejected command returns success=false and an '
-        'error_code. After a successful write (a scope setting change) the '
+        'error_code. A fixed safety blocklist rejects destructive commands '
+        'such as *RST, *CAL?, CONET, STPN/RCPN, *SAV/*RCL, EMOD, CHDR OFF, '
+        'OUTP ... ON, VOLTPRT OFF, SYNC ON and the destructive \$\$SY_FP '
+        'controls (Default, Auto Setup, Run/Stop, the trigger mode keys, '
+        'channel on/off and the channel voltage/position knobs); they return '
+        'error_code AGENT_SAFETY_BLOCKED and must not be retried with an '
+        'alias. After a successful write (a scope setting change) the '
         'tool automatically refreshes the waveform acquisition and returns '
         'the result as waveformUpdate; a failed refresh does not undo the '
         'write. '
@@ -110,6 +124,31 @@ Tool<Map<String, dynamic>> createVxi11Tool({
         };
         logger.warning(
           'SCPI $operation rejected by the device profile: ${validation.error}',
+        );
+        logger.logToolCall(input: args, output: rejection);
+        return rejection;
+      }
+
+      // The blocklist applies only to the agent path. It runs after the
+      // profile validation so unknown commands keep their profile error, and
+      // before the recorder callback so a blocked command is never recorded
+      // or sent.
+      final safetyRejection = _agentCommandPolicy.evaluate(
+        command: command,
+        isQuery: operation == 'query',
+        resolvedCommandId: validation?.command?.commandId,
+      );
+      if (safetyRejection != null) {
+        final rejection = {
+          'success': false,
+          'operation': operation,
+          'command': command,
+          ...safetyRejection.toJson(),
+          'host': effectiveHost,
+        };
+        logger.warning(
+          'SCPI $operation blocked by the agent safety policy: $command '
+          '(${safetyRejection.message})',
         );
         logger.logToolCall(input: args, output: rejection);
         return rejection;

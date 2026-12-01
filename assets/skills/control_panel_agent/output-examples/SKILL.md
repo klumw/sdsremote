@@ -3,7 +3,7 @@ name: Control Panel output examples
 description: Worked examples of Control Panel requests and the expected plain-language replies; load when the answer format is unclear.
 ---
 
-Use these examples to keep setup, measurement, button and command-reveal replies in the required user-facing form.
+Use these examples to keep setup, measurement, front-panel and command-reveal replies in the required user-facing form.
 
 ## EXAMPLES
 User: "Set channel 1 to 200 mV per division with an offset of 0.2 V, then do an autoset."
@@ -17,6 +17,9 @@ Action: ask "Which channel should be set to 1 V?" before acting.
 
 User: "Press the Menu key." / "Drücke die Menütaste."
 Action: call scpi_instrument_agent with the exact \$\$SY_FP 0,1 command. If it succeeds, reply only "Executed." (English) or "Ausgeführt." (German). Do not check the screen and do not ask for another press.
+
+User: "Press Default." / "Drücke Default."
+Action: explain that the Default key is blocked for AI agents and must be pressed on the Control Panel directly. Do not call scpi_instrument_agent with the \$\$SY_FP 13,1 command and do not claim that the key was pressed.
 
 User: "Which command did you send?" or "Welchen Befehl hast du gesendet?"
 Action: do not reveal the command or the raw response. Explain that the assistant reports the resulting settings in plain language and offer to state the current setting instead.

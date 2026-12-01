@@ -7106,13 +7106,33 @@ Response Format: `<channel>:VDIV <v_gain> <v_gain>:= Numerical value in E-notati
 
 ## VOLTPRT, Waveform Generator, Over Voltage Protection, OVP [4-channel only]
 
-This commend sets or gets the state of over-voltage protection.
+This command sets or gets the over-voltage protection (OVP) state of the
+optional SAG1021I waveform generator. It is a scope-side generator setting; it
+does not control the separate FY6900/JDS6600 signal generator and does not
+protect the oscilloscope channel inputs.
 
 Command Syntax: `VOLTPRT <state> <state>:= {ON, OFF}`
+
+| Command | Effect |
+|---|---|
+| `VOLTPRT ON` | Enables OVP. If the absolute voltage at the AWG output port exceeds 4 V ± 0.5 V, the instrument displays a message and disables the output. The AWG Default button restores OVP to ON. |
+| `VOLTPRT OFF` | Disables OVP. The output is not automatically disabled when the over-voltage condition occurs. This is the unsafe direction; the SDS-Remote agent policy blocks it for AI agents. |
+| `VOLTPRT?` | Returns the current state as `VOLTPRT ON` or `VOLTPRT OFF`. |
+
+The protection threshold is fixed at the documented 4 V ± 0.5 V; this command
+only changes the on/off state. Without an attached SAG1021I, the instrument may
+reject the command.
+
+`VOLTPRT?` is a read-only query with no parameter. It returns the current state
+and does not change it.
 
 Query Syntax: `VOLTPRT?`
 
 Response Format: `VOLTPRT <state>`
+
+Agent note: `VOLTPRT ON` is allowed for AI agents; `VOLTPRT OFF` returns
+`AGENT_SAFETY_BLOCKED`. Use `VOLTPRT ON` to restore protection after it was
+switched off.
 
 ## WF?, WAVEFORM?, Waveform Transfer, Data, Acquisition, DESC, DAT2, ALL [2+4-channel]
 

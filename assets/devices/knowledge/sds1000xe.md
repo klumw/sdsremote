@@ -79,8 +79,17 @@ scope, not as proof that every listed command is accepted by every firmware.
 - `C<n>:TRA <mode>` displays or hides a trace. The command description notes
   that after `TRA ON` the channel state should be queried; if the channel is
   not on, repeat the command (source: command package description).
-- The oscilloscope has no signal-generator output. Output-enable safety rules
-  apply to the separate signal generator, not to the scope.
+- The oscilloscope has no built-in signal generator. The optional SAG1021I is a
+  USB waveform generator controlled through the scope. The scope-side commands
+  `OUTP`, `BSWV`, `ARWV`, `SYNC` and `VOLTPRT` apply only to an attached
+  SAG1021I; they do not control the separate FY6900/JDS6600 signal generator
+  and do not require a signal-generator keyword. Without an attached module the
+  instrument may reject them.
+- `VOLTPRT ON` enables the SAG1021I over-voltage protection and is allowed.
+  `VOLTPRT OFF` is blocked for agents. Use the raw pattern with the documented
+  `state` parameter (ON/OFF); the semantic resolver supports it.
+- `VOLTPRT?` is the read-only query with no parameter. It returns the current
+  state as `VOLTPRT ON` or `VOLTPRT OFF` and is always allowed.
 
 ## 4. Waveforms
 

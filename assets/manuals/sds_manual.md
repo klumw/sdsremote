@@ -241,7 +241,10 @@ only stores the device connection settings; it does not change the AI settings.
 
 Two toggle switches control default export behavior across the application:
 
-* **Save CSV data** — Controls whether the Data Logger and the Bode Plot also write a CSV file when you save their PDF report. It has no effect on the Waveform view: saving a waveform always writes both a PDF report and a CSV file (see [8.7 Saving Waveform Data](#87-saving-waveform-data)).
+* **Save CSV data** — Controls whether the Data Logger and the Bode Plot also write a CSV file when you save their PDF report.  
+  It has no effect on the Waveform view: saving a waveform always writes both a PDF report and a CSV file  
+  (see [8.7 Saving Waveform Data](#87-saving-waveform-data)).  
+  The Data Logger additionally writes its live recording continuously to `logger/csv/` while it runs, independent of this option.
 * **Ask for filename on save** — When enabled, a dialog prompts for a custom filename prefix before each save operation, including PDF reports created by the Waveform AI assistant.
   When disabled, default prefixes are used (for example `screenshot_report`, `waveform_report`, `waveform_data`, `data_logging_report`, `data_logger_data`, `bode_plot_report` and `bode_plot_data`).  
   A numeric suffix is always appended to avoid overwriting existing files, regardless of this setting.
@@ -256,7 +259,12 @@ The following table shows which files each save action writes:
 | Bode Plot **Save** | Always | Only when **Save CSV data** is on |
 | Control Panel **Save** | Always | Never |
 
-CSV files contain plain-text numerical values for spreadsheets and analysis tools. Waveform CSV files contain the displayed, downsampled points, not the full oscilloscope acquisition memory ([8.7 Saving Waveform Data](#87-saving-waveform-data)). Data Logger CSV files contain the recorded measurement samples.
+The Data Logger always writes its live recording to `logger/csv/` while it runs; the table lists only the files created by an explicit **Save** action.
+
+CSV files contain plain-text numerical values for spreadsheets and analysis tools.  
+Waveform CSV files contain the displayed, downsampled points, not the full oscilloscope acquisition memory  
+([8.7 Saving Waveform Data](#87-saving-waveform-data)).  
+Data Logger CSV files contain the recorded measurement samples and identify whether the recording completed.
 
 Both settings take effect immediately and persist across application restarts.
 
@@ -503,6 +511,10 @@ the AI directs you to the built-in Help system rather than attempting to answer 
 
 * **AI Accuracy** — Responses are grounded in the knowledge base or actual device responses, but the language model may still misinterpret queries or produce incorrect SCPI syntax. Always verify critical commands. SDS-Remote is not liable for damage resulting from AI-generated instructions.
 * **AI Safety** — AI output is not a safety assessment. The assistant cannot determine whether your circuit, probe, grounding or measurement setup is safe. Follow [Electrical Safety](#electrical-safety) and verify every AI-generated instruction before applying it to your equipment.
+* **Blocked AI actions** — AI assistants cannot reset the oscilloscope, change its network settings, save or recall panel setups,
+  or use the destructive front-panel controls (Default, Auto Setup, Run/Stop, the trigger mode keys, the channel on/off keys and the
+  channel voltage/position knobs). They also cannot enable the waveform-generator output or disable its over-voltage protection.
+  Use the instrument controls, the Control Panel or the Macro Editor for these actions. Other buttons, menus and softkeys remain available.
 * **Provider Dependency** — Response quality and speed depend on the chosen AI provider and model.
 * **API Costs** — AI usage may incur costs according to your provider's pricing. Monitor your API usage.
 * **English Recommended** — The knowledge base and system prompts are written in English. Queries in other languages may produce less accurate results.
@@ -919,6 +931,13 @@ Once recording starts, the Data Logger panel expands to show a real-time XY plot
 
 * During recording, a pulsing green indicator is shown in the header area.
 
+**Timing Integrity**
+
+* Every sample is written to a live CSV file in `logger/csv/` as soon as it is measured, so an interrupted recording keeps all samples taken up to that point.
+* The status section shows the live file name and warns when a sample is taken noticeably later than planned.  
+  The warning appears when the deviation exceeds 10 % of the interval, with a minimum of one second.
+* If the live file cannot be written, a red warning appears in the status section; the recording continues in memory and can still be saved with **Save**.
+
 ### 6.5 Controls
 
 The bottom control bar adapts to the current state:
@@ -928,6 +947,9 @@ The bottom control bar adapts to the current state:
 | **Configuring** | **Start** — Begins recording with the current configuration |
 | **Running** | **Stop** — Stops recording immediately and finalizes data |
 | **Stopped** | **New** — Returns to the configuration dialog (clears data). &#10;**Restart** — Starts a new recording with the same configuration (clears previous data, keeps settings). |
+
+A recording that reaches its configured duration is labeled **Recording Complete**; stopping early is labeled **Recording Stopped**  
+and the saved CSV and report are marked as incomplete.
 
 Clicking **Close** (X) in the header returns to the main view. The Data Logger state (plot data, configuration, hidden lines) is preserved so you can close and reopen the panel without losing results.
 
@@ -939,22 +961,43 @@ The report includes:
 * **Headline** — "Data Logger Report" title.
 * **Report Name** — The description entered during configuration.
 * **Chart Image** — A PNG capture of the real-time plot.
+* **Recording Status** — A warning banner when the recording was stopped early, aborted or interrupted before it could finish.
 * **Measurement Values Table** — For each enabled parameter, including Gain (dB):
   * Start value (first data point)
   * End value (last data point)
   * Minimum value
   * Maximum value
 * **Statistics Table** — For each enabled parameter: mean, median, sample standard deviation, linear trend per minute and percentage drift.
+* **Timing Integrity Table** — When actual sample times are available: planned interval, samples with actual time, mean and maximum timing deviation,  
+  warning limit, samples above the limit, actual recording time and initial setup duration.  
+  A red note below the table names the timing-jitter warning when samples exceeded the limit.
 * **Alarm Events Table** — When a rule fired: recording time, parameter, measured value and the violated bound.
-* **Total Recording Time** — Formatted with appropriate unit scaling.
+* **Total Recording Time** — The time actually covered by the recording. For an incomplete recording the planned duration is shown as well.
 
 Reports are saved to the `logger/reports/` subdirectory of the application working directory.
 
 ### 6.7 CSV Export
 
-If the **Save CSV data** option is enabled in Settings, a CSV file with all recorded measurement samples is exported alongside the PDF report to the `logger/csv/` subdirectory. These are the samples taken at the configured measurement interval, not oscilloscope waveform samples.  
-The CSV contains a timestamp column and one column per measured parameter — `Gain (dB)` among them when gain logging is enabled — with the report name included as a metadata comment.
+The Data Logger writes a live CSV file to the `logger/csv/` subdirectory while it records,  
+so an interrupted recording keeps every sample taken up to that point.  
+The file name starts with `data_logger_` followed by the recording date and time.  
+These are the samples taken at the configured measurement interval, not oscilloscope waveform samples.
+
+The CSV is written in format version 2 and contains:
+
+* `Time (s)` — the planned sample time.
+* `Actual Time (s)` — the actual time at which the sample was taken, measured with a clock that cannot jump backwards.  
+  The timing starts after the initial setup.
+* One column per measured parameter — `Gain (dB)` among them when gain logging is enabled.
+
+Metadata comments at the top record the format version, start time, device, duration, interval and report name.  
+The file ends with a completion marker: `# Recording End: complete` for a full recording, `stopped` for an early stop and `aborted` for an abandoned session.  
+A file without this marker means the recording was interrupted and is treated as incomplete whenever it is read.  
+Older CSV files without a format version (format version 1) remain readable and count as complete,  
+because they were only written on explicit save.  
 Alarm events are appended as comment lines (`# Alarm Events: …`), so tools that parse the data table are unaffected.
+
+If the **Save CSV data** option is enabled in Settings, an additional CSV export with the chosen file name is written alongside the PDF report.
 
 ### 6.8 Probe Attenuation
 
@@ -2377,7 +2420,11 @@ Describe the desired setup in plain language, for example:
 * "Give me the frequency on channel 3 and the RMS voltage."
 * "Why is the signal on CH1 so noisy? Suggest better settings."
 
-The assistant can press buttons and turn knobs, set channel, timebase and trigger values, run Auto Setup, and read live measurements. It asks a clarifying question when a channel, value or unit is missing, and reports results in plain language without SCPI commands or raw device responses.
+The assistant can set channel, timebase and trigger values, run Auto Setup, and read live measurements. It can also use the Control Panel's
+non-destructive buttons, menus and softkeys. The destructive front-panel controls — Default, Auto Setup, Run/Stop, the trigger mode keys, the
+channel on/off keys and the channel voltage/position knobs — are not available through the assistant; use the Control Panel directly for those.
+The assistant asks a clarifying question when a channel, value or unit is missing, and reports results in plain language without SCPI commands
+or raw device responses.
 
 The capture commands `record`, `update` and `snapshot` fetch a fresh screenshot of the current oscilloscope display without a model round trip ([4.2 AI Chat Interface](#42-ai-chat-interface)). The assistant can also read the current waveform summary to explain measurement values and suggest better settings.
 

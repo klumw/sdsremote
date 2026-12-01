@@ -3873,11 +3873,21 @@
       "command_id": "voltprt",
       "name": "VOLTPRT",
       "alias_or_description": "Over voltage protection",
-      "description": "Sets or gets the over-voltage protection state of the waveform generator (4-channel models only).",
+      "description": "Sets or gets the over-voltage protection state of the optional SAG1021I waveform generator (4-channel models with the module). This is a scope-side module, not the separate FY6900/JDS6600 signal generator. VOLTPRT ON enables protection and is allowed; VOLTPRT OFF is blocked for agents.",
       "scpi_pattern": "VOLTPRT <state>",
       "operation_kind": "setter_query",
       "query_pattern": "VOLTPRT?",
       "query_support": "documented",
+      "parameters": [
+        {
+          "name": "state",
+          "type": "enum",
+          "allowed_values": [
+            "ON",
+            "OFF"
+          ]
+        }
+      ],
       "device_scope": {
         "manufacturer": "SIGLENT",
         "series": "SDS1000X-E",

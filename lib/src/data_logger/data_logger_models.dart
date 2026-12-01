@@ -64,6 +64,29 @@ double? computeMeasuredGainDb(double? signalVoltage, double? referenceVoltage) {
 double? computeDataLoggerGainDb(double? ch1Voltage, double? ch2Voltage) =>
     computeMeasuredGainDb(ch2Voltage, ch1Voltage);
 
+// =============================================================================
+// Timing Integrity
+// =============================================================================
+
+/// Fraction of the configured sampling interval by which an actual sample
+/// time may deviate from its planned time before the Data Logger raises a
+/// jitter warning.
+const double dataLoggerJitterWarningFraction = 0.10;
+
+/// Minimum timing deviation, in seconds, that raises a jitter warning.
+///
+/// Keeps very short sampling intervals from warning on sub-second scheduling
+/// noise.
+const double dataLoggerMinJitterWarningSeconds = 1.0;
+
+/// Timing deviation limit for a sampling interval of [intervalSeconds].
+///
+/// The limit is 10 % of the interval, but never below one second.
+double dataLoggerJitterWarningThresholdSeconds(int intervalSeconds) => math.max(
+  dataLoggerMinJitterWarningSeconds,
+  intervalSeconds * dataLoggerJitterWarningFraction,
+);
+
 /// Formats a logged gain for display in the cursor popup: the value with its
 /// unit, or `invalid` when the sample carries no gain.
 String formatGainValue(double? gainDb) =>
@@ -538,7 +561,31 @@ class DataLoggerConfig {
 /// All voltage values are already scaled by the probe divider factor.
 class DataLoggerPoint {
   final DateTime timestamp;
+
+  /// Planned recording time in seconds, i.e. the sampling target.
   final double elapsedSeconds;
+
+  /// Actual recording time in seconds, measured on a monotonic clock.
+  ///
+  /// The sample clock starts when the one-time initial setup (ASET, probe
+  /// divider queries and measurement priming) has completed, so the first
+  /// sample is anchored at 0 and the value stays free of wall-clock jumps.
+  /// Null for points restored from recordings that did not record an actual
+  /// time (legacy format version 1).
+  final double? actualSeconds;
+
+  /// Signed deviation of [actualSeconds] from the planned [elapsedSeconds].
+  ///
+  /// Positive values mean the sample was taken late. Null when no actual
+  /// time is available.
+  final double? jitterSeconds;
+
+  /// Whether this point carries an actual, monotonic sampling time.
+  bool get hasActualTime => actualSeconds != null;
+
+  /// Absolute timing deviation in seconds, or null without an actual time.
+  double? get absoluteJitterSeconds => jitterSeconds?.abs();
+
   final double? ch1Vpp;
   final double? ch1Mean;
   final double? ch1Rms;
@@ -567,6 +614,8 @@ class DataLoggerPoint {
   const DataLoggerPoint({
     required this.timestamp,
     required this.elapsedSeconds,
+    this.actualSeconds,
+    this.jitterSeconds,
     this.ch1Vpp,
     this.ch1Mean,
     this.ch1Rms,
@@ -594,6 +643,8 @@ class DataLoggerPoint {
   @override
   String toString() =>
       'DataLoggerPoint(t=${elapsedSeconds.toStringAsFixed(1)}s, '
+      'actual=${actualSeconds?.toStringAsFixed(3)}, '
+      'jitter=${jitterSeconds?.toStringAsFixed(3)}, '
       'ch1Vpp=${ch1Vpp?.toStringAsFixed(4)}, '
       'ch1Mean=${ch1Mean?.toStringAsFixed(4)}, '
       'ch1Rms=${ch1Rms?.toStringAsFixed(4)}, '
@@ -649,6 +700,44 @@ Map<String, double?> dataLoggerPointValues(DataLoggerPoint point) => {
 // =============================================================================
 // Runtime State
 // =============================================================================
+
+/// Completion state of a Data Logger recording file.
+///
+/// The state is written as a footer comment by the streaming CSV writer.
+/// Files without a recognizable footer are [interrupted]: the application or
+/// the write path terminated before the recording could finalize the file.
+enum DataLoggerRecordingStatus {
+  /// The configured duration was recorded to the end.
+  complete,
+
+  /// The user stopped the recording before the configured duration.
+  stopped,
+
+  /// The recording was abandoned, e.g. a new recording replaced it or the
+  /// panel was disposed.
+  aborted,
+
+  /// The file carries no completion footer; the process likely terminated
+  /// unexpectedly.
+  interrupted,
+
+  /// A legacy format version 1 file, which carries no recording status.
+  legacy,
+}
+
+extension DataLoggerRecordingStatusInfo on DataLoggerRecordingStatus {
+  /// Whether the file can be treated as a finished recording.
+  ///
+  /// Legacy files were written only on explicit save, so they are complete
+  /// for reporting purposes even though their status cannot be verified.
+  /// Stopped, aborted and interrupted recordings remain incomplete.
+  bool get isComplete =>
+      this == DataLoggerRecordingStatus.complete ||
+      this == DataLoggerRecordingStatus.legacy;
+
+  /// Whether the recording ended before its configured duration.
+  bool get isIncomplete => !isComplete;
+}
 
 /// Runtime status of the data logger.
 enum DataLoggerStatus {

@@ -68,6 +68,7 @@ enum DeviceErrorCode {
   queryNotSupported('QUERY_NOT_SUPPORTED'),
   setNotSupported('SET_NOT_SUPPORTED'),
   deviceCommunicationFailed('DEVICE_COMMUNICATION_FAILED'),
+  agentSafetyBlocked('AGENT_SAFETY_BLOCKED'),
   scpiError('SCPI_ERROR');
 
   const DeviceErrorCode(this.code);

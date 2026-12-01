@@ -13,6 +13,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'data_logger_alarms.dart';
+import 'data_logger_csv_writer.dart';
 import 'data_logger_models.dart';
 import 'data_logger_statistics.dart';
 
@@ -22,19 +23,37 @@ class DataLoggerReport {
 
   /// Build a [Uint8List] containing the PDF bytes for the data logger report.
   ///
-  /// [points] must contain at least two data points.
+  /// [points] must contain at least one data point.
   /// [config] is the active configuration that was used for the recording.
   /// [chartImageBytes] is the raw PNG bytes of the captured chart widget.
+  /// When it is null the chart section is omitted, which lets a report be
+  /// generated from a stored CSV file without a live chart.
+  ///
+  /// [recordingStatus] defaults to the status inferred from [points].
+  /// [alarmEvents] overrides the events replayed from [config] and [points];
+  /// parsed CSV files pass their stored events here.
   static Future<Uint8List> generatePdf({
     required List<DataLoggerPoint> points,
     required DataLoggerConfig config,
-    required Uint8List chartImageBytes,
+    Uint8List? chartImageBytes,
+    DataLoggerRecordingStatus? recordingStatus,
+    double? setupDurationSeconds,
+    List<DataLoggerAlarmEvent>? alarmEvents,
   }) async {
+    if (points.isEmpty) {
+      throw ArgumentError.value(points, 'points', 'must not be empty');
+    }
+
     final pdf = pw.Document();
-    final chartImage = pw.MemoryImage(chartImageBytes);
+    final chartImage = chartImageBytes == null
+        ? null
+        : pw.MemoryImage(chartImageBytes);
 
     final first = points.first;
     final last = points.last;
+    final status =
+        recordingStatus ?? inferDataLoggerRecordingStatus(config, points);
+    final timing = _computeTimingSummary(config, points);
 
     // Build the measurement rows for all enabled parameters.
     final measurementRows = _buildMeasurementRows(config, points, first, last);
@@ -42,11 +61,24 @@ class DataLoggerReport {
       config: config,
       points: points,
     );
-    final alarmEvents = dataLoggerAlarmEvents(config: config, points: points);
+    final events =
+        alarmEvents ?? dataLoggerAlarmEvents(config: config, points: points);
 
-    // Format total recording time.
-    final totalSeconds = config.durationMinutes * 60.0;
-    final timeStr = _formatDuration(totalSeconds);
+    // Prefer the actual monotonic span; it is the time the data covers. A
+    // legacy file or an in-memory recording without actual times falls back
+    // to the planned sample span.
+    final plannedSeconds = config.durationMinutes * 60.0;
+    final recordedSeconds =
+        timing.actualDurationSeconds ??
+        (last.elapsedSeconds - first.elapsedSeconds)
+            .clamp(0.0, plannedSeconds)
+            .toDouble();
+    final timeStr = _formatDuration(recordedSeconds);
+    final plannedStr = _formatDuration(plannedSeconds);
+    final statusNote = _recordingWarningText(status, points.length);
+    final severeStatus =
+        status == DataLoggerRecordingStatus.aborted ||
+        status == DataLoggerRecordingStatus.interrupted;
 
     pdf.addPage(
       pw.MultiPage(
@@ -71,15 +103,26 @@ class DataLoggerReport {
           ],
           pw.SizedBox(height: 20),
 
+          // ---- Recording status ----
+          if (statusNote != null) ...[
+            _buildStatusBanner(statusNote, severe: severeStatus),
+            pw.SizedBox(height: 16),
+          ] else if (status == DataLoggerRecordingStatus.legacy) ...[
+            _buildLegacyNote(),
+            pw.SizedBox(height: 16),
+          ],
+
           // ---- Chart Image ----
-          pw.Center(
-            child: pw.Container(
-              width: double.infinity,
-              constraints: const pw.BoxConstraints(maxHeight: 400),
-              child: pw.Image(chartImage, fit: pw.BoxFit.contain),
+          if (chartImage != null) ...[
+            pw.Center(
+              child: pw.Container(
+                width: double.infinity,
+                constraints: const pw.BoxConstraints(maxHeight: 400),
+                child: pw.Image(chartImage, fit: pw.BoxFit.contain),
+              ),
             ),
-          ),
-          pw.SizedBox(height: 24),
+            pw.SizedBox(height: 24),
+          ],
 
           // ---- Measurement Values Table ----
           pw.Header(
@@ -143,8 +186,51 @@ class DataLoggerReport {
             pw.SizedBox(height: 24),
           ],
 
+          // ---- Timing Integrity ----
+          if (timing.hasActualTimes) ...[
+            pw.Header(
+              text: 'Timing Integrity',
+              level: 1,
+              textStyle: pw.TextStyle(
+                fontSize: 16,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            pw.SizedBox(height: 12),
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              headerAlignment: pw.Alignment.centerLeft,
+              cellAlignment: pw.Alignment.centerLeft,
+              columnWidths: {
+                0: const pw.FlexColumnWidth(2),
+                1: const pw.FlexColumnWidth(3),
+              },
+              headers: ['Metric', 'Value'],
+              data: _buildTimingRows(
+                config,
+                timing,
+                points.length,
+                setupDurationSeconds,
+              ),
+            ),
+            if (timing.warningSamples > 0) ...[
+              pw.SizedBox(height: 10),
+              pw.Text(
+                'Timing jitter warning: ${timing.warningSamples} of '
+                '${timing.timedSamples} samples deviated by more than '
+                '±${timing.thresholdSeconds.toStringAsFixed(1)} s.',
+                style: pw.TextStyle(
+                  fontSize: 11,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.red700,
+                ),
+              ),
+            ],
+            pw.SizedBox(height: 24),
+          ],
+
           // ---- Alarm Events ----
-          if (alarmEvents.isNotEmpty) ...[
+          if (events.isNotEmpty) ...[
             pw.Header(
               text: 'Alarm Events',
               level: 1,
@@ -165,7 +251,7 @@ class DataLoggerReport {
                 3: const pw.FlexColumnWidth(2),
               },
               headers: ['Time', 'Parameter', 'Value', 'Rule'],
-              data: _buildAlarmRows(alarmEvents),
+              data: _buildAlarmRows(events),
             ),
             pw.SizedBox(height: 24),
           ],
@@ -175,11 +261,174 @@ class DataLoggerReport {
             'Total Recording Time: $timeStr',
             style: pw.TextStyle(fontSize: 14),
           ),
+          if (status.isIncomplete)
+            pw.Text(
+              'Planned duration: $plannedStr',
+              style: const pw.TextStyle(fontSize: 11),
+            ),
         ],
       ),
     );
 
     return pdf.save();
+  }
+
+  /// Generates a report from a Data Logger CSV file.
+  ///
+  /// The reference parser accepts both the legacy format version 1 and the
+  /// current version 2. The recording status footer is preserved, so a file
+  /// written by an interrupted or stopped session is marked as incomplete in
+  /// the report. [chartImageBytes] is optional; without it the report omits
+  /// the chart.
+  static Future<Uint8List> generatePdfFromCsv({
+    required String csvContent,
+    Uint8List? chartImageBytes,
+  }) {
+    final document = parseDataLoggerCsv(csvContent);
+    if (document.points.isEmpty) {
+      throw const FormatException('Data Logger CSV contains no samples');
+    }
+    return generatePdf(
+      points: document.points,
+      config: document.config,
+      chartImageBytes: chartImageBytes,
+      recordingStatus: document.recordingStatus,
+      setupDurationSeconds: document.setupDurationSeconds,
+      alarmEvents: document.alarmEvents,
+    );
+  }
+
+  /// Timing statistics computed from the actual monotonic sample times.
+  static _TimingSummary _computeTimingSummary(
+    DataLoggerConfig config,
+    List<DataLoggerPoint> points,
+  ) {
+    final threshold = dataLoggerJitterWarningThresholdSeconds(
+      config.intervalSeconds,
+    );
+    final timed = <DataLoggerPoint>[
+      for (final point in points)
+        if (point.actualSeconds != null) point,
+    ];
+    if (timed.isEmpty) {
+      return _TimingSummary(
+        timedSamples: 0,
+        meanAbsoluteJitterSeconds: null,
+        maxAbsoluteJitterSeconds: null,
+        actualDurationSeconds: null,
+        warningSamples: 0,
+        thresholdSeconds: threshold,
+      );
+    }
+
+    var sum = 0.0;
+    var max = 0.0;
+    var warnings = 0;
+    for (final point in timed) {
+      final jitter =
+          point.jitterSeconds ?? (point.actualSeconds! - point.elapsedSeconds);
+      final absolute = jitter.abs();
+      sum += absolute;
+      if (absolute > max) max = absolute;
+      if (absolute > threshold) warnings++;
+    }
+
+    return _TimingSummary(
+      timedSamples: timed.length,
+      meanAbsoluteJitterSeconds: sum / timed.length,
+      maxAbsoluteJitterSeconds: max,
+      actualDurationSeconds: timed.length > 1
+          ? timed.last.actualSeconds! - timed.first.actualSeconds!
+          : null,
+      warningSamples: warnings,
+      thresholdSeconds: threshold,
+    );
+  }
+
+  /// Rows of the Timing Integrity table.
+  static List<List<String>> _buildTimingRows(
+    DataLoggerConfig config,
+    _TimingSummary timing,
+    int totalSamples,
+    double? setupDurationSeconds,
+  ) {
+    return [
+      ['Planned interval', '${config.intervalSeconds} s'],
+      ['Samples with actual time', '${timing.timedSamples} of $totalSamples'],
+      ['Mean deviation', _fmtSeconds(timing.meanAbsoluteJitterSeconds)],
+      ['Maximum deviation', _fmtSeconds(timing.maxAbsoluteJitterSeconds)],
+      [
+        'Jitter warning limit',
+        '±${timing.thresholdSeconds.toStringAsFixed(1)} s',
+      ],
+      ['Samples above limit', '${timing.warningSamples}'],
+      if (timing.actualDurationSeconds != null)
+        [
+          'Actual recording time',
+          _formatDuration(timing.actualDurationSeconds!),
+        ],
+      if (setupDurationSeconds != null)
+        ['Initial setup', _fmtSeconds(setupDurationSeconds)],
+    ];
+  }
+
+  /// Warning text for a recording that did not reach its configured duration.
+  static String? _recordingWarningText(
+    DataLoggerRecordingStatus status,
+    int sampleCount,
+  ) {
+    switch (status) {
+      case DataLoggerRecordingStatus.complete:
+      case DataLoggerRecordingStatus.legacy:
+        return null;
+      case DataLoggerRecordingStatus.stopped:
+        return 'Recording stopped before the configured duration: '
+            '$sampleCount samples recorded.';
+      case DataLoggerRecordingStatus.aborted:
+        return 'Recording aborted after $sampleCount samples.';
+      case DataLoggerRecordingStatus.interrupted:
+        return 'Recording incomplete: the file has no completion marker. '
+            '$sampleCount samples were recovered.';
+    }
+  }
+
+  /// A coloured banner for an incomplete recording.
+  static pw.Widget _buildStatusBanner(String text, {required bool severe}) {
+    final color = severe ? PdfColors.red700 : PdfColors.orange800;
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(8),
+      decoration: pw.BoxDecoration(
+        color: severe ? PdfColors.red50 : PdfColors.orange50,
+        border: pw.Border.all(color: color),
+      ),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(
+          fontSize: 11,
+          fontWeight: pw.FontWeight.bold,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  /// Informational note for a legacy format version 1 file.
+  static pw.Widget _buildLegacyNote() {
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(8),
+      decoration: const pw.BoxDecoration(color: PdfColors.blue50),
+      child: pw.Text(
+        'Legacy CSV (format version 1): actual sample times and the '
+        'recording completion status were not recorded.',
+        style: const pw.TextStyle(fontSize: 10, color: PdfColors.blue900),
+      ),
+    );
+  }
+
+  /// Formats a timing value with three decimals and its unit.
+  static String _fmtSeconds(double? seconds) {
+    if (seconds == null) return 'N/A';
+    return '${seconds.toStringAsFixed(3)} s';
   }
 
   /// Builds the table data rows for the enabled measurement parameters.
@@ -510,4 +759,34 @@ class DataLoggerReport {
       return '$h h $min min';
     }
   }
+}
+
+/// Timing summary for the report's Timing Integrity section.
+class _TimingSummary {
+  /// Number of points that carry an actual monotonic time.
+  final int timedSamples;
+
+  final double? meanAbsoluteJitterSeconds;
+  final double? maxAbsoluteJitterSeconds;
+
+  /// Span between the first and last actual sample time, when at least two
+  /// samples carry one.
+  final double? actualDurationSeconds;
+
+  /// Number of samples above [thresholdSeconds].
+  final int warningSamples;
+
+  /// Deviation limit derived from the configured sampling interval.
+  final double thresholdSeconds;
+
+  const _TimingSummary({
+    required this.timedSamples,
+    required this.meanAbsoluteJitterSeconds,
+    required this.maxAbsoluteJitterSeconds,
+    required this.actualDurationSeconds,
+    required this.warningSamples,
+    required this.thresholdSeconds,
+  });
+
+  bool get hasActualTimes => timedSamples > 0;
 }
