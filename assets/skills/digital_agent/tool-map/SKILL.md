@@ -17,6 +17,7 @@ Use this map to choose the dedicated tool for a digital quantity.
 - analyze_waveform_faults: deterministic fault diagnostics on every raw sample. Use it only for an explicit fault-analysis request.
 - manage_fault_analysis_profile: reads, saves or clears the per-channel long-term store of user-supplied specifications.
 - acquire_waveform: fresh capture; a successful scope change through scpi_instrument_agent refreshes the acquisition automatically, so call it only for an explicit fresh capture or after a generator-only change.
+- fit_vertical_scale: steps one channel's V/div (and, when needed, its offset) down one 1-2-5 step at a time until the waveform uses most of the ADC range without clipping, then re-acquires. It never changes the timebase. Use it before classify_waveform, compare_waveform_to_references or compare_waveforms and for every measurement that must keep the current timebase; use ASET only when the timebase may change.
 - scpi_instrument_agent: live SCPI queries and authorized scope/generator changes through the InstrumentAgent.
 - math_tool and calculator_tool: edge-time conversion, duty/period math, unit-aware calculations and engineering formulas.
 - submit_digital_analysis: submit exactly once at the end.

@@ -52,8 +52,6 @@ class SafetyPolicy {
     },
     this.safetyQuestionOrder = const <String>[
       PlannerKeys.maxVoltageV,
-      PlannerKeys.coupling,
-      PlannerKeys.mainsReferenced,
       PlannerKeys.probeAttenuation,
       PlannerKeys.differentialOrIsolated,
       PlannerKeys.floatingDut,
@@ -194,14 +192,12 @@ class SafetyPolicy {
         'confirmed safe.',
       );
     }
-    if (coupling == Coupling.unknown) {
+    if (coupling == Coupling.unknown && elevated) {
       warn(DangerCode.unknownCoupling, 'The input coupling is unknown.');
-      if (elevated) {
-        warn(
-          DangerCode.unknownCouplingElevatedVoltage,
-          'The coupling is unknown at an elevated voltage.',
-        );
-      }
+      warn(
+        DangerCode.unknownCouplingElevatedVoltage,
+        'The coupling is unknown at an elevated voltage.',
+      );
     }
     if (coupling != Coupling.dc && peak != null && peak > warningAcPeakV) {
       warn(
@@ -235,7 +231,7 @@ class SafetyPolicy {
         'The DUT is floating and the input coupling is unknown.',
       );
     }
-    if (mains == null) {
+    if (mains == null && elevated) {
       warn(
         DangerCode.unknownMainsReference,
         'It is unknown whether the DUT is referenced to mains potential.',

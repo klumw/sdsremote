@@ -63,6 +63,10 @@ _replacements = <({RegExp pattern, String replacement})>[
     replacement: 'the instrument',
   ),
   (
+    pattern: RegExp(r'\b(?:the\s+)?fit_vertical_scale\b', caseSensitive: false),
+    replacement: 'the vertical-scale adjustment',
+  ),
+  (
     pattern: RegExp(r'\b(?:the\s+)?planner_agent\b', caseSensitive: false),
     replacement: 'the measurement',
   ),

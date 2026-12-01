@@ -63,6 +63,7 @@ flutter:
     - assets/skills/audio_agent/instrument-and-generator/
     - assets/skills/audio_agent/limits/
     - assets/skills/audio_agent/measurement-rules/
+    - assets/skills/audio_agent/measurement-workflow/
     - assets/skills/audio_agent/tool-map/
     - assets/skills/calculator_agent/engineering-conventions/
     - assets/skills/control_panel_agent/front-panel-commands/
@@ -70,6 +71,7 @@ flutter:
     - assets/skills/digital_agent/fault-profile/
     - assets/skills/digital_agent/limits/
     - assets/skills/digital_agent/logic-level-rules/
+    - assets/skills/digital_agent/measurement-workflow/
     - assets/skills/digital_agent/protocol-debugging/
     - assets/skills/digital_agent/signal-integrity/
     - assets/skills/digital_agent/tool-map/
@@ -96,6 +98,7 @@ flutter:
     - assets/skills/scope_analyst_agent/tool-reference/
     - assets/skills/spec_analyst_agent/parameter-mapping/
     - assets/skills/waveform_agent/audio-analysis/
+    - assets/skills/waveform_agent/diagnostic-process/
     - assets/skills/waveform_agent/digital-analysis/
     - assets/skills/waveform_agent/manual-frequency-response/
     - assets/skills/waveform_agent/math-traces/

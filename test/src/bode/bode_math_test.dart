@@ -465,14 +465,14 @@ void main() {
   });
 
   group('bodeBelowAmplitudeSweepVppNote', () {
-    test('flags each channel below 1 Vpp', () {
+    test('flags each channel below 0.1 Vpp', () {
       expect(bodeBelowAmplitudeSweepVppNote(2, 2), isNull);
-      expect(bodeBelowAmplitudeSweepVppNote(1, 1), isNull);
-      expect(bodeBelowAmplitudeSweepVppNote(0.5, 2), 'Vin below 1 Vpp');
-      expect(bodeBelowAmplitudeSweepVppNote(2, 0.5), 'Vout below 1 Vpp');
+      expect(bodeBelowAmplitudeSweepVppNote(0.1, 0.1), isNull);
+      expect(bodeBelowAmplitudeSweepVppNote(0.05, 2), 'Vin below 0.1 Vpp');
+      expect(bodeBelowAmplitudeSweepVppNote(2, 0.05), 'Vout below 0.1 Vpp');
       expect(
-        bodeBelowAmplitudeSweepVppNote(0.5, 0.2),
-        'Vin and Vout below 1 Vpp',
+        bodeBelowAmplitudeSweepVppNote(0.05, 0.02),
+        'Vin and Vout below 0.1 Vpp',
       );
     });
 

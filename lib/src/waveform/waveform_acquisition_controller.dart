@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../core/logger.dart';
+import '../instrument/vertical_scale.dart';
 import 'waveform_measurements.dart';
 import 'waveform_models.dart';
 
@@ -215,36 +216,54 @@ class WaveformAcquisitionController {
   }
 
   /// Serializes one channel's measurements for the Waveform AI summary.
+  ///
+  /// [adcRange] reports how much of the 8-bit ADC range the capture uses. The
+  /// agents use it to decide whether a waveform-shape conclusion is reliable
+  /// before the vertical scale has been fitted.
   Map<String, dynamic> measurementSummaryForAi(
     WaveformMeasurements measurement,
     DeviceParams? params, {
     double? verticalScaleVoltsPerDiv,
     double? offsetVolts,
-  }) => {
-    'verticalScaleVoltsPerDiv':
-        verticalScaleVoltsPerDiv ?? params?.vdivFor(measurement.channel),
-    'offsetVolts': offsetVolts ?? params?.voffsetFor(measurement.channel),
-    'vMaxVolts': measurement.vMax,
-    'vMinVolts': measurement.vMin,
-    'vppVolts': measurement.vPp,
-    'meanVolts': measurement.vMean,
-    'rmsVolts': measurement.vRms,
-    'topVolts': measurement.vTop,
-    'baseVolts': measurement.vBase,
-    'frequencyHz': measurement.frequencyHz,
-    'periodSeconds': measurement.periodSeconds,
-    'dutyPercent': measurement.dutyPercent,
-    'pulseWidthSeconds': measurement.pulseWidthSeconds,
-    'riseTimeSeconds': measurement.riseTimeSeconds,
-    'fallTimeSeconds': measurement.fallTimeSeconds,
-    'overshootPercent': measurement.overshootPercent,
-    'undershootPercent': measurement.undershootPercent,
-    'risingEdgeCount': measurement.risingEdgeCount,
-    'fallingEdgeCount': measurement.fallingEdgeCount,
-    'sampleCount': measurement.sampleCount,
-    'sampleIntervalSeconds': measurement.sampleIntervalSeconds,
-    'notes': measurement.notes,
-  };
+  }) {
+    final vdiv =
+        verticalScaleVoltsPerDiv ??
+        measurement.verticalScaleVoltsPerDiv ??
+        params?.vdivFor(measurement.channel);
+    final offset =
+        offsetVolts ??
+        measurement.offsetVolts ??
+        params?.voffsetFor(measurement.channel);
+    final vpp = measurement.vPp;
+    final adcRange = vdiv != null && vdiv > 0 && vpp != null && vpp.isFinite
+        ? assessAdcRange(vpp: vpp, vdiv: vdiv).toMap()
+        : null;
+    return {
+      'verticalScaleVoltsPerDiv': vdiv,
+      'offsetVolts': offset,
+      'vMaxVolts': measurement.vMax,
+      'vMinVolts': measurement.vMin,
+      'vppVolts': measurement.vPp,
+      'meanVolts': measurement.vMean,
+      'rmsVolts': measurement.vRms,
+      'topVolts': measurement.vTop,
+      'baseVolts': measurement.vBase,
+      'frequencyHz': measurement.frequencyHz,
+      'periodSeconds': measurement.periodSeconds,
+      'dutyPercent': measurement.dutyPercent,
+      'pulseWidthSeconds': measurement.pulseWidthSeconds,
+      'riseTimeSeconds': measurement.riseTimeSeconds,
+      'fallTimeSeconds': measurement.fallTimeSeconds,
+      'overshootPercent': measurement.overshootPercent,
+      'undershootPercent': measurement.undershootPercent,
+      'risingEdgeCount': measurement.risingEdgeCount,
+      'fallingEdgeCount': measurement.fallingEdgeCount,
+      'sampleCount': measurement.sampleCount,
+      'sampleIntervalSeconds': measurement.sampleIntervalSeconds,
+      'notes': measurement.notes,
+      'adcRange': ?adcRange,
+    };
+  }
 
   /// Statistics over the stored measurement history.
   ///

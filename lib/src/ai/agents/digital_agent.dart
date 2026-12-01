@@ -8,6 +8,7 @@ import '../tools/acquire_waveform_tool.dart';
 import '../tools/calculator_tool.dart';
 import '../tools/digital_frequency_series_tool.dart';
 import '../tools/digital_measurement_tools.dart';
+import '../tools/fit_vertical_scale_tool.dart';
 import '../tools/logic_level_reference_tool.dart';
 import '../tools/math_tool.dart';
 import '../tools/scpi_agent_tool.dart';
@@ -17,6 +18,7 @@ import '../tools/waveform_fault_profile_tool.dart';
 import '../tools/waveform_fault_tool.dart';
 import '../tools/waveform_summary_tool.dart';
 import 'instrument_agent.dart';
+import 'submission_result.dart';
 import 'systemprompts.dart';
 
 /// Digital circuit measurement specialist and sub-agent of the Waveform Agent.
@@ -64,6 +66,7 @@ class DigitalAgent {
     InstrumentAgent? instrumentAgent,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
+    VerticalScaleFitProvider? fitVerticalScale,
     int maxToolCalls = defaultMaxToolCalls,
   }) : _readWaveformSummary = readWaveformSummary,
        _faultAnalysisAvailable = analyzeWaveformFaults != null,
@@ -113,6 +116,12 @@ class DigitalAgent {
       _guardedTool(
         createAcquireWaveformTool(
           acquire: acquireWaveform,
+          agentName: 'DigitalAgent',
+        ),
+      ),
+      _recordingTool(
+        createFitVerticalScaleTool(
+          fit: fitVerticalScale,
           agentName: 'DigitalAgent',
         ),
       ),
@@ -318,9 +327,11 @@ class DigitalAgent {
       'Digital analysis completed '
       '(measurements=$measurementCount, autonomous=$autonomous)',
     );
+    final hasError = submissionHasError(submission);
+    final cleaned = normalizedSubmission(submission);
     return <String, dynamic>{
-      'ok': submission['error'] == null,
-      ...submission,
+      'ok': !hasError,
+      ...cleaned,
       if (response.isNotEmpty) 'response': response,
       'autonomous': autonomous,
       if (requestedChannel != null && requestedChannel.isNotEmpty)
@@ -338,6 +349,33 @@ class DigitalAgent {
       'Acquisition available: true; channels: '
       '${channelNames.isEmpty ? 'unknown' : channelNames.join(', ')}',
     );
+    if (channels is Map) {
+      for (final entry in channels.entries) {
+        final data = entry.value;
+        if (data is! Map) continue;
+        final adcRange = data['adcRange'];
+        final vpp = data['vppVolts'];
+        final vdiv = data['verticalScaleVoltsPerDiv'];
+        final usage = adcRange is Map ? adcRange['usagePercent'] : null;
+        final reliable = adcRange is Map ? adcRange['shapeReliable'] : null;
+        final vppText = vpp is num
+            ? '${vpp.toStringAsPrecision(4)} V'
+            : 'unknown';
+        final vdivText = vdiv is num ? vdiv.toStringAsPrecision(4) : 'unknown';
+        final usageText = usage is num
+            ? '${usage.toStringAsFixed(1)} %'
+            : 'unknown';
+        final reliability = reliable is bool
+            ? reliable
+                  ? ' (shape reliable)'
+                  : ' (fit the vertical scale before judging the shape)'
+            : '';
+        buffer.writeln(
+          '${entry.key}: Vpp $vppText, V/div $vdivText, '
+          'ADC usage $usageText$reliability',
+        );
+      }
+    }
     final device = summary['device'];
     if (device is Map) {
       buffer

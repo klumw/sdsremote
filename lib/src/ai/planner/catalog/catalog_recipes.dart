@@ -841,13 +841,16 @@ const List<Recipe> standardRecipes = <Recipe>[
         'Measure THD on {channel} at {frequencyHz} with a generator amplitude '
         'of {amplitudesVpp} Vpp, using waveform {generatorWaveform}, offset '
         '{offsetV} and generator channel {generatorChannel}. Set the '
-        'generator amplitude, run Auto Setup (ASET) on the oscilloscope, '
-        'acquire a fresh waveform and measure THD. Report the result as a '
-        'measurement named thdPercent in percent for this amplitude. Measure '
-        'THD with measure_thd; do not use the level frequency series. If the '
-        'channel is overdriven, run ASET or adjust its vertical scale and '
-        'offset so the signal fills 6 to 8 divisions without clipping, then '
-        'acquire again before measuring.',
+        'generator amplitude and fit the acquisition to the ADC range: call '
+        'fit_vertical_scale when the timebase must stay unchanged; ASET is '
+        'allowed when the timebase may change. Acquire a fresh waveform and '
+        'measure THD. Report the result as a measurement named thdPercent in '
+        'percent for this amplitude. Measure THD with measure_thd; do not use '
+        'the level frequency series. If the channel does not use most of the '
+        'ADC range or is overdriven, fit the vertical scale (or run ASET when '
+        'the timebase may change) so the signal fills the ADC range without '
+        'clipping, then acquire again before measuring. Never infer the '
+        'waveform shape from an unfitted capture.',
     manualInstructions: <String>[
       'Connect the generator output to the DUT input and the DUT output to the '
           'requested scope channel.',
@@ -887,13 +890,16 @@ const List<Recipe> standardRecipes = <Recipe>[
         'Measure THD on {channel} at a generator frequency of {frequenciesHz} '
         'Hz with amplitude {amplitudeVpp} Vpp, waveform {generatorWaveform}, '
         'offset {offsetV} and generator channel {generatorChannel}. Set the '
-        'generator frequency and amplitude, run Auto Setup (ASET) on the '
-        'oscilloscope, acquire a fresh waveform and measure THD. Report the '
-        'result as a measurement named thdPercent in percent for this '
-        'frequency. Measure THD with measure_thd; do not use the level '
-        'frequency series. If the channel is overdriven, run ASET or adjust '
-        'its vertical scale and offset so the signal fills 6 to 8 divisions '
-        'without clipping, then acquire again before measuring.',
+        'generator frequency and amplitude and fit the acquisition to the ADC '
+        'range: call fit_vertical_scale when the timebase must stay unchanged; '
+        'ASET is allowed when the timebase may change. Acquire a fresh '
+        'waveform and measure THD. Report the result as a measurement named '
+        'thdPercent in percent for this frequency. Measure THD with '
+        'measure_thd; do not use the level frequency series. If the channel '
+        'does not use most of the ADC range or is overdriven, fit the vertical '
+        'scale (or run ASET when the timebase may change) so the signal fills '
+        'the ADC range without clipping, then acquire again before measuring. '
+        'Never infer the waveform shape from an unfitted capture.',
     manualInstructions: <String>[
       'Connect the generator output to the DUT input and the DUT output to the '
           'requested scope channel.',
@@ -1001,13 +1007,15 @@ const List<Recipe> standardRecipes = <Recipe>[
     ],
     estimatedToolCalls: 4,
     requestTemplate:
-        'Use generator settings mode {generatorSettingsMode}. Run Auto Setup '
-        '(ASET) on the oscilloscope after the generator is configured and '
-        'acquire a fresh waveform. Measure crosstalk from aggressor channel '
-        '{aggressorChannel} into victim channel {victimChannel} at '
-        '{frequencyHz} with waveform {generatorWaveform}, amplitude '
-        '{amplitudeVpp} and offset {offsetV} on generator channel '
-        '{generatorChannel}.',
+        'Use generator settings mode {generatorSettingsMode}. After the '
+        'generator is configured, fit the acquisition to the ADC range: call '
+        'fit_vertical_scale when the timebase must stay unchanged; ASET is '
+        'allowed when the timebase may change. Acquire a fresh waveform. '
+        'Measure crosstalk from aggressor channel {aggressorChannel} into '
+        'victim channel {victimChannel} at {frequencyHz} with waveform '
+        '{generatorWaveform}, amplitude {amplitudeVpp} and offset {offsetV} on '
+        'generator channel {generatorChannel}. Never infer the waveform shape '
+        'from an unfitted capture.',
     manualInstructions: _generatorSetup,
     expectedOutput: 'Crosstalk in dBc and percent',
     setupId: standardSetupId,
@@ -1031,15 +1039,18 @@ const List<Recipe> standardRecipes = <Recipe>[
     ],
     estimatedToolCalls: 4,
     requestTemplate:
-        'Use generator settings mode {generatorSettingsMode}. Run Auto Setup '
-        '(ASET) on the oscilloscope after the generator is configured and '
-        'acquire a fresh waveform. If either channel is overdriven, run ASET '
-        'or adjust that channel\'s vertical scale and offset so the signal '
-        'fills 6 to 8 divisions without clipping, then acquire again. Measure '
-        'the gain from input channel {inputChannel} to output channel '
+        'Use generator settings mode {generatorSettingsMode}. After the '
+        'generator is configured, fit the acquisition to the ADC range: call '
+        'fit_vertical_scale when the timebase must stay unchanged; ASET is '
+        'allowed when the timebase may change. Acquire a fresh waveform. If '
+        'either channel does not use most of the ADC range or is overdriven, '
+        'fit that channel (or run ASET when the timebase may change) so the '
+        'signal fills the ADC range without clipping, then acquire again. '
+        'Measure the gain from input channel {inputChannel} to output channel '
         '{outputChannel} at {frequencyHz} with waveform {generatorWaveform}, '
         'amplitude {amplitudeVpp} and offset {offsetV} on generator channel '
-        '{generatorChannel}.',
+        '{generatorChannel}. Never infer a waveform shape from an unfitted '
+        'capture.',
     manualInstructions: _generatorSetup,
     expectedOutput: 'Gain in decibels and as a ratio',
     setupId: standardSetupId,

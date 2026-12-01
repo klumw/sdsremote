@@ -123,10 +123,10 @@ void main() {
     }
   });
 
-  test('amplitude sweep leaves points below 1 Vpp empty', () async {
+  test('amplitude sweep leaves points below 0.1 Vpp empty', () async {
     scope.vinRms = 0.3;
     scope.voutRms = 0.3;
-    scope.vinVpp = 0.8;
+    scope.vinVpp = 0.05;
     scope.voutVpp = 2.0;
 
     await service.start(
@@ -145,17 +145,17 @@ void main() {
     expect(service.points.every((point) => !point.valid), isTrue);
     expect(
       service.points.every(
-        (point) => point.note?.contains('Vin below 1 Vpp') ?? false,
+        (point) => point.note?.contains('Vin below 0.1 Vpp') ?? false,
       ),
       isTrue,
     );
   });
 
-  test('amplitude sweep flags a Vout below 1 Vpp', () async {
+  test('amplitude sweep flags a Vout below 0.1 Vpp', () async {
     scope.vinRms = 1.0;
     scope.voutRms = 0.3;
     scope.vinVpp = 2.0;
-    scope.voutVpp = 0.8;
+    scope.voutVpp = 0.05;
 
     await service.start(
       const BodeConfig(
@@ -170,7 +170,7 @@ void main() {
 
     expect(service.points, hasLength(2));
     expect(service.points.every((point) => point.gainDb == null), isTrue);
-    expect(service.points.first.note, contains('Vout below 1 Vpp'));
+    expect(service.points.first.note, contains('Vout below 0.1 Vpp'));
   });
 
   test('amplitude sweep invalidates a point without Vpp values', () async {

@@ -23,6 +23,7 @@ import 'suggestions/suggestion_store.dart';
 import 'tools/audio/audio_tools.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
+import 'tools/fit_vertical_scale_tool.dart';
 import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
 import 'tools/spectrum_summary_tool.dart';
@@ -131,6 +132,7 @@ class WaveformChatController extends ChangeNotifier {
   AudioFrequencySeriesProvider? _audioFrequencySeries;
   DigitalMeasurementProvider? _digitalMeasurement;
   DigitalFrequencySeriesProvider? _digitalFrequencySeries;
+  VerticalScaleFitProvider? _fitVerticalScale;
 
   /// Whether the agent has handled at least one request in the current
   /// session.
@@ -208,6 +210,7 @@ class WaveformChatController extends ChangeNotifier {
     AudioFrequencySeriesProvider? audioFrequencySeries,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
+    VerticalScaleFitProvider? fitVerticalScale,
   }) {
     if (_disposed) return;
     _acquireWaveform = acquireWaveform;
@@ -221,6 +224,7 @@ class WaveformChatController extends ChangeNotifier {
     _audioFrequencySeries = audioFrequencySeries;
     _digitalMeasurement = digitalMeasurement;
     _digitalFrequencySeries = digitalFrequencySeries;
+    _fitVerticalScale = fitVerticalScale;
     _instrumentDeviceContext = instrumentDeviceContext;
     final configured = settings != null && settings.isConfigured;
     if (!configured) {
@@ -286,6 +290,7 @@ class WaveformChatController extends ChangeNotifier {
       audioFrequencySeries: _audioFrequencySeries,
       digitalMeasurement: _digitalMeasurement,
       digitalFrequencySeries: _digitalFrequencySeries,
+      fitVerticalScale: _fitVerticalScale,
       requestInputForm: _requestMeasurementForm,
       requestUserChoice: requestUserChoice,
       generatorConsentBypass: _generatorConsentBypass,

@@ -19,10 +19,10 @@ const double bodeMinPlotVoltageRms = 0.005;
 /// Smallest peak-to-peak voltage on either channel that yields an
 /// amplitude-sweep gain point.
 ///
-/// Below 1 Vpp the measured levels are too close to the fixed input scale's
-/// noise and quantisation floor for a stable ratio, especially when the
-/// output channel runs on a finer V/div than the input.
-const double bodeMinAmplitudeSweepVpp = 1.0;
+/// Below 100 mVpp the measured levels are too close to the fixed input
+/// scale's noise and quantisation floor for a stable ratio, especially when
+/// the output channel runs on a finer V/div than the input.
+const double bodeMinAmplitudeSweepVpp = 0.1;
 
 /// Smallest generator amplitude that may start an amplitude sweep.
 ///
@@ -58,10 +58,11 @@ String? bodeBelowThresholdNote(double? vinRms, double? voutRms) {
 String? bodeBelowAmplitudeSweepVppNote(double? vinVpp, double? voutVpp) {
   final vinLow = vinVpp != null && vinVpp < bodeMinAmplitudeSweepVpp;
   final voutLow = voutVpp != null && voutVpp < bodeMinAmplitudeSweepVpp;
-  if (vinLow && voutLow) return 'Vin and Vout below 1 Vpp';
-  if (vinLow) return 'Vin below 1 Vpp';
-  if (voutLow) return 'Vout below 1 Vpp';
-  return null;
+  if (!vinLow && !voutLow) return null;
+  final minimum = formatAmplitudeVpp(bodeMinAmplitudeSweepVpp);
+  if (vinLow && voutLow) return 'Vin and Vout below $minimum';
+  if (vinLow) return 'Vin below $minimum';
+  return 'Vout below $minimum';
 }
 
 /// Builds the amplitude points for an amplitude sweep in Vpp.

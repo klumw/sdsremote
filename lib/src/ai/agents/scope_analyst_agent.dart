@@ -8,6 +8,7 @@ import '../cancellation.dart';
 import '../tools/acquire_waveform_tool.dart';
 import '../tools/calculator_tool.dart';
 import '../tools/date_time_tool.dart';
+import '../tools/fit_vertical_scale_tool.dart';
 import '../tools/log_tool.dart';
 import '../tools/math_tool.dart';
 import '../tools/spectrum_summary_tool.dart';
@@ -19,6 +20,7 @@ import '../tools/waveform_history_tool.dart';
 import '../tools/waveform_report_tool.dart';
 import '../tools/waveform_summary_tool.dart';
 import 'instrument_agent.dart';
+import 'submission_result.dart';
 import 'systemprompts.dart';
 
 /// Scope measurement specialist and sub-agent of the Waveform Agent.
@@ -72,6 +74,7 @@ class ScopeAnalystAgent {
     SpectrumSummaryProvider? readSpectrumSummary,
     WaveformAcquisitionProvider? acquireWaveform,
     InstrumentAgent? instrumentAgent,
+    VerticalScaleFitProvider? fitVerticalScale,
     WaveformHistoryProvider? readWaveformHistory,
     WaveformClassificationProvider? classifyWaveform,
     WaveformReferenceComparisonProvider? compareWaveformToReferences,
@@ -102,6 +105,10 @@ class ScopeAnalystAgent {
       ),
       createAcquireWaveformTool(
         acquire: acquireWaveform,
+        agentName: 'ScopeAnalystAgent',
+      ),
+      createFitVerticalScaleTool(
+        fit: fitVerticalScale,
         agentName: 'ScopeAnalystAgent',
       ),
       if (instrumentAgent != null)
@@ -191,6 +198,7 @@ class ScopeAnalystAgent {
           'read_waveform_summary',
           'read_waveform_history',
           'acquire_waveform',
+          'fit_vertical_scale',
           'scpi_instrument_agent',
           'submit_scope_analysis',
         };
@@ -198,6 +206,7 @@ class ScopeAnalystAgent {
         return const {
           'read_waveform_summary',
           'read_spectrum_summary',
+          'fit_vertical_scale',
           'scpi_instrument_agent',
           'math_tool',
           'calculator_tool',
@@ -206,6 +215,7 @@ class ScopeAnalystAgent {
       case 'signal_analysis':
         return const {
           'read_waveform_summary',
+          'fit_vertical_scale',
           'scpi_instrument_agent',
           'classify_waveform',
           'compare_waveform_to_references',
@@ -220,6 +230,7 @@ class ScopeAnalystAgent {
         return const {
           'read_waveform_summary',
           'read_spectrum_summary',
+          'fit_vertical_scale',
           'scpi_instrument_agent',
           'analyze_waveform_faults',
           'manage_fault_analysis_profile',
@@ -475,9 +486,11 @@ class ScopeAnalystAgent {
       'Scope analysis completed '
       '(measurements=$measurementCount, reportConfirmed=$reportConfirmed)',
     );
+    final hasError = submissionHasError(submission);
+    final cleaned = normalizedSubmission(submission);
     return <String, dynamic>{
-      'ok': submission['error'] == null,
-      ...submission,
+      'ok': !hasError,
+      ...cleaned,
       if (response.isNotEmpty) 'response': response,
       if (_lastReportResult != null) 'report': _lastReportResult,
       'reportConfirmed': reportConfirmed,

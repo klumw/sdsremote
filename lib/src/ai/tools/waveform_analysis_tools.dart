@@ -96,13 +96,18 @@ Tool<Map<String, dynamic>> createClassifyWaveformTool({
         'secondary characteristics and a written explanation. Use it whenever '
         'the user asks what kind of waveform this is, which reference matches '
         'best, why a signal is distorted, or whether it looks like a specific '
-        'signal type. Quote the returned percentages and measured values; '
-        'never invent similarity scores or measurements. Similarity is a '
-        'descriptive match score, not a calibrated probability. Follow the '
-        'returned `mentionAlternatives` flag: when it is false, name only the '
-        'primary classification; when it is true, name the closest '
-        'alternatives as well. Optional arguments: channel (ch1-ch4) and '
-        'referenceTypes (subset).',
+        'signal type. The capture must use most of the ADC range: a quantised '
+        'sine can look like a square wave. When the provider returns '
+        'error_code ADC_RANGE_NOT_FITTED, do not present a classification; '
+        'call fit_vertical_scale (it keeps the timebase unchanged), or run '
+        'Auto Setup (ASET) when the measurement may change the timebase, then '
+        'classify the fresh capture. Quote the returned percentages and '
+        'measured values; never invent similarity scores or measurements. '
+        'Similarity is a descriptive match score, not a calibrated '
+        'probability. Follow the returned `mentionAlternatives` flag: when it '
+        'is false, name only the primary classification; when it is true, '
+        'name the closest alternatives as well. Optional arguments: channel '
+        '(ch1-ch4) and referenceTypes (subset).',
     inputSchema: _referenceComparisonSchema(),
     onCall: (args) async {
       final logger = AppLogger(

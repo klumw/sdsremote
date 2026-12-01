@@ -15,6 +15,7 @@ import 'tools/chat_choice_tool.dart';
 import 'tools/audio/audio_tools.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
+import 'tools/fit_vertical_scale_tool.dart';
 import 'tools/math_trace_tool.dart';
 import 'tools/propose_suggestions_tool.dart';
 import 'tools/signal_generator_tool.dart';
@@ -79,6 +80,7 @@ class WaveformAiService {
     AudioFrequencySeriesProvider? audioFrequencySeries,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
+    VerticalScaleFitProvider? fitVerticalScale,
     MeasurementFormProvider? requestInputForm,
     ChatChoiceProvider? requestUserChoice,
     ProposeSuggestionsProvider? proposeSuggestions,
@@ -118,6 +120,7 @@ class WaveformAiService {
         audioFrequencySeries: audioFrequencySeries,
         digitalMeasurement: digitalMeasurement,
         digitalFrequencySeries: digitalFrequencySeries,
+        fitVerticalScale: fitVerticalScale,
         requestInputForm: requestInputForm,
         requestUserChoice: requestUserChoice,
         proposeSuggestions: proposeSuggestions,

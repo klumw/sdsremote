@@ -5,6 +5,7 @@ import 'ai_settings.dart';
 import 'tools/audio/audio_tools.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
+import 'tools/fit_vertical_scale_tool.dart';
 import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
 import 'tools/spectrum_summary_tool.dart';
@@ -51,6 +52,7 @@ class WaveformAiController {
     this.audioFrequencySeries,
     this.digitalMeasurement,
     this.digitalFrequencySeries,
+    this.fitVerticalScale,
   });
 
   final WaveformChatController chatController;
@@ -82,6 +84,7 @@ class WaveformAiController {
   final AudioFrequencySeriesProvider? audioFrequencySeries;
   final DigitalMeasurementProvider? digitalMeasurement;
   final DigitalFrequencySeriesProvider? digitalFrequencySeries;
+  final VerticalScaleFitProvider? fitVerticalScale;
 
   bool _open = false;
 
@@ -134,6 +137,7 @@ class WaveformAiController {
       audioFrequencySeries: audioFrequencySeries,
       digitalMeasurement: digitalMeasurement,
       digitalFrequencySeries: digitalFrequencySeries,
+      fitVerticalScale: fitVerticalScale,
     );
   }
 }

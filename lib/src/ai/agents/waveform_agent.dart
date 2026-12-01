@@ -22,6 +22,7 @@ import '../tools/chat_choice_tool.dart';
 import '../tools/digital_agent_tool.dart';
 import '../tools/digital_frequency_series_tool.dart';
 import '../tools/digital_measurement_tools.dart';
+import '../tools/fit_vertical_scale_tool.dart';
 import '../tools/execute_plan_tool.dart';
 import '../tools/math_trace_tool.dart';
 import '../tools/planner_agent_tool.dart';
@@ -129,6 +130,7 @@ class WaveformAgent {
     AudioFrequencySeriesProvider? audioFrequencySeries,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
+    VerticalScaleFitProvider? fitVerticalScale,
     MathTraceAccess? mathTrace,
     MeasurementFormProvider? requestInputForm,
     ChatChoiceProvider? requestUserChoice,
@@ -169,6 +171,7 @@ class WaveformAgent {
       seriesProvider: audioFrequencySeries,
       acquireWaveform: acquireWaveform,
       instrumentAgent: instrumentAgent,
+      fitVerticalScale: fitVerticalScale,
     );
     _digitalAgent = DigitalAgent(
       model: model,
@@ -182,12 +185,14 @@ class WaveformAgent {
       instrumentAgent: instrumentAgent,
       digitalMeasurement: digitalMeasurement,
       digitalFrequencySeries: digitalFrequencySeries,
+      fitVerticalScale: fitVerticalScale,
     );
     _scopeAnalystAgent = ScopeAnalystAgent(
       model: model,
       readWaveformSummary: readWaveformSummary,
       readSpectrumSummary: readSpectrumSummary,
       acquireWaveform: acquireWaveform,
+      fitVerticalScale: fitVerticalScale,
       instrumentAgent: instrumentAgent,
       readWaveformHistory: readWaveformHistory,
       classifyWaveform: classifyWaveform,

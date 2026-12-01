@@ -20,6 +20,7 @@ Use this map to choose the smallest set of tools for an audio request.
 
 ### Instrument and acquisition
 
+- fit_vertical_scale: steps one channel's V/div (and, when needed, its offset) down one 1-2-5 step at a time until the waveform uses most of the ADC range without clipping, then re-acquires. It never changes the timebase. Use it before a waveform-shape conclusion and for every measurement that must keep the current timebase; use ASET only when the timebase may change.
 - scpi_instrument_agent: live SCPI queries and authorized scope/generator changes through the InstrumentAgent. It validates every command against the active device profile. Use it only when the measurement needs a live value or a change.
 - acquire_waveform: acquires a fresh waveform and updates the context for the following audio tools. A successful scope setting change through scpi_instrument_agent refreshes the acquisition automatically; call acquire_waveform only after a generator-only change or for an explicit fresh capture. It is a measurement action and needs no confirmation.
 

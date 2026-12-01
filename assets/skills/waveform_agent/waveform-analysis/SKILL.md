@@ -18,6 +18,10 @@ Use it for general scope measurements and waveform analysis computed by the app:
 
 Pass the matching `focus`; the blocks are: measurement (current summary, history and fresh acquisition), spectrum (FFT and spectral metrics), signal_analysis (classification, comparison, features and reference generation), fault_analysis (deterministic fault diagnostics and the specification store), report (PDF report) and full (all blocks plus derived calculations, date/time and log). The acquisition and history blocks are registered only with measurement or full; derived calculations are not registered with measurement or report. Choose the focus from the requested capability: use full for a derived number, a history comparison combined with another block, or several analysis blocks in one request. A report result also contains a `report` object (see the `report-creation` skill). For a classification, quote only the similarity, confidence and values the agent returned; if the agent says it cannot tell, do not add a classification. When a reference waveform is loaded, the scope analysis result also returns the reference's file name, source channel, V/div, offset, timing metadata, its own measurements and any timing settings that differ from the current instrument under `reference`; quote those values for reference questions instead of deriving them from the live channels.
 
+## Measurement tasks
+
+For a specific measurement, identify the wanted quantity first and reuse data already present in the chat or the last specialist result. Delegate to scope_analysis_agent with the quantity, channel, known conditions and the matching focus; use `full` for a derived number or several analysis blocks. Use scpi_instrument_agent only for a live instrument value the analysis pipeline cannot provide. Evaluate the returned result with its limitations. See the focus map above and the reporting rules below.
+
 ## Reporting rules
 
 1. Start from the live acquisition. When no current acquisition is available, delegate a fresh acquisition to scope_analysis_agent; do not ask the user to start one.

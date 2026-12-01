@@ -57,6 +57,45 @@ extension _HomeAiWaveformAnalysis on _OsciHomePageState {
     return (types: types.isEmpty ? null : types, error: null);
   }
 
+  /// Blocks a waveform-shape conclusion on a capture that does not use enough
+  /// of the ADC range.
+  ///
+  /// A signal that uses only a small part of the 8-bit range is quantised and
+  /// can look like a square wave. The guard returns a structured error that
+  /// tells the agent to fit the vertical scale first; it returns null when the
+  /// capture is reliable or no ADC assessment is available.
+  Map<String, dynamic>? _adcRangeGuard(WaveformTrace trace) {
+    final channelName = trace.channel;
+    if (channelName == null) return null;
+    final summary = _waveformSummaryForAi();
+    final channels = summary?['channels'];
+    final channel = channels is Map ? channels[channelName] : null;
+    final adcRange = channel is Map ? channel['adcRange'] : null;
+    if (adcRange is! Map || adcRange['shapeReliable'] != false) return null;
+    final usage = adcRange['usagePercent'];
+    final fullScale = adcRange['fullScaleVppVolts'];
+    final usageText = usage is num
+        ? '${usage.toStringAsFixed(1)} %'
+        : 'too little';
+    final scaleText = fullScale is num
+        ? ' Full ADC range: ${fullScale.toStringAsPrecision(3)} Vpp.'
+        : '';
+    return <String, dynamic>{
+      'error_code': 'ADC_RANGE_NOT_FITTED',
+      'error':
+          'The ${channelName.toUpperCase()} capture uses only $usageText of '
+          'the ADC range.$scaleText A quantised signal can look like a square '
+          'wave, so a shape conclusion is not reliable. Call fit_vertical_scale '
+          'for $channelName (it keeps the timebase unchanged), or run Auto '
+          'Setup (ASET) when the measurement may change the timebase, then '
+          'classify the fresh capture.',
+      'channel': channelName,
+      'adcUsagePercent': usage,
+      'adcFullScaleVppVolts': fullScale,
+      'requiredAction': 'fit_vertical_scale',
+    };
+  }
+
   /// `classify_waveform` provider for the Waveform AI.
   Future<Map<String, dynamic>> _classifyWaveformForAi({
     String? channel,
@@ -77,6 +116,8 @@ extension _HomeAiWaveformAnalysis on _OsciHomePageState {
             '${channel ?? 'the first channel'}. Acquire the channel first.',
       };
     }
+    final guard = _adcRangeGuard(trace);
+    if (guard != null) return guard;
     final result = await _waveformAnalysisService.classifyAsync(
       trace,
       options: WaveformAnalysisOptions(referenceTypes: parsed.types),
@@ -161,6 +202,10 @@ extension _HomeAiWaveformAnalysis on _OsciHomePageState {
         'error': 'No acquired waveform data is available for $channelB.',
       };
     }
+    final guardA = _adcRangeGuard(traceA);
+    if (guardA != null) return guardA;
+    final guardB = _adcRangeGuard(traceB);
+    if (guardB != null) return guardB;
     final result = await _waveformAnalysisService.compareWaveformsAsync(
       traceA,
       traceB,

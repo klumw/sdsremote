@@ -24,6 +24,18 @@ Delegates a complex measurement request to the PlannerAgent, which returns deter
 - aborted: explain the reason and what the user could change; do not retry blindly. If the abort reason is no_generator for a sweep, explain that the automatic sweep is unavailable and offer the manual frequency-response fallback described in the `manual-frequency-response` skill.
 - A request that states a frequency or amplitude range ("over the range", start–stop, "in N steps") is a sweep. The planner form collects the sweep bounds and point count; never ask in chat for a fixed frequency or amplitude instead. A comma-separated list of explicit amplitudes at one frequency is not a range: it is a sequence of individual measurements, planned as one step per value.
 
+## RECIPE MAPPING
+
+Use this mapping when you route or describe a planned measurement. The planner selects the recipe; do not choose a catalog id yourself.
+
+- -3 dB cutoff, corner frequency, Bode plot or frequency response → audio.frequency_response.
+- Level measurement at an explicit list of frequencies → audio.frequency_series.
+- Attenuation or gain measurement at an explicit list of frequencies → audio.attenuation_series.
+- Gain, level or THD sweep over a stated amplitude range at a fixed frequency → audio.amplitude_sweep.
+- THD at several explicit generator amplitudes at one fixed frequency → audio.thd_amplitude_series.
+- THD or harmonics at several explicit generator frequencies → audio.thd_frequency_series.
+- Logic-level or input-suitability check at an explicit list of frequencies → digital.frequency_series.
+
 ## EXECUTION MONITOR AND MERGED RESULTS
 
 - The execution monitor validates the plan before the first step, checks every step result for the metrics the recipe promised and merges the individual measurements afterwards. Do not re-implement that check with your own reasoning.

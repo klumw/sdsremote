@@ -21,6 +21,7 @@ import '../app/screen_settings.dart';
 import '../app/window_state.dart';
 import '../ai/skills/skills_controller.dart';
 import '../ai/token_usage_tracker.dart';
+import '../instrument/vertical_scale.dart';
 import '../waveform/cursor_geometry.dart';
 import '../trigger/decode_scpi.dart';
 import '../trigger/trigger_driver.dart';
@@ -202,6 +203,7 @@ part 'home_page_ai_waveform_analysis.dart';
 part 'home_page_ai_digital.dart';
 part 'home_page_digital_ai.dart';
 part 'home_page_ai_audio.dart';
+part 'home_page_ai_vertical_scale.dart';
 part 'home_page_ai_faults.dart';
 part 'home_page_scpi_events.dart';
 part 'home_page_cursors_zoom.dart';
@@ -825,6 +827,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       audioFrequencySeries: _audioFrequencySeriesForAi,
       digitalMeasurement: _digitalMeasurementForAi,
       digitalFrequencySeries: _digitalFrequencySeriesForAi,
+      fitVerticalScale: _fitVerticalScaleForAi,
     );
     _bodeSessionController = BodeSessionController(
       readSignalGenerator: () => _sigGenService,

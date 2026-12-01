@@ -4,12 +4,15 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import 'package:meta/meta.dart';
 
 import '../../core/logger.dart';
+import '../../instrument/vertical_scale.dart';
 import '../cancellation.dart';
 import '../sweep_measurement_detection.dart';
 import '../tools/acquire_waveform_tool.dart';
 import '../tools/audio/audio_tools.dart';
+import '../tools/fit_vertical_scale_tool.dart';
 import '../tools/scpi_agent_tool.dart';
 import 'instrument_agent.dart';
+import 'submission_result.dart';
 import 'systemprompts.dart';
 
 /// Audio measurement specialist and sub-agent of the Waveform Agent.
@@ -81,6 +84,7 @@ class AudioAgent {
     AudioFrequencySeriesProvider? seriesProvider,
     WaveformAcquisitionProvider? acquireWaveform,
     InstrumentAgent? instrumentAgent,
+    VerticalScaleFitProvider? fitVerticalScale,
     int maxToolCalls = defaultMaxToolCalls,
   }) : _contextProvider = contextProvider,
        _sweepProvider = sweepProvider,
@@ -101,6 +105,12 @@ class AudioAgent {
       _guardedTool(
         createAcquireWaveformTool(
           acquire: acquireWaveform,
+          agentName: 'AudioAgent',
+        ),
+      ),
+      _recordingTool(
+        createFitVerticalScaleTool(
+          fit: fitVerticalScale,
           agentName: 'AudioAgent',
         ),
       ),
@@ -316,9 +326,11 @@ class AudioAgent {
       'Audio analysis completed '
       '(measurements=$measurementCount, autonomous=$autonomous)',
     );
+    final hasError = submissionHasError(submission);
+    final cleaned = normalizedSubmission(submission);
     return <String, dynamic>{
-      'ok': submission['error'] == null,
-      ...submission,
+      'ok': !hasError,
+      ...cleaned,
       // The host attaches the complete sweep so the Waveform Agent can show
       // every measured point, independent of how compact the model's
       // submission is.
@@ -416,11 +428,30 @@ class AudioAgent {
     for (final id in context.availableChannels) {
       final data = context.channels[id];
       if (data == null) continue;
+      final vpp = _sampleVpp(data.samples);
+      final vdiv =
+          data.verticalScaleVoltsPerDiv ??
+          (data.fullScaleVolts > 0
+              ? data.fullScaleVolts * adcCodesPerDivision / adcFullScaleCodes
+              : null);
+      final assessment = vpp != null && vdiv != null && vdiv > 0
+          ? assessAdcRange(vpp: vpp, vdiv: vdiv)
+          : null;
+      final usage = assessment?.usageFraction;
+      final vppText = vpp == null ? 'unknown' : '${vpp.toStringAsFixed(6)} V';
       buffer.writeln(
         '$id: ${data.sampleCount} samples, '
         '${data.sampleRateHz.toStringAsFixed(1)} Sa/s, '
         '${data.durationSeconds.toStringAsFixed(6)} s, '
-        'full scale ${data.fullScaleVolts.toStringAsFixed(6)} V',
+        'full scale ${data.fullScaleVolts.toStringAsFixed(6)} V, '
+        'Vpp $vppText, '
+        'ADC usage '
+        '${usage == null ? 'unknown' : '${(usage * 100).toStringAsFixed(1)} %'}'
+        '${assessment == null
+            ? ''
+            : assessment.shapeReliable
+            ? ' (shape reliable)'
+            : ' (fit the vertical scale before judging the shape)'}',
       );
     }
     buffer
@@ -621,6 +652,21 @@ Schema _submissionSchema() => Schema.fromMap({
 /// Thrown internally when the chat request cancels the audio analysis.
 class _AudioAnalysisCancelled implements Exception {
   const _AudioAnalysisCancelled();
+}
+
+/// Peak-to-peak voltage of a finite sample set, or null without samples.
+double? _sampleVpp(Iterable<double> samples) {
+  var min = double.infinity;
+  var max = double.negativeInfinity;
+  var found = false;
+  for (final value in samples) {
+    if (!value.isFinite) continue;
+    found = true;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  if (!found) return null;
+  return max - min;
 }
 
 /// Builds the sweep request used by the AudioAgent's one-sweep cache.

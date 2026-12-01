@@ -481,7 +481,7 @@ class BodePlotService extends ChangeNotifier {
         effectiveVinRms,
         effectiveVoutRms,
       );
-      // Amplitude-sweep points below 1 Vpp on either channel carry no gain:
+      // Amplitude-sweep points below 100 mVpp on either channel carry no gain:
       // at that level the fixed input scale's noise and quantisation dominate
       // the ratio. The point stays in the table with a note so the gap is
       // explained, but it is not drawn in the plot.
