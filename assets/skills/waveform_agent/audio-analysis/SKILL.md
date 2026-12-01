@@ -13,7 +13,7 @@ frequency, noise floor, SNR, crest factor, channel balance, THD, THD+N, SINAD,
 harmonics, intermodulation, distortion, hum, interference, spectral peaks,
 bandwidth, rise/fall time, phase, delay, transients, dropout, stability,
 crosstalk, dynamic range, gain, frequency response, phase response, group
-delay, sweeps and coherence), can call the InstrumentAgent for live queries and
+delay, frequency and amplitude sweeps and coherence), can call the InstrumentAgent for live queries and
 authorized scope/generator changes, and can acquire a fresh waveform.
 
 `focus` selects a capability block: level_distortion (level, distortion, noise, SNR, THD), time_domain (waveform timing and amplitude, rise/fall, phase, delay), frequency_response (sweeps, Bode, coherence), frequency_series (explicit frequency lists) or full (everything).

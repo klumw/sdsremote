@@ -270,7 +270,69 @@ const ParamSpec _sweepMeasurements = ParamSpec(
     InputOption(value: 'fundamentalHz', label: 'Fundamental frequency'),
     InputOption(value: 'voutVppRmsRatio', label: 'Output Vpp/RMS ratio'),
   ],
-  defaultValue: const <String>[],
+  defaultValue: <String>[],
+);
+
+const ParamSpec _amplitudeSweepFrequencyHz = ParamSpec(
+  key: PlannerKeys.frequencyHz,
+  type: ParamType.number,
+  source: ParamSource.userRequired,
+  priority: 12,
+  question: 'At which fixed frequency should the amplitude sweep run?',
+  unit: 'Hz',
+  min: 0.01,
+);
+
+const ParamSpec _startAmplitudeVpp = ParamSpec(
+  key: PlannerKeys.startAmplitudeVpp,
+  type: ParamType.number,
+  source: ParamSource.userRequired,
+  priority: 15,
+  question: 'At which generator amplitude should the sweep start?',
+  help: 'The sweep steps the generator amplitude upward from this value.',
+  unit: 'Vpp',
+  min: 0.1,
+  max: 24,
+);
+
+const ParamSpec _stopAmplitudeVpp = ParamSpec(
+  key: PlannerKeys.stopAmplitudeVpp,
+  type: ParamType.number,
+  source: ParamSource.userRequired,
+  priority: 16,
+  question: 'At which generator amplitude should the sweep stop?',
+  help: 'Must be above the start amplitude.',
+  unit: 'Vpp',
+  min: 0.1,
+  max: 24,
+);
+
+const ParamSpec _amplitudeSweepWaveform = ParamSpec(
+  key: PlannerKeys.generatorWaveform,
+  type: ParamType.singleChoice,
+  source: ParamSource.defaulted,
+  priority: 21,
+  question: 'Which generator waveform should be used?',
+  options: <InputOption>[
+    InputOption(value: 'sine', label: 'Sine'),
+    InputOption(value: 'square', label: 'Square'),
+    InputOption(value: 'triangle', label: 'Triangle'),
+    InputOption(value: 'ramp', label: 'Ramp'),
+    InputOption(value: 'pulse', label: 'Pulse'),
+  ],
+  defaultValue: 'sine',
+);
+
+const ParamSpec _amplitudeSweepOffsetV = ParamSpec(
+  key: PlannerKeys.offsetV,
+  type: ParamType.number,
+  source: ParamSource.defaulted,
+  priority: 23,
+  question: 'Which generator offset should be used?',
+  unit: 'V',
+  min: -12,
+  max: 12,
+  defaultValue: 0.0,
 );
 
 const ParamSpec _frequenciesHz = ParamSpec(
@@ -674,6 +736,53 @@ const List<Recipe> standardRecipes = <Recipe>[
     expectedOutput:
         'Gain and phase versus frequency, including the -3 dB '
         'crossings',
+    setupId: standardSetupId,
+  ),
+  Recipe(
+    id: 'audio.amplitude_sweep',
+    type: RecipeType.audio,
+    title: 'Amplitude sweep: gain and THD versus level',
+    aliases: <String>[
+      'amplitude sweep',
+      'level sweep',
+      'gain vs level',
+      'gain versus level',
+      'compression',
+      '1 db compression',
+      'thd vs level',
+      'amplitudensweep',
+      'pegel',
+    ],
+    focus: 'frequency_response',
+    needsGenerator: true,
+    hostManagesGenerator: true,
+    needsLiveScope: true,
+    parameters: <ParamSpec>[
+      _amplitudeSweepFrequencyHz,
+      _startAmplitudeVpp,
+      _stopAmplitudeVpp,
+      _pointCount,
+      _measureThd,
+      _sweepMeasurements,
+      _amplitudeSweepWaveform,
+      _amplitudeSweepOffsetV,
+    ],
+    estimatedToolCalls: 4,
+    requestTemplate:
+        'Run one amplitude sweep at the fixed frequency {frequencyHz} with '
+        'waveform {generatorWaveform} and offset {offsetV}, stepping the '
+        'generator amplitude from {startAmplitudeVpp} to {stopAmplitudeVpp} '
+        'with {pointCount} points. When measureThd is {measureThd}, also '
+        'measure THD at every point and report it. Also measure and return '
+        'these additional values at every point: {sweepMeasurements}.',
+    manualInstructions: <String>[
+      'Connect the generator output to the DUT input. Connect the generator '
+          'signal to CH1 (input) and the DUT output to CH2 on the '
+          'oscilloscope.',
+    ],
+    expectedOutput:
+        'Gain and THD versus generator amplitude, including the gain '
+        'variation and the 1 dB compression point',
     setupId: standardSetupId,
   ),
   Recipe(

@@ -94,8 +94,8 @@ Map<String, dynamic> audioChannelError(String? channel) => {
 Map<String, dynamic> audioSweepError() => {
   'error_code': 'SWEEP_PROVIDER_MISSING',
   'error':
-      'No Bode/frequency sweep provider is available in this context. The '
-      'sweep tools need a connected signal generator and oscilloscope.',
+      'No Bode sweep provider is available in this context. The sweep tools '
+      'need a connected signal generator and oscilloscope.',
 };
 
 /// Structured result for a sweep that failed after the provider was called.

@@ -310,6 +310,8 @@ class AudioAgent {
       // The host attaches the complete sweep so the Waveform Agent can show
       // every measured point, independent of how compact the model's
       // submission is.
+      if (_sweepUsedInAnalysis && _cachedSweep != null)
+        'sweepMode': _cachedSweep!.mode.name,
       if (_sweepUsedInAnalysis &&
           _cachedSweep != null &&
           _cachedSweep!.configSummary != null)
@@ -319,8 +321,14 @@ class AudioAgent {
           for (final point in _cachedSweep!.points)
             {
               'frequencyHz': point.frequencyHz,
+              if (point.amplitudeVpp != null)
+                'amplitudeVpp': point.amplitudeVpp,
               if (point.gainDb != null) 'gainDb': point.gainDb,
               if (point.phaseDeg != null) 'phaseDeg': point.phaseDeg,
+              if (point.vinRms != null) 'vinRms': point.vinRms,
+              if (point.voutRms != null) 'voutRms': point.voutRms,
+              if (point.vinVpp != null) 'vinVpp': point.vinVpp,
+              if (point.voutVpp != null) 'voutVpp': point.voutVpp,
               if (point.thdPercent != null) 'thdPercent': point.thdPercent,
               if (point.measurements.isNotEmpty)
                 'measurements': point.measurements,
@@ -370,8 +378,12 @@ class AudioAgent {
     );
     final measurementKey = (request.measurements.toList()..sort()).join(',');
     final key =
+        '${effective.mode.name}|'
         '${effective.startFrequencyHz}|${effective.stopFrequencyHz}|'
-        '$points|${effective.useCurrentGeneratorSettings}|'
+        '${effective.sweepFrequencyHz}|$points|'
+        '${effective.amplitudeSpacing.name}|'
+        '${effective.startAmplitudeVpp}|${effective.stopAmplitudeVpp}|'
+        '${effective.useCurrentGeneratorSettings}|'
         '${effective.waveform}|${effective.amplitudeVpp}|'
         '${effective.offsetV}|${effective.generatorChannel}|'
         '${effective.measureThd}|$measurementKey';
@@ -593,8 +605,13 @@ AudioSweepRequest buildAudioAgentSweepRequest(
   CancellationToken? cancelToken,
 }) {
   return AudioSweepRequest(
+    mode: request.mode,
     startFrequencyHz: request.startFrequencyHz,
     stopFrequencyHz: request.stopFrequencyHz,
+    sweepFrequencyHz: request.sweepFrequencyHz,
+    amplitudeSpacing: request.amplitudeSpacing,
+    startAmplitudeVpp: request.startAmplitudeVpp,
+    stopAmplitudeVpp: request.stopAmplitudeVpp,
     pointCount: request.pointCount.clamp(2, 50).toInt(),
     measurePhase: true,
     measureThd: request.measureThd,

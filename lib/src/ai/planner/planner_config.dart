@@ -146,6 +146,8 @@ abstract final class PlannerKeys {
   static const String phaseDeg = 'phaseDeg';
   static const String startFrequencyHz = 'startFrequencyHz';
   static const String stopFrequencyHz = 'stopFrequencyHz';
+  static const String startAmplitudeVpp = 'startAmplitudeVpp';
+  static const String stopAmplitudeVpp = 'stopAmplitudeVpp';
   static const String expectedCornerFrequencyHz = 'expectedCornerFrequencyHz';
   static const String pointCount = 'pointCount';
   static const String loadImpedanceOhm = 'loadImpedanceOhm';

@@ -206,7 +206,10 @@ class PlannerAgent {
         final sanitized = _sanitizeRequest(parsed, trimmed);
         final enriched = enforceStatedGeneratorSettingsMode(
           enrichStatedCornerFrequency(
-            applyStatedFrequencyRange(sanitized, trimmed),
+            applyStatedAmplitudeRange(
+              applyStatedFrequencyRange(sanitized, trimmed),
+              trimmed,
+            ),
             trimmed,
           ),
           trimmed,

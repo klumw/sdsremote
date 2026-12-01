@@ -35,6 +35,12 @@ List<Tool<Map<String, dynamic>>> createAudioAdvancedTools({
       measureThdRequested,
       requestedMeasurements,
     ),
+    _measureAmplitudeSweep(
+      sweep,
+      agentName,
+      measureThdRequested,
+      requestedMeasurements,
+    ),
     _measureCoherence(context, agentName),
   ];
 }
@@ -670,6 +676,271 @@ Tool<Map<String, dynamic>> _analyzeFrequencySweep(
       };
     },
   );
+}
+
+Tool<Map<String, dynamic>> _measureAmplitudeSweep(
+  AudioSweepProvider? sweepProvider,
+  String agentName,
+  bool Function()? measureThdRequested,
+  Set<String> Function()? requestedMeasurements,
+) {
+  return createAudioTool(
+    name: 'measure_amplitude_sweep',
+    agentName: agentName,
+    description:
+        'Runs one Bode amplitude sweep at a fixed frequency: the host steps '
+        'the generator amplitude through a Vpp range and measures the input '
+        '(CH1) and DUT output (CH2) level at every point. Returns gain versus '
+        'generator amplitude, gain variation, the 1 dB compression point and '
+        'THD versus level when requested. The host configures the generator, '
+        'switches its output on, runs Auto Setup (ASET) on the scope and '
+        'restores the previous state. Requires the sweep provider and '
+        'connected hardware.',
+    properties: {
+      'frequencyHz': audioNumberProperty(
+        'Fixed generator frequency of the amplitude sweep.',
+        minimum: 0.001,
+      ),
+      'startAmplitudeVpp': audioNumberProperty(
+        'First generator amplitude of the sweep.',
+        minimum: 0.1,
+      ),
+      'stopAmplitudeVpp': audioNumberProperty(
+        'Last generator amplitude of the sweep. Must be above the start.',
+        minimum: 0.1,
+      ),
+      'pointCount': audioIntegerProperty(
+        'Number of sweep points.',
+        minimum: 2,
+        maximum: 50,
+      ),
+      'spacing': audioEnumProperty('Spacing of the amplitude points.', [
+        'linear',
+        'logarithmic',
+      ]),
+      'waveform': audioEnumProperty('Generator waveform.', [
+        'sine',
+        'square',
+        'triangle',
+        'ramp',
+        'pulse',
+      ]),
+      'offsetV': audioNumberProperty('Generator DC offset.'),
+      'measureThd': audioBooleanProperty(
+        'Also measure THD at every sweep point.',
+      ),
+      'measurements': audioSweepMeasurementsProperty(),
+      'generatorChannel': audioIntegerProperty(
+        'Generator channel (1 or 2).',
+        minimum: 1,
+        maximum: 2,
+      ),
+    },
+    handler: (args) async {
+      if (sweepProvider == null) return audioSweepError();
+      final frequency = audioDoubleOr(args, 'frequencyHz', 1000);
+      final start = audioDoubleOr(args, 'startAmplitudeVpp', 1);
+      final stop = audioDoubleOr(args, 'stopAmplitudeVpp', 10);
+      final points = audioIntOr(args, 'pointCount', 10);
+      final validation = _validateAmplitudeSweep(
+        frequency,
+        start,
+        stop,
+        points,
+      );
+      if (validation != null) return {'error': validation};
+      final spacing = audioStringOr(args, 'spacing', 'linear');
+      if (spacing != 'linear' && spacing != 'logarithmic') {
+        return {'error': 'spacing must be linear or logarithmic.'};
+      }
+      final waveform = audioStringOr(args, 'waveform', 'sine');
+      if (waveform != 'sine' &&
+          waveform != 'square' &&
+          waveform != 'triangle' &&
+          waveform != 'ramp' &&
+          waveform != 'pulse') {
+        return {
+          'error': 'waveform must be sine, square, triangle, ramp or pulse.',
+        };
+      }
+      final generatorChannel = audioIntOr(args, 'generatorChannel', 1);
+      if (generatorChannel != 1 && generatorChannel != 2) {
+        return {'error': 'generatorChannel must be 1 or 2.'};
+      }
+      final requested = <String>{
+        ...audioStringSetArg(args, 'measurements'),
+        ...?requestedMeasurements?.call(),
+      };
+      final measureThd =
+          audioBoolArg(args, 'measureThd') ||
+          (measureThdRequested?.call() ?? false) ||
+          requested.contains('thdPercent');
+      if (measureThd) requested.add('thdPercent');
+      final data = await sweepProvider(
+        AudioSweepRequest(
+          mode: AudioSweepMode.amplitude,
+          sweepFrequencyHz: frequency,
+          startAmplitudeVpp: start,
+          stopAmplitudeVpp: stop,
+          amplitudeSpacing: spacing == 'logarithmic'
+              ? AudioSweepSpacing.logarithmic
+              : AudioSweepSpacing.linear,
+          pointCount: points,
+          measureThd: measureThd,
+          measurements: requested,
+          waveform: waveform,
+          offsetV: audioNumberArg(args, 'offsetV') ?? 0,
+          generatorChannel: generatorChannel,
+        ),
+      );
+      if (data == null) return audioSweepError();
+      final analysis = _analyzeAmplitudeSweep(data);
+      return {
+        'source': data.source,
+        'configSummary': data.configSummary,
+        'mode': 'amplitude_sweep',
+        'frequencyHz': frequency,
+        'pointCount': data.points.length,
+        'validPointCount': data.points.where((point) => point.valid).length,
+        'points': [
+          for (final point in data.points)
+            {
+              'amplitudeVpp': point.amplitudeVpp,
+              'frequencyHz': point.frequencyHz,
+              'gainDb': point.gainDb,
+              if (point.vinVpp != null) 'vinVpp': point.vinVpp,
+              if (point.voutVpp != null) 'voutVpp': point.voutVpp,
+              if (point.vinRms != null) 'vinRms': point.vinRms,
+              if (point.voutRms != null) 'voutRms': point.voutRms,
+              if (point.thdPercent != null) 'thdPercent': point.thdPercent,
+              if (point.measurements.isNotEmpty)
+                'measurements': point.measurements,
+              'valid': point.valid,
+              'note': point.note,
+            },
+        ],
+        'gainAtStartDb': analysis.gainAtStartDb,
+        'gainAtStopDb': analysis.gainAtStopDb,
+        'maxGainDb': analysis.maxGainDb,
+        'minGainDb': analysis.minGainDb,
+        'gainVariationDb': analysis.gainVariationDb,
+        'minus1DbCompressionAmplitudeVpp': analysis.compressionAmplitudeVpp,
+        'thdPercentAtStart': analysis.thdAtStart,
+        'thdPercentAtStop': analysis.thdAtStop,
+        'maxThdPercent': analysis.maxThd,
+        'notes': analysis.notes,
+        'method': 'bode_amplitude_sweep',
+      };
+    },
+  );
+}
+
+class _AmplitudeSweepAnalysis {
+  const _AmplitudeSweepAnalysis({
+    this.gainAtStartDb,
+    this.gainAtStopDb,
+    this.maxGainDb,
+    this.minGainDb,
+    this.gainVariationDb,
+    this.compressionAmplitudeVpp,
+    this.thdAtStart,
+    this.thdAtStop,
+    this.maxThd,
+    required this.notes,
+  });
+
+  final double? gainAtStartDb;
+  final double? gainAtStopDb;
+  final double? maxGainDb;
+  final double? minGainDb;
+  final double? gainVariationDb;
+  final double? compressionAmplitudeVpp;
+  final double? thdAtStart;
+  final double? thdAtStop;
+  final double? maxThd;
+  final List<String> notes;
+}
+
+_AmplitudeSweepAnalysis _analyzeAmplitudeSweep(AudioSweepData data) {
+  final notes = <String>[];
+  final gains = <(double, double)>[
+    for (final point in data.points)
+      if (point.amplitudeVpp != null && point.gainDb != null)
+        (point.amplitudeVpp!, point.gainDb!),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+
+  double? gainAtStart;
+  double? gainAtStop;
+  double? maxGain;
+  double? minGain;
+  double? compression;
+  if (gains.isNotEmpty) {
+    gainAtStart = gains.first.$2;
+    gainAtStop = gains.last.$2;
+    maxGain = gains.map((entry) => entry.$2).reduce(math.max);
+    minGain = gains.map((entry) => entry.$2).reduce(math.min);
+    for (final (amplitude, gain) in gains) {
+      if (amplitude <= gains.first.$1) continue;
+      if (gain <= gains.first.$2 - 1.0) {
+        compression = amplitude;
+        break;
+      }
+    }
+    if (compression == null) {
+      notes.add('the gain did not drop by 1 dB within the sweep range');
+    }
+  } else {
+    notes.add(
+      'no valid gain points; the gain needs a measured input above 1 Vpp',
+    );
+  }
+
+  final thds = <(double, double)>[
+    for (final point in data.points)
+      if (point.amplitudeVpp != null && point.thdPercent != null)
+        (point.amplitudeVpp!, point.thdPercent!),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  final thdAtStart = thds.isEmpty ? null : thds.first.$2;
+  final thdAtStop = thds.isEmpty ? null : thds.last.$2;
+  final maxThd = thds.isEmpty
+      ? null
+      : thds.map((entry) => entry.$2).reduce(math.max);
+
+  return _AmplitudeSweepAnalysis(
+    gainAtStartDb: gainAtStart,
+    gainAtStopDb: gainAtStop,
+    maxGainDb: maxGain,
+    minGainDb: minGain,
+    gainVariationDb: maxGain != null && minGain != null
+        ? maxGain - minGain
+        : null,
+    compressionAmplitudeVpp: compression,
+    thdAtStart: thdAtStart,
+    thdAtStop: thdAtStop,
+    maxThd: maxThd,
+    notes: notes,
+  );
+}
+
+String? _validateAmplitudeSweep(
+  double frequency,
+  double start,
+  double stop,
+  int points,
+) {
+  if (!frequency.isFinite || frequency <= 0) {
+    return 'The amplitude sweep needs a positive frequencyHz.';
+  }
+  if (!start.isFinite || start < 0.1) {
+    return 'startAmplitudeVpp must be at least 0.1 Vpp.';
+  }
+  if (!stop.isFinite || stop <= start) {
+    return 'The sweep needs a stopAmplitudeVpp above startAmplitudeVpp.';
+  }
+  if (points < 2 || points > 50) {
+    return 'pointCount must be between 2 and 50.';
+  }
+  return null;
 }
 
 Tool<Map<String, dynamic>> _measureCoherence(

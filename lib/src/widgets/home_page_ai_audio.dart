@@ -100,7 +100,9 @@ extension _HomeAiAudio on _OsciHomePageState {
     }
     final requestedPoints = request.pointCount;
     final points = requestedPoints.clamp(2, 50).toInt();
-    // The sweep changes the generator's CH1 waveform, frequency, amplitude and
+    final amplitudeSweep = request.mode == AudioSweepMode.amplitude;
+    final generatorChannel = request.generatorChannel;
+    // The sweep changes the generator waveform, frequency, amplitude and
     // offset. Refresh and snapshot them so the host can restore them without a
     // separate agent tool round trip after the sweep.
     try {
@@ -108,7 +110,7 @@ extension _HomeAiAudio on _OsciHomePageState {
     } on Object catch (error) {
       AppLogger().warning('Generator refresh before Bode sweep failed: $error');
     }
-    final ch1Before = generator.ch1;
+    final generatorBefore = generator.channel(generatorChannel);
     final service = BodePlotService(
       signalGenerator: generator,
       scope: Vxi11BodeScope(_getInstrument),
@@ -123,55 +125,118 @@ extension _HomeAiAudio on _OsciHomePageState {
     generator.setPanelActive(false);
     if (mounted) _setState(() {});
     try {
-      final useCurrentSettings = request.useCurrentGeneratorSettings;
-      final generatorChannel = request.generatorChannel;
+      final useCurrentSettings =
+          !amplitudeSweep && request.useCurrentGeneratorSettings;
       final currentSettings = generator.channel(generatorChannel);
       final parsedWaveform = Jds6600Waveform.fromScpi(request.waveform);
-      if (!useCurrentSettings && parsedWaveform == null) {
-        throw AudioSweepException(
-          'The generator waveform "${request.waveform}" is not supported.',
-          code: 'SWEEP_INVALID_WAVEFORM',
-        );
+      final Jds6600Waveform effectiveWaveform;
+      final double effectiveOffset;
+      final double frequencySweepAmplitude;
+      if (amplitudeSweep) {
+        if (parsedWaveform == null) {
+          throw AudioSweepException(
+            'The generator waveform "${request.waveform}" is not supported.',
+            code: 'SWEEP_INVALID_WAVEFORM',
+          );
+        }
+        final frequency = request.sweepFrequencyHz;
+        if (!frequency.isFinite || frequency <= 0) {
+          throw const AudioSweepException(
+            'The amplitude sweep needs a positive fixed frequency.',
+            code: 'SWEEP_INVALID_FREQUENCY',
+          );
+        }
+        final start = request.startAmplitudeVpp;
+        final stop = request.stopAmplitudeVpp;
+        if (!start.isFinite || start < 0.1) {
+          throw const AudioSweepException(
+            'The amplitude sweep needs a start amplitude of at least '
+            '0.1 Vpp.',
+            code: 'SWEEP_INVALID_AMPLITUDE',
+          );
+        }
+        if (!stop.isFinite || stop <= start) {
+          throw const AudioSweepException(
+            'The amplitude sweep stop amplitude must be above the start '
+            'amplitude.',
+            code: 'SWEEP_INVALID_AMPLITUDE',
+          );
+        }
+        effectiveWaveform = parsedWaveform;
+        effectiveOffset = request.offsetV ?? 0;
+        frequencySweepAmplitude = start;
+      } else {
+        if (!useCurrentSettings && parsedWaveform == null) {
+          throw AudioSweepException(
+            'The generator waveform "${request.waveform}" is not supported.',
+            code: 'SWEEP_INVALID_WAVEFORM',
+          );
+        }
+        final amplitude = useCurrentSettings
+            ? currentSettings.amplitudeVpp
+            : request.amplitudeVpp;
+        if (amplitude == null || !amplitude.isFinite || amplitude <= 0) {
+          throw const AudioSweepException(
+            'The generator amplitude is not usable. Set a positive amplitude '
+            'or keep a configured generator signal.',
+            code: 'SWEEP_INVALID_AMPLITUDE',
+          );
+        }
+        effectiveWaveform = useCurrentSettings
+            ? currentSettings.waveform
+            : parsedWaveform!;
+        effectiveOffset = useCurrentSettings
+            ? currentSettings.offsetV
+            : (request.offsetV ?? 0);
+        frequencySweepAmplitude = amplitude;
       }
-      final amplitude = useCurrentSettings
-          ? currentSettings.amplitudeVpp
-          : request.amplitudeVpp;
-      if (amplitude == null || !amplitude.isFinite || amplitude <= 0) {
-        throw const AudioSweepException(
-          'The generator amplitude is not usable. Set a positive amplitude or '
-          'keep a configured generator signal.',
-          code: 'SWEEP_INVALID_AMPLITUDE',
-        );
-      }
-      final effectiveWaveform = useCurrentSettings
-          ? currentSettings.waveform
-          : parsedWaveform!;
-      final effectiveOffset = useCurrentSettings
-          ? currentSettings.offsetV
-          : (request.offsetV ?? 0);
       final measurements = request.measurements
           .map(BodeMetric.fromKey)
           .whereType<BodeMetric>()
           .toSet();
       if (request.measureThd) measurements.add(BodeMetric.thdPercent);
       AppLogger(agentName: 'AudioSweep', toolName: 'request').log(
-        'Sweep request: start=${request.startFrequencyHz} Hz, '
-        'stop=${request.stopFrequencyHz} Hz, points=$points, '
-        'useCurrentGeneratorSettings=$useCurrentSettings, '
-        'waveform=${effectiveWaveform.name}, amplitude=$amplitude Vpp, '
-        'offset=$effectiveOffset V, generatorChannel=$generatorChannel, '
-        'measureThd=${request.measureThd}, '
-        'measurements=${measurements.map((metric) => metric.key).join('|')}',
+        amplitudeSweep
+            ? 'Amplitude sweep request: frequency=${request.sweepFrequencyHz} '
+                  'Hz, start=${request.startAmplitudeVpp} Vpp, '
+                  'stop=${request.stopAmplitudeVpp} Vpp, points=$points, '
+                  'waveform=${effectiveWaveform.name}, '
+                  'offset=$effectiveOffset V, '
+                  'generatorChannel=$generatorChannel, '
+                  'measureThd=${request.measureThd}, '
+                  'measurements=${measurements.map((metric) => metric.key).join('|')}'
+            : 'Sweep request: start=${request.startFrequencyHz} Hz, '
+                  'stop=${request.stopFrequencyHz} Hz, points=$points, '
+                  'useCurrentGeneratorSettings=$useCurrentSettings, '
+                  'waveform=${effectiveWaveform.name}, '
+                  'amplitude=$frequencySweepAmplitude Vpp, '
+                  'offset=$effectiveOffset V, '
+                  'generatorChannel=$generatorChannel, '
+                  'measureThd=${request.measureThd}, '
+                  'measurements=${measurements.map((metric) => metric.key).join('|')}',
       );
       await service.start(
         BodeConfig(
+          mode: amplitudeSweep
+              ? BodeMode.amplitudeSweep
+              : BodeMode.frequencySweep,
           startFrequencyHz: request.startFrequencyHz,
           stopFrequencyHz: request.stopFrequencyHz,
+          sweepFrequencyHz: request.sweepFrequencyHz,
           pointCount: points,
-          measurePhase: request.measurePhase,
+          spacing: request.spacing == AudioSweepSpacing.logarithmic
+              ? BodeSpacing.logarithmic
+              : BodeSpacing.linear,
+          amplitudeSpacing:
+              request.amplitudeSpacing == AudioSweepSpacing.logarithmic
+              ? BodeSpacing.logarithmic
+              : BodeSpacing.linear,
+          measurePhase: amplitudeSweep ? false : request.measurePhase,
           measureThd: request.measureThd,
           measurements: measurements,
-          amplitudeVpp: amplitude,
+          amplitudeVpp: frequencySweepAmplitude,
+          startAmplitudeVpp: request.startAmplitudeVpp,
+          stopAmplitudeVpp: request.stopAmplitudeVpp,
           offsetV: effectiveOffset,
           waveform: effectiveWaveform,
           useCurrentGeneratorSettings: useCurrentSettings,
@@ -211,29 +276,41 @@ extension _HomeAiAudio on _OsciHomePageState {
         );
       }
       return AudioSweepData(
+        mode: request.mode,
         points: [
           for (final point in service.points)
             AudioSweepPoint(
               frequencyHz: point.frequencyHz,
+              amplitudeVpp: point.amplitudeVpp,
               gainDb: point.gainDb,
               phaseDeg: point.phaseDeg,
               vinRms: point.vinRms,
               voutRms: point.voutRms,
+              vinVpp: point.vinVpp,
+              voutVpp: point.voutVpp,
               thdPercent: point.thdPercent ?? point.measurements['thdPercent'],
               measurements: point.measurements,
               valid: point.valid,
               note: point.note,
             ),
         ],
-        source: 'bode_sweep',
-        configSummary:
-            '${request.startFrequencyHz}…${request.stopFrequencyHz} Hz, '
-            '$points points'
-            '${points != requestedPoints ? ' (clamped from $requestedPoints)' : ''}, '
-            'phase=${request.measurePhase}, '
-            'generator=${useCurrentSettings ? 'current' : 'configured'} '
-            '(${effectiveWaveform.name}, $amplitude Vpp, '
-            'offset $effectiveOffset V)',
+        source: amplitudeSweep ? 'bode_amplitude_sweep' : 'bode_sweep',
+        configSummary: amplitudeSweep
+            ? '${request.sweepFrequencyHz} Hz fixed, '
+                  '${request.startAmplitudeVpp}…${request.stopAmplitudeVpp} '
+                  'Vpp, $points points'
+                  '${points != requestedPoints ? ' (clamped from $requestedPoints)' : ''}, '
+                  'waveform=${effectiveWaveform.name}, '
+                  'offset $effectiveOffset V, '
+                  'spacing=${request.amplitudeSpacing.name}, '
+                  'generator=configured'
+            : '${request.startFrequencyHz}…${request.stopFrequencyHz} Hz, '
+                  '$points points'
+                  '${points != requestedPoints ? ' (clamped from $requestedPoints)' : ''}, '
+                  'phase=${request.measurePhase}, '
+                  'generator=${useCurrentSettings ? 'current' : 'configured'} '
+                  '(${effectiveWaveform.name}, $frequencySweepAmplitude Vpp, '
+                  'offset $effectiveOffset V)',
       );
     } on AudioSweepException {
       rethrow;
@@ -248,14 +325,20 @@ extension _HomeAiAudio on _OsciHomePageState {
       _bodeIsRunning = false;
       _sigGenDetector?.setPaused(false);
       generator.setPanelActive(_sigGenWindowCoordinator.isOpen);
-      // Restore the pre-sweep CH1 parameters here so the agent does not need
-      // an extra generator tool call after the sweep. Outputs stay off for
-      // safety (the sweep config above uses turnOffOutputsAfterSweep).
+      // Restore the pre-sweep generator parameters here so the agent does not
+      // need an extra generator tool call after the sweep. Outputs stay off
+      // for safety (the sweep config above uses turnOffOutputsAfterSweep).
       try {
-        await generator.setWaveform(1, ch1Before.waveform);
-        await generator.setAmplitude(1, ch1Before.amplitudeVpp);
-        await generator.setOffset(1, ch1Before.offsetV);
-        await generator.setFrequency(1, ch1Before.frequencyHz);
+        await generator.setWaveform(generatorChannel, generatorBefore.waveform);
+        await generator.setAmplitude(
+          generatorChannel,
+          generatorBefore.amplitudeVpp,
+        );
+        await generator.setOffset(generatorChannel, generatorBefore.offsetV);
+        await generator.setFrequency(
+          generatorChannel,
+          generatorBefore.frequencyHz,
+        );
       } on Object catch (error) {
         AppLogger().warning(
           'Generator restore after Bode sweep failed: $error',

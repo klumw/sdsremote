@@ -60,14 +60,23 @@ class AudioChannelData {
       samples.length >= 16 && sampleRateHz > 0 && fullScaleVolts > 0;
 }
 
-/// One point of a Bode/frequency sweep.
+/// Measurement method of a Bode sweep requested by the audio tools.
+enum AudioSweepMode { frequency, amplitude }
+
+/// Spacing of the measurement points in a sweep.
+enum AudioSweepSpacing { linear, logarithmic }
+
+/// One point of a Bode frequency or amplitude sweep.
 class AudioSweepPoint {
   const AudioSweepPoint({
     required this.frequencyHz,
+    this.amplitudeVpp,
     this.gainDb,
     this.phaseDeg,
     this.vinRms,
     this.voutRms,
+    this.vinVpp,
+    this.voutVpp,
     this.thdPercent,
     this.measurements = const <String, double?>{},
     this.valid = true,
@@ -75,10 +84,16 @@ class AudioSweepPoint {
   });
 
   final double frequencyHz;
+
+  /// Generator amplitude setpoint in Vpp; set for amplitude-sweep points.
+  final double? amplitudeVpp;
+
   final double? gainDb;
   final double? phaseDeg;
   final double? vinRms;
   final double? voutRms;
+  final double? vinVpp;
+  final double? voutVpp;
 
   /// Output THD in percent, when the sweep requested it.
   final double? thdPercent;
@@ -93,25 +108,41 @@ class AudioSweepPoint {
   final String? note;
 }
 
-/// Result of a Bode/frequency sweep.
+/// Result of a Bode frequency or amplitude sweep.
 class AudioSweepData {
   const AudioSweepData({
     required this.points,
+    this.mode = AudioSweepMode.frequency,
     this.source = 'bode_sweep',
     this.configSummary,
   });
 
   final List<AudioSweepPoint> points;
+
+  /// Which measurement the points belong to.
+  final AudioSweepMode mode;
+
   final String source;
   final String? configSummary;
 }
 
 /// Parameters for requesting a new sweep from the host application.
+///
+/// A frequency sweep steps [startFrequencyHz]…[stopFrequencyHz] at the
+/// configured generator amplitude. An amplitude sweep keeps
+/// [sweepFrequencyHz] fixed and steps the generator
+/// [startAmplitudeVpp]…[stopAmplitudeVpp].
 class AudioSweepRequest {
   const AudioSweepRequest({
-    required this.startFrequencyHz,
-    required this.stopFrequencyHz,
-    required this.pointCount,
+    this.mode = AudioSweepMode.frequency,
+    this.startFrequencyHz = 20,
+    this.stopFrequencyHz = 20000,
+    this.pointCount = 20,
+    this.sweepFrequencyHz = 1000,
+    this.spacing = AudioSweepSpacing.logarithmic,
+    this.amplitudeSpacing = AudioSweepSpacing.linear,
+    this.startAmplitudeVpp = 1,
+    this.stopAmplitudeVpp = 10,
     this.measurePhase = false,
     this.measureThd = false,
     this.measurements = const <String>{},
@@ -123,9 +154,29 @@ class AudioSweepRequest {
     this.cancelToken,
   });
 
+  /// Measurement method: frequency or amplitude sweep.
+  final AudioSweepMode mode;
+
   final double startFrequencyHz;
   final double stopFrequencyHz;
+
+  /// Fixed generator frequency used by an amplitude sweep.
+  final double sweepFrequencyHz;
+
   final int pointCount;
+
+  /// Spacing of the frequency points.
+  final AudioSweepSpacing spacing;
+
+  /// Spacing of the amplitude points.
+  final AudioSweepSpacing amplitudeSpacing;
+
+  /// First generator amplitude of an amplitude sweep, in Vpp.
+  final double startAmplitudeVpp;
+
+  /// Last generator amplitude of an amplitude sweep, in Vpp.
+  final double stopAmplitudeVpp;
+
   final bool measurePhase;
 
   /// Whether THD is measured at every sweep point.
@@ -139,6 +190,9 @@ class AudioSweepRequest {
   final Set<String> measurements;
 
   /// Whether the current generator waveform, amplitude and offset stay.
+  ///
+  /// Applies to a frequency sweep only; an amplitude sweep always configures
+  /// the generator with the requested waveform, offset and amplitude range.
   final bool useCurrentGeneratorSettings;
 
   /// Generator waveform when the current settings are not kept.

@@ -237,6 +237,114 @@ MeasurementRequest applyStatedFrequencyRange(
   );
 }
 
+/// "0.1 Vpp to 10 Vpp" / "100 mV bis 2 V".
+final RegExp _voltageRangeBothUnits = RegExp(
+  r'(\d+(?:[.,]\d+)?)\s*(mv|v)\s*(?:pp)?\s*(?:-|–|—|bis|to|and|und)\s*'
+  r'(\d+(?:[.,]\d+)?)\s*(mv|v)\s*(?:pp)?',
+  caseSensitive: false,
+);
+
+/// "1-10 Vpp" / "1 bis 10 V" (shared unit).
+final RegExp _voltageRangeSharedUnit = RegExp(
+  r'(\d+(?:[.,]\d+)?)\s*(?:-|–|—|bis|to|and|und)\s*'
+  r'(\d+(?:[.,]\d+)?)\s*(mv|v)\s*(?:pp)?',
+  caseSensitive: false,
+);
+
+/// Fills the stated amplitude range and fixed frequency of an amplitude sweep.
+///
+/// The PlannerAgent model is supposed to fill `knownParameters`, but a small
+/// model can omit a clearly stated Vpp range. This pass reads the original
+/// request text so the sweep keeps the requested start and stop amplitude
+/// instead of asking for a single amplitude.
+MeasurementRequest applyStatedAmplitudeRange(
+  MeasurementRequest request,
+  String originalText,
+) {
+  if (!request.measurements.contains('audio.amplitude_sweep')) {
+    return request;
+  }
+  final known = Map<String, Object?>.of(request.knownParameters);
+  final text = '$originalText ${request.goal}';
+  var changed = false;
+
+  final range = _parseVoltageRange(text);
+  if (range != null) {
+    if (!known.containsKey(PlannerKeys.startAmplitudeVpp)) {
+      known[PlannerKeys.startAmplitudeVpp] = range.start;
+      changed = true;
+    }
+    if (!known.containsKey(PlannerKeys.stopAmplitudeVpp)) {
+      known[PlannerKeys.stopAmplitudeVpp] = range.stop;
+      changed = true;
+    }
+  }
+
+  final steps = _statedPointCount(known, text);
+  if (steps != null && !known.containsKey(PlannerKeys.pointCount)) {
+    known[PlannerKeys.pointCount] = steps;
+    changed = true;
+  }
+
+  if (_thdHint.hasMatch(text)) {
+    if (!known.containsKey('measureThd')) {
+      known['measureThd'] = true;
+      changed = true;
+    }
+    final metrics = detectSweepMeasurements(text);
+    if (metrics.isNotEmpty && !known.containsKey('sweepMeasurements')) {
+      known['sweepMeasurements'] = metrics.toList()..sort();
+      changed = true;
+    }
+  }
+
+  if (!known.containsKey(PlannerKeys.frequencyHz)) {
+    final single = _singleWithContext.firstMatch(text);
+    if (single != null) {
+      final frequency =
+          _parseValue(single.group(1)!) * _multiplier(single.group(2)!);
+      if (frequency.isFinite && frequency > 0) {
+        known[PlannerKeys.frequencyHz] = frequency;
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) return request;
+  return MeasurementRequest(
+    goal: request.goal,
+    measurements: request.measurements,
+    knownParameters: known,
+    safetyHints: request.safetyHints,
+    classification: request.classification,
+    stateRef: request.stateRef,
+    answers: request.answers,
+  );
+}
+
+({double start, double stop})? _parseVoltageRange(String text) {
+  final bothUnits = _voltageRangeBothUnits.firstMatch(text);
+  if (bothUnits != null) {
+    final first =
+        _parseValue(bothUnits.group(1)!) *
+        _voltageMultiplier(bothUnits.group(2)!);
+    final second =
+        _parseValue(bothUnits.group(3)!) *
+        _voltageMultiplier(bothUnits.group(4)!);
+    return (start: math.min(first, second), stop: math.max(first, second));
+  }
+  final sharedUnit = _voltageRangeSharedUnit.firstMatch(text);
+  if (sharedUnit != null) {
+    final unit = _voltageMultiplier(sharedUnit.group(3)!);
+    final first = _parseValue(sharedUnit.group(1)!) * unit;
+    final second = _parseValue(sharedUnit.group(2)!) * unit;
+    return (start: math.min(first, second), stop: math.max(first, second));
+  }
+  return null;
+}
+
+double _voltageMultiplier(String unit) => unit.toLowerCase() == 'mv' ? 1e-3 : 1;
+
 ({double start, double stop})? _statedFrequencyRange(
   Map<String, Object?> known,
   String text,

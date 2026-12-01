@@ -16,6 +16,7 @@ Use this skill before a generator-driven audio measurement or any scope or gener
   - When the request or plan says generator settings mode `current`, pass useCurrentSettings true and omit waveform, amplitudeVpp and offsetV.
   - When it says `configure`, pass useCurrentSettings false with the listed waveform, amplitudeVpp and offsetV; never substitute a default 1 Vpp or the current device state.
   - An APPROVED PLAN GENERATOR SETTINGS block in the request is binding: pass its mode, waveform, amplitudeVpp, offsetV and generatorChannel exactly.
-- After a Bode sweep the application restores the previous generator waveform, frequency, amplitude and offset and leaves both outputs off. Do not send additional generator commands or a restore step after the sweep; submit the result immediately.
+- After a Bode sweep the application restores the previous generator waveform, frequency, amplitude and offset and leaves both outputs off. This applies to a frequency sweep and to an amplitude sweep. Do not send additional generator commands or a restore step after the sweep; submit the result immediately.
+- An amplitude sweep always configures the generator itself: pass the fixed frequency, the start and stop amplitude in Vpp, the waveform and the offset. The amplitude range must stay exactly as requested; the application configures the generator, switches its output on, runs Auto Setup (ASET) and restores the previous state afterwards.
 - Make only the changes the measurement needs. Restore the previous scope/generator state after the measurement when practical. Never enable an output merely because it seems useful.
 - If the load, signal parameters or connection state are unknown, do not claim that a change is safe; submit needsInput.

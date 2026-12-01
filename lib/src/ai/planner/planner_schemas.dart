@@ -43,7 +43,9 @@ Map<String, dynamic> buildPlanMeasurementSchema(PlannerCatalog catalog) {
             'Exact catalog ids for the requested quantities. Catalog: '
             '${_catalogLine(catalog)}. Use audio.frequency_response for a '
             'frequency response, Bode sweep, gain/phase curve, -3 dB cutoff, '
-            'corner frequency or bandwidth. For a quantity that is not in the '
+            'corner frequency or bandwidth. Use audio.amplitude_sweep for a '
+            'gain, level or THD sweep over a stated generator amplitude range '
+            'at a fixed frequency. For a quantity that is not in the '
             'catalog, use "other:<short name>". Never invent ids.',
       },
       'knownParameters': <String, dynamic>{

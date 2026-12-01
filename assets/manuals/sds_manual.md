@@ -1956,9 +1956,16 @@ Example questions:
 
 #### Audio Measurements
 
-Audio-specific requests are delegated to an AudioAgent sub-agent. This covers level, RMS/peak, clipping, DC offset, THD, THD+N, SINAD, harmonics, intermodulation, distortion, SNR, noise floor, crest factor, hum, interference, spectral peaks, bandwidth, rise/fall time, phase, delay, transients, dropout, stability, crosstalk, dynamic range, gain, frequency response, phase response, group delay, sweeps and coherence.
+Audio-specific requests are delegated to an AudioAgent sub-agent. This covers level, RMS/peak, clipping, DC offset, THD, THD+N, SINAD, harmonics, intermodulation,
+distortion, SNR, noise floor, crest factor, hum, interference, spectral peaks, bandwidth, rise/fall time, phase, delay, transients, dropout, stability, crosstalk,
+dynamic range, gain, frequency response, phase response, group delay, frequency and amplitude sweeps and coherence.
 
 A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects the sweep bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at every point: THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, phase, delay, gain and the fundamental frequency. The assistant reports every requested value for every frequency together with the gain values.
+
+A request that states an amplitude range at a fixed frequency (for example “0.1 Vpp to 10 Vpp at 1 kHz in 10 steps”) is planned as an amplitude sweep.
+The planner form collects the fixed frequency, the start and stop generator amplitude and the number of points. The assistant reports the gain and, when
+requested, THD for every amplitude, together with the gain variation, the 1 dB compression point and the overall trend. The input is measured on CH1 and the
+device output on CH2.
 
 The AudioAgent runs the measurements the user requested and the necessary oscilloscope/generator setup without a separate permission question; the measurement request authorizes them. For a planned measurement, the user approves the plan once and the assistant then runs every step and the follow-up measurements needed to reach the result without asking again. Signal-generator changes still use the consent panel described under [Signal Generator Commands](#signal-generator-commands). The structured result is returned to the Waveform AI, which presents the summary and measurement values in the user's language. Canceling the assistant request stops the audio analysis and a running Bode sweep immediately. Several sweep-based measurements within one request share a single Bode sweep.
 

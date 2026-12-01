@@ -56,6 +56,7 @@ const List<String> audioToolNames = [
   'measure_phase_response',
   'measure_group_delay',
   'analyze_frequency_sweep',
+  'measure_amplitude_sweep',
   'measure_coherence',
 ];
 
