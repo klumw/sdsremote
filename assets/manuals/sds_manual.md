@@ -440,7 +440,10 @@ The chat window consists of:
 
 * **Message Area** — A scrollable conversation history. User messages appear right-aligned in cyan bubbles. AI responses appear left-aligned with gray backgrounds. The area auto-scrolls as new content arrives.
 * **Streaming Indicator** — While the AI is generating a response, a pulsing cyan cursor (`▊`) might appear at the end of the message, indicating more content is coming.
-* **Input Field** — A text field at the bottom for typing messages. Press **Enter** to send (Shift+Enter for newline is not supported — text wraps automatically). Press **Arrow Up** to load the previous input into the field, and **Arrow Down** to move back towards newer inputs and finally to the draft that was in the field before browsing. Every AI chat window in the application browses its own input history this way; modifier keys keep their normal behavior.
+* **Input Field** — A text field at the bottom for typing messages. Press **Enter** to send the message, **Shift+Enter** to start a new line.
+  The field grows with the text up to six lines and then scrolls. Press **Arrow Up** to load the previous input into the field, and **Arrow Down** to move back
+  towards newer inputs and finally to the draft that was in the field before browsing. Every AI chat window in the application browses its own input history
+  this way; modifier keys keep their normal behavior.
 * **Capture Commands** — In the Waveform and Control Panel assistants, the short commands `record`, `update` and `snapshot` request fresh data without a model round trip.
 * **Send Button** — A paper-plane icon to the right of the input field. Disabled while the AI is generating a response.
 * **Stop Button** — While the AI is generating a response, the send button changes to a square stop button.  

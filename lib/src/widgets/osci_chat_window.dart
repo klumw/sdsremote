@@ -359,6 +359,35 @@ class _ChatWindowState extends State<ChatWindow> {
     launchUrl(Uri.parse(href), mode: LaunchMode.externalApplication);
   }
 
+  /// Sends on Enter and inserts a newline on Shift+Enter.
+  ///
+  /// The engine offers every keystroke to the framework before it reaches the
+  /// text input. Consuming plain Enter here therefore sends the message
+  /// without inserting a newline first. Shift+Enter, modifier combinations
+  /// and Enter that confirms an active IME composition stay unhandled, so the
+  /// multiline text field receives them and inserts the newline.
+  KeyEventResult _handleInputKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isShiftPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (_chatController.value.composing.isValid) {
+      return KeyEventResult.ignored;
+    }
+    _sendChatMessage();
+    return KeyEventResult.handled;
+  }
+
   void _sendChatMessage() {
     final text = _chatController.text.trim();
     if (text.isEmpty || widget.isChatting || !widget.isInitialized) return;
@@ -488,23 +517,35 @@ class _ChatWindowState extends State<ChatWindow> {
                         ),
                       ],
                     ),
-                    child: TextField(
-                      controller: _chatController,
-                      focusNode: _chatFocusNode,
-                      decoration: InputDecoration(
-                        hintText: widget.hintText,
-                        hintStyle: const TextStyle(
-                          color: Colors.white38,
-                          fontSize: 14,
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onKeyEvent: _handleInputKey,
+                      child: TextField(
+                        controller: _chatController,
+                        focusNode: _chatFocusNode,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
+                        minLines: 1,
+                        maxLines: 6,
+                        decoration: InputDecoration(
+                          hintText: widget.hintText,
+                          hintStyle: const TextStyle(
+                            color: Colors.white38,
+                            fontSize: 14,
+                          ),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
                         ),
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 14,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
                         ),
+                        onSubmitted: (_) => _sendChatMessage(),
                       ),
-                      style: const TextStyle(color: Colors.white, fontSize: 15),
-                      onSubmitted: (_) => _sendChatMessage(),
                     ),
                   ),
                 ),
