@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../ai/skills/skill.dart';
 import '../ai/skills/skills_controller.dart';
 import 'section_frame.dart';
+import 'skill_editor_dialog.dart';
 
 /// Opens the skill manager dialog.
 Future<void> showSkillManagerDialog(
@@ -20,8 +21,9 @@ Future<void> showSkillManagerDialog(
 /// Lets the user inspect and enable or disable the loaded AI skills.
 ///
 /// The skill system itself is always enabled. The source filter narrows the
-/// list to bundled skills, user skills or all skills; the switch on each row
-/// still enables or disables that individual skill.
+/// list to bundled skills, user skills or all skills; the scope filter narrows
+/// it to one scope (global or a single agent); the switch on each row still
+/// enables or disables that individual skill.
 class SkillManagerDialog extends StatefulWidget {
   const SkillManagerDialog({super.key, required this.controller});
 
@@ -43,8 +45,9 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
   SkillsController get controller => widget.controller;
 
   _SkillSourceFilter _sourceFilter = _SkillSourceFilter.all;
+  String? _scopeFilter;
 
-  bool _matchesFilter(Skill skill) {
+  bool _matchesSource(Skill skill) {
     switch (_sourceFilter) {
       case _SkillSourceFilter.all:
         return true;
@@ -55,9 +58,14 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
     }
   }
 
-  List<String> _visibleScopes() {
+  bool _matchesFilter(Skill skill, String? scopeFilter) {
+    if (!_matchesSource(skill)) return false;
+    return scopeFilter == null || skill.scope == scopeFilter;
+  }
+
+  List<String> _scopesForSourceFilter() {
     return controller.scopes
-        .where((scope) => controller.skillsForScope(scope).any(_matchesFilter))
+        .where((scope) => controller.skillsForScope(scope).any(_matchesSource))
         .toList(growable: false);
   }
 
@@ -145,20 +153,32 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
 
   Widget _buildBody(BuildContext context) {
     final allSkills = controller.registry.allSkills;
-    final scopes = _visibleScopes();
-    final visibleCount = allSkills.where(_matchesFilter).length;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _section(
+    final scopes = _scopesForSourceFilter();
+    final scopeFilter = scopes.contains(_scopeFilter) ? _scopeFilter : null;
+    final visibleCount = allSkills
+        .where((skill) => _matchesFilter(skill, scopeFilter))
+        .length;
+    final visibleScopes = scopes
+        .where(
+          (scope) => controller
+              .skillsForScope(scope)
+              .any((skill) => _matchesFilter(skill, scopeFilter)),
+        )
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+          child: _section(
             'Skills',
             Row(
               children: [
                 const Icon(Icons.filter_list, color: Colors.white54, size: 16),
                 const SizedBox(width: 6),
                 _buildSourceFilter(),
+                const SizedBox(width: 10),
+                _buildScopeFilter(scopes, scopeFilter),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -171,55 +191,61 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
                   label: 'RELOAD',
                   onPressed: () => unawaited(controller.reload()),
                 ),
-                const SizedBox(width: 8),
-                _buildActionButton(
-                  icon: Icons.folder_open,
-                  label: 'OPEN FOLDER',
-                  onPressed: () =>
-                      unawaited(controller.openUserSkillsDirectory()),
-                ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
-          _buildPathHint(),
-          if (controller.lastError != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              controller.lastError!,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildPathHint(),
+                if (controller.lastError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    controller.lastError!,
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                if (controller.registry.warnings.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '${controller.registry.warnings.length} skill folder(s) '
+                    'were skipped. See the application log for details.',
+                    style: const TextStyle(
+                      color: Colors.orangeAccent,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                if (allSkills.isEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No skills found. Add a folder with a SKILL.md file below '
+                    'the skills directory, then press RELOAD.',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ] else if (visibleScopes.isEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No skills match the filter.',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ] else
+                  for (final scope in visibleScopes) ...[
+                    const SizedBox(height: 10),
+                    _buildScopeSection(scope, scopeFilter),
+                  ],
+              ],
             ),
-          ],
-          if (controller.registry.warnings.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              '${controller.registry.warnings.length} skill folder(s) were '
-              'skipped. See the application log for details.',
-              style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
-            ),
-          ],
-          if (allSkills.isEmpty) ...[
-            const SizedBox(height: 16),
-            const Text(
-              'No skills found. Add a folder with a SKILL.md file below the '
-              'skills directory, then press RELOAD.',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-          ] else if (scopes.isEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              _sourceFilter == _SkillSourceFilter.bundled
-                  ? 'No bundled skills match the filter.'
-                  : 'No user skills match the filter.',
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-          ] else
-            for (final scope in scopes) ...[
-              const SizedBox(height: 10),
-              _buildScopeSection(scope),
-            ],
-        ],
-      ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -265,8 +291,49 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
           ],
           onChanged: (value) {
             if (value == null) return;
-            setState(() => _sourceFilter = value);
+            setState(() {
+              _sourceFilter = value;
+              if (!_scopesForSourceFilter().contains(_scopeFilter)) {
+                _scopeFilter = null;
+              }
+            });
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScopeFilter(List<String> scopes, String? scopeFilter) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: _surface,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: _line),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String?>(
+          key: const ValueKey('skills-scope-filter'),
+          value: scopeFilter,
+          dropdownColor: _surface,
+          borderRadius: BorderRadius.circular(6),
+          iconEnabledColor: Colors.cyanAccent,
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+          items: <DropdownMenuItem<String?>>[
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('All Skills', key: ValueKey('skills-scope-all')),
+            ),
+            for (final scope in scopes)
+              DropdownMenuItem<String?>(
+                value: scope,
+                child: Text(
+                  _scopeLabel(scope),
+                  key: ValueKey('skills-scope-$scope'),
+                ),
+              ),
+          ],
+          onChanged: (value) => setState(() => _scopeFilter = value),
         ),
       ),
     );
@@ -289,10 +356,10 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
     );
   }
 
-  Widget _buildScopeSection(String scope) {
+  Widget _buildScopeSection(String scope, String? scopeFilter) {
     final skills = controller
         .skillsForScope(scope)
-        .where(_matchesFilter)
+        .where((skill) => _matchesFilter(skill, scopeFilter))
         .toList(growable: false);
     return _section(
       _scopeLabel(scope),
@@ -359,7 +426,52 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
             ],
           ),
         ),
+        if (skill.source == SkillSource.user) ...[
+          const SizedBox(width: 8),
+          _buildRowIconButton(
+            key: ValueKey('skill-edit-${skill.key}'),
+            tooltip: 'Edit skill',
+            icon: Icons.edit_outlined,
+            color: Colors.cyanAccent,
+            onPressed: () =>
+                unawaited(showSkillEditorDialog(context, controller, skill)),
+          ),
+          const SizedBox(width: 4),
+          _buildRowIconButton(
+            key: ValueKey('skill-delete-${skill.key}'),
+            tooltip: 'Delete skill',
+            icon: Icons.delete_outline,
+            color: Colors.redAccent,
+            onPressed: () =>
+                unawaited(showDeleteSkillDialog(context, controller, skill)),
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _buildRowIconButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onPressed,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: _surface,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: _line),
+      ),
+      child: IconButton(
+        key: key,
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 16, color: color),
+        constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+      ),
     );
   }
 

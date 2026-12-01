@@ -9,6 +9,7 @@ import '../../app/app_preferences.dart';
 import '../../core/logger.dart';
 import 'example_skill.dart';
 import 'skill.dart';
+import 'skill_parser.dart';
 import 'skill_prompt.dart';
 import 'skill_registry.dart';
 import 'skill_tools.dart';
@@ -26,10 +27,17 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
   static final SkillsController instance = SkillsController._();
 
   /// Creates a controller with a prepared registry for widget tests.
+  ///
+  /// [userSkillsDirectory] overrides the user skills root so tests can use a
+  /// temporary directory instead of the application data folder.
   @visibleForTesting
-  factory SkillsController.forTesting({SkillRegistry? registry}) {
+  factory SkillsController.forTesting({
+    SkillRegistry? registry,
+    Directory? userSkillsDirectory,
+  }) {
     final controller = SkillsController._();
     controller._registry = registry ?? SkillRegistry.empty();
+    controller._userSkillsDirectoryOverride = userSkillsDirectory;
     controller._initialized = true;
     return controller;
   }
@@ -38,6 +46,7 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
 
   SkillRegistry _registry = SkillRegistry.empty();
   Set<String> _disabledSkillKeys = <String>{};
+  Directory? _userSkillsDirectoryOverride;
   bool _initialized = false;
   String? _lastError;
   Future<void>? _initialization;
@@ -53,7 +62,8 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
   SkillRegistry get registry => _registry;
 
   /// Directory where users add their own skills.
-  Directory get userSkillsDirectory => AppPaths.skillsDirectory;
+  Directory get userSkillsDirectory =>
+      _userSkillsDirectoryOverride ?? AppPaths.skillsDirectory;
 
   /// Loads preferences and skills and installs the provider.
   Future<void> initialize() => _initialization ??= _initialize();
@@ -139,30 +149,55 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
     );
   }
 
-  /// Opens the user skills directory in the system file manager.
-  Future<void> openUserSkillsDirectory() async {
-    final directory = userSkillsDirectory;
-    try {
-      await AppPaths.ensureDirectoryExists(directory);
-      if (Platform.isLinux) {
-        await Process.start('xdg-open', <String>[
-          directory.path,
-        ], mode: ProcessStartMode.detached);
-      } else if (Platform.isWindows) {
-        await Process.start('explorer', <String>[
-          directory.path,
-        ], mode: ProcessStartMode.detached);
-      } else if (Platform.isMacOS) {
-        await Process.start('open', <String>[
-          directory.path,
-        ], mode: ProcessStartMode.detached);
-      }
-    } catch (error) {
-      await AppLogger(
-        agentName: 'Skills',
-        toolName: 'openDirectory',
-      ).error('Could not open ${directory.path}: $error');
+  /// Reads the raw `SKILL.md` content of a user skill.
+  Future<String> readUserSkillContent(Skill skill) =>
+      _userSkillFile(skill).readAsString();
+
+  /// Validates and saves [content] as the `SKILL.md` of a user skill.
+  ///
+  /// Throws a [SkillFormatException] when [content] does not form a valid
+  /// skill, and a [StateError] when [skill] is not a user skill inside the
+  /// user skills directory. The registry is reloaded after a successful save.
+  Future<void> saveUserSkill(Skill skill, String content) async {
+    final file = _userSkillFile(skill);
+    SkillParser.parse(
+      content: content,
+      id: skill.id,
+      scope: skill.scope,
+      source: SkillSource.user,
+      location: file.path,
+    );
+    await file.writeAsString(content, flush: true);
+    await reload();
+  }
+
+  /// Deletes the folder of a user skill and reloads the registry.
+  ///
+  /// The folder contains `SKILL.md` and the skill resources. Throws a
+  /// [StateError] when [skill] is not a user skill inside the user skills
+  /// directory.
+  Future<void> deleteUserSkill(Skill skill) async {
+    final directory = _userSkillFile(skill).parent;
+    if (await directory.exists()) {
+      await directory.delete(recursive: true);
     }
+    await reload();
+  }
+
+  File _userSkillFile(Skill skill) {
+    if (skill.source != SkillSource.user) {
+      throw StateError('Skill "${skill.key}" is not a user skill.');
+    }
+    final separator = Platform.pathSeparator;
+    final expected =
+        '${userSkillsDirectory.absolute.path}$separator${skill.scope}'
+        '$separator${skill.id}${separator}SKILL.md';
+    if (File(skill.location).absolute.path != expected) {
+      throw StateError(
+        'Skill "${skill.key}" is outside the user skills directory.',
+      );
+    }
+    return File(expected);
   }
 
   List<Skill> _skillsForAgent(String? agentKey) {
@@ -174,7 +209,9 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
 
   Future<void> _loadRegistry() async {
     try {
-      _registry = await SkillRegistry.load();
+      _registry = await SkillRegistry.load(
+        userSkillsDirectory: userSkillsDirectory,
+      );
       _lastError = null;
       for (final warning in _registry.warnings) {
         await AppLogger(agentName: 'Skills', toolName: 'load').warning(warning);

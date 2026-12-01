@@ -102,12 +102,19 @@ class SkillRegistry {
   }
 
   /// Loads bundled and user skills.
-  static Future<SkillRegistry> load() async {
+  ///
+  /// [userSkillsDirectory] overrides the user skills root, which lets tests
+  /// load user skills from a temporary directory.
+  static Future<SkillRegistry> load({Directory? userSkillsDirectory}) async {
     final warnings = <String>[];
     final merged = <String, Map<String, Skill>>{};
 
     await _loadBundled(merged, warnings);
-    await _loadUser(merged, warnings);
+    await _loadUser(
+      userSkillsDirectory ?? AppPaths.skillsDirectory,
+      merged,
+      warnings,
+    );
 
     final byScope = <String, List<Skill>>{};
     for (final entry in merged.entries) {
@@ -209,10 +216,10 @@ class SkillRegistry {
   }
 
   static Future<void> _loadUser(
+    Directory root,
     Map<String, Map<String, Skill>> merged,
     List<String> warnings,
   ) async {
-    final root = AppPaths.skillsDirectory;
     if (!await root.exists()) return;
 
     final List<FileSystemEntity> entities;

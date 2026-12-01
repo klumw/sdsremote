@@ -681,10 +681,14 @@ example is listed and switched on like any other skill, so you can also switch i
 Open **Settings**, click **AI CONFIGURATION**, then click **MANAGE SKILLS** in the Skills section. The skill manager shows
 every loaded skill grouped by scope, including the [example skill](#example-skill) in your user skills folder:
 
-* The switch at the top enables or disables all skills.
+* The source filter lists **All skills**, **Bundled** or **User** skills.
+* The scope filter next to it lists **All Skills**, **Global** or one assistant such as **Audio Agent** or **Waveform Agent**.
+  The counter shows how many skills match the two filters.
 * Each skill has its own switch.
 * **RELOAD** re-reads the skill folders after you edit or add files.
-* **OPEN FOLDER** opens your user skills directory.
+* User skills have an edit and a delete icon next to their switch; bundled skills have no such icons.
+  The editor shows the whole `SKILL.md` file and checks the format on **SAVE**. The delete icon asks for confirmation and then
+  removes the skill folder with its resources from the user skills folder.
 
 Skill settings are saved in `preferences/preferences.json`. Start a new chat after changing skills so previous
 tool results are not replayed without their skill tools. Loading a skill counts as a normal tool call and uses
