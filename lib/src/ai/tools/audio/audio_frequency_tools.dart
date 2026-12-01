@@ -51,7 +51,9 @@ Tool<Map<String, dynamic>> _measureFrequencySeries(
         'list of frequencies. The host switches the generator output on, runs '
         'Auto Setup (ASET) on the oscilloscope, adjusts the scope timebase and '
         'vertical scale for each point, restores the previous settings '
-        'afterwards and turns the generator output off. '
+        'afterwards and turns the generator output off. This is a level '
+        'measurement only: never use it for THD, THD+N or harmonic analysis; '
+        'measure THD at each frequency with measure_thd instead. '
         'Use it when the user names several discrete frequencies. Do not use it '
         'for a continuous frequency response or Bode sweep; use '
         'measure_frequency_response for that.',

@@ -14,6 +14,7 @@ class PlannerConfig {
     this.maxFormQuestions = hardMaxFormQuestions,
     this.maxFormRounds = 3,
     this.maxStepsPerSubAgent = 2,
+    this.maxSequenceSteps = 10,
     this.maxChannels = 4,
     this.callLimitMargin = 4,
     this.totalToolCallBudget = 60,
@@ -41,6 +42,12 @@ class PlannerConfig {
 
   /// Maximum number of steps per executing sub-agent.
   final int maxStepsPerSubAgent;
+
+  /// Maximum number of values in one expanded measurement sequence.
+  ///
+  /// A sequence such as THD at 0.1, 0.2 and 0.3 Vpp becomes one plan step per
+  /// value. The logical sequence counts as one sub-agent step.
+  final int maxSequenceSteps;
 
   /// Maximum number of distinct scope channels in one plan.
   final int maxChannels;
@@ -96,6 +103,9 @@ class PlannerConfig {
     if (maxStepsPerSubAgent < 1) {
       errors.add('maxStepsPerSubAgent must be positive.');
     }
+    if (maxSequenceSteps < 1) {
+      errors.add('maxSequenceSteps must be positive.');
+    }
     if (maxChannels < 1 || maxChannels > 4) {
       errors.add('maxChannels must be between 1 and 4.');
     }
@@ -141,6 +151,7 @@ abstract final class PlannerKeys {
   static const String frequenciesHz = 'frequenciesHz';
   static const String seriesQuantity = 'seriesQuantity';
   static const String amplitudeVpp = 'amplitudeVpp';
+  static const String amplitudesVpp = 'amplitudesVpp';
   static const String offsetV = 'offsetV';
   static const String dutyPercent = 'dutyPercent';
   static const String phaseDeg = 'phaseDeg';

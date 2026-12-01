@@ -45,8 +45,11 @@ Map<String, dynamic> buildPlanMeasurementSchema(PlannerCatalog catalog) {
             'frequency response, Bode sweep, gain/phase curve, -3 dB cutoff, '
             'corner frequency or bandwidth. Use audio.amplitude_sweep for a '
             'gain, level or THD sweep over a stated generator amplitude range '
-            'at a fixed frequency. For a quantity that is not in the '
-            'catalog, use "other:<short name>". Never invent ids.',
+            'at a fixed frequency. Use audio.thd_amplitude_series for THD at '
+            'an explicit list of generator amplitudes at one fixed frequency. '
+            'Use audio.thd_frequency_series for THD at an explicit list of '
+            'generator frequencies at one amplitude. For a quantity that is '
+            'not in the catalog, use "other:<short name>". Never invent ids.',
       },
       'knownParameters': <String, dynamic>{
         'type': 'object',

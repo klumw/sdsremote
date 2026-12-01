@@ -22,10 +22,16 @@ Tool<Map<String, dynamic>> createExecutePlanTool({
         'failed, cancelled or unknown_plan. Relay awaiting_* questions to the '
         'user and call again with approve true only after an explicit yes. '
         'Manual setup steps are informational and already covered by the plan '
-        'approval; the executor completes them without a separate prompt. On '
-        'completed present the step results faithfully. On failed present the '
-        'error and the remaining steps. Never claim a step result the tool did '
-        'not return.',
+        'approval; the executor completes them without a separate prompt. A '
+        'measurement sequence is executed step by step and supervised by the '
+        'execution monitor. When steps ran, the result also contains '
+        '`execution` (monitor status and per-step checks), '
+        '`mergedMeasurements` (every extracted value) and `formattedAnswer` '
+        '(a deterministic Markdown table). Present `formattedAnswer` '
+        'faithfully and name missing values from `execution.incompleteSteps` '
+        'or `warnings`; never merge, recalculate or drop a value yourself. On '
+        'failed present the error, the remaining steps and any partial '
+        'formattedAnswer. Never claim a step result the tool did not return.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'additionalProperties': false,

@@ -51,6 +51,18 @@ class AudioAgent {
 
   bool _isThdRequested() => _requestedMeasurements().contains('thdPercent');
 
+  /// Whether the request explicitly asks for a level (Vpp/Vrms) measurement
+  /// that legitimately uses the host-managed level series.
+  ///
+  /// The generator amplitude in a THD step also mentions Vpp; only the words
+  /// level/pegel identify a level measurement here.
+  bool _isLevelRequested() {
+    return RegExp(
+      r'\b(level|pegel)\b',
+      caseSensitive: false,
+    ).hasMatch(_currentRequest);
+  }
+
   /// Parses all predefined sweep measurements named by the current request.
   ///
   /// The tool arguments stay authoritative, but this makes the requested
@@ -429,6 +441,22 @@ class AudioAgent {
       inputSchema: tool.inputSchema,
       onCall: (args) async {
         if (_analysisCancelled) return _cancelledToolResult();
+        // The host-managed level series switches the generator output off when
+        // it finishes. It cannot measure THD, and calling it in a THD-only
+        // request leaves the following measure_thd running with the output off.
+        if (tool.name == 'measure_frequency_series' &&
+            _isThdRequested() &&
+            !_isLevelRequested()) {
+          final blocked = <String, dynamic>{
+            'error_code': 'SERIES_LEVEL_ONLY',
+            'error':
+                'measure_frequency_series measures only Vpp or Vrms levels and '
+                'switches the generator output off afterwards; it cannot '
+                'measure THD. Measure THD with measure_thd at each frequency.',
+          };
+          _partialResults.add({'tool': tool.name, 'result': blocked});
+          return blocked;
+        }
         final result = await tool.onCall(args);
         if (result is Map<String, dynamic>) {
           _partialResults.add({'tool': tool.name, 'result': result});

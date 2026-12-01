@@ -51,6 +51,7 @@ enum PlanAgent {
 /// Kind of work performed by one plan step.
 enum ActionStepKind {
   manual('manual'),
+  enableGenerator('enable_generator'),
   configureGenerator('configure_generator'),
   configureScope('configure_scope'),
   measure('measure'),
@@ -68,7 +69,8 @@ enum ActionStepKind {
     }
     throw PlannerFormatException(
       'kind',
-      'manual|configure_generator|configure_scope|measure|read|teardown',
+      'manual|enable_generator|configure_generator|configure_scope|measure|'
+          'read|teardown',
       value,
     );
   }
@@ -209,6 +211,13 @@ class ActionStep {
     required this.expectedOutput,
     required this.estimatedToolCalls,
     this.focus,
+    this.sequenceKey,
+    this.sequenceValue,
+    this.sequenceIndex,
+    this.sequenceCount,
+    this.sequenceGroupId,
+    this.expectedMetrics = const <String>[],
+    this.usesGenerator = false,
   });
 
   /// Unique id inside the plan.
@@ -240,6 +249,43 @@ class ActionStep {
 
   /// Upper estimate of tool calls inside the executing sub-agent.
   final int estimatedToolCalls;
+
+  /// Parameter key whose list value this step represents, if any.
+  ///
+  /// A sequence expands one recipe step into one plan step per value, so the
+  /// plan lists every individual measurement before execution.
+  final String? sequenceKey;
+
+  /// The single sequence value measured by this step.
+  final Object? sequenceValue;
+
+  /// Zero-based position of this step inside its sequence.
+  final int? sequenceIndex;
+
+  /// Number of steps in the sequence.
+  final int? sequenceCount;
+
+  /// Id of the logical step this sequence item belongs to.
+  ///
+  /// All items of one sequence share this id. It keeps the per-sub-agent step
+  /// budget at one logical step while the plan still contains every item.
+  final String? sequenceGroupId;
+
+  /// Metric names the executing sub-agent must return for this step.
+  ///
+  /// The execution monitor marks the step incomplete when a result does not
+  /// contain one of these metrics.
+  final List<String> expectedMetrics;
+
+  /// Whether this step needs the signal generator.
+  ///
+  /// The Waveform Agent switches the generator output on and verifies it
+  /// before dispatching such a measurement step, even when a previous step
+  /// switched it off.
+  final bool usesGenerator;
+
+  /// Whether the step is part of an expanded measurement sequence.
+  bool get isSequenceItem => sequenceGroupId != null;
 
   factory ActionStep.fromMap(Map<String, dynamic> map, String field) {
     final rawParameters = optionalJsonMap(
@@ -280,6 +326,31 @@ class ActionStep {
             '$field.estimatedToolCalls',
           ) ??
           1,
+      sequenceKey: optionalJsonString(map['sequenceKey'], '$field.sequenceKey'),
+      sequenceValue: map.containsKey('sequenceValue')
+          ? jsonSafe(map['sequenceValue'], '$field.sequenceValue')
+          : null,
+      sequenceIndex: optionalJsonInt(
+        map['sequenceIndex'],
+        '$field.sequenceIndex',
+      ),
+      sequenceCount: optionalJsonInt(
+        map['sequenceCount'],
+        '$field.sequenceCount',
+      ),
+      sequenceGroupId: optionalJsonString(
+        map['sequenceGroupId'],
+        '$field.sequenceGroupId',
+      ),
+      expectedMetrics:
+          optionalJsonStringList(
+            map['expectedMetrics'],
+            '$field.expectedMetrics',
+          ) ??
+          const <String>[],
+      usesGenerator:
+          optionalJsonBool(map['usesGenerator'], '$field.usesGenerator') ??
+          false,
     );
   }
 
@@ -296,6 +367,13 @@ class ActionStep {
     'requiresUserConfirmation': requiresUserConfirmation,
     'expectedOutput': expectedOutput,
     'estimatedToolCalls': estimatedToolCalls,
+    if (sequenceKey != null) 'sequenceKey': sequenceKey,
+    if (sequenceValue != null) 'sequenceValue': sequenceValue,
+    if (sequenceIndex != null) 'sequenceIndex': sequenceIndex,
+    if (sequenceCount != null) 'sequenceCount': sequenceCount,
+    if (sequenceGroupId != null) 'sequenceGroupId': sequenceGroupId,
+    if (expectedMetrics.isNotEmpty) 'expectedMetrics': expectedMetrics,
+    if (usesGenerator) 'usesGenerator': true,
   };
 }
 
@@ -627,10 +705,35 @@ class ActionPlan {
       errors.add('The step dependency graph contains a cycle.');
     }
 
-    final counts = <PlanAgent, int>{};
+    final sequenceGroups = <String, int>{};
     for (final step in steps) {
-      if (step.agent == PlanAgent.user) continue;
-      counts.update(step.agent, (value) => value + 1, ifAbsent: () => 1);
+      final group = step.sequenceGroupId;
+      if (group == null) {
+        if (step.sequenceValue != null || step.sequenceIndex != null) {
+          errors.add(
+            'Step "${step.id}" has sequence metadata without a sequence group.',
+          );
+        }
+        continue;
+      }
+      if (step.sequenceValue == null) {
+        errors.add('Step "${step.id}" has no sequence value.');
+      }
+      sequenceGroups.update(group, (value) => value + 1, ifAbsent: () => 1);
+    }
+
+    final counts = <PlanAgent, int>{};
+    final logicalIds = <PlanAgent, Set<String>>{};
+    for (final step in steps) {
+      if (step.agent == PlanAgent.user ||
+          step.kind == ActionStepKind.enableGenerator) {
+        continue;
+      }
+      final logicalId = step.sequenceGroupId ?? step.id;
+      final ids = logicalIds.putIfAbsent(step.agent, () => <String>{});
+      if (ids.add(logicalId)) {
+        counts.update(step.agent, (value) => value + 1, ifAbsent: () => 1);
+      }
     }
     for (final entry in counts.entries) {
       if (entry.value > maxStepsPerSubAgent) {

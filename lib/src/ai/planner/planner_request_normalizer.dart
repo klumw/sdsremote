@@ -116,7 +116,8 @@ const Set<String> _fixedFrequencyRecipes = <String>{'audio.crosstalk'};
 
 /// Wording that asks for distortion alongside a sweep.
 final RegExp _thdHint = RegExp(
-  r'\b(thd(?:\s*\+\s*n)?|klirr(?:faktor)?|verzerrung|distortion|sinad)\b',
+  r'\b(thd(?:\s*\+\s*n)?|klirr(?:faktor)?|verzerrung|distortion|sinad|'
+  r'oberwelle(?:n)?|harmonisch(?:e|en)?|harmonic(?:s)?)\b',
   caseSensitive: false,
 );
 
@@ -344,6 +345,307 @@ MeasurementRequest applyStatedAmplitudeRange(
 }
 
 double _voltageMultiplier(String unit) => unit.toLowerCase() == 'mv' ? 1e-3 : 1;
+
+/// Explicit amplitude list with one repeated unit:
+/// "0.1 V, 0.2 V, 0.3 Vpp".
+final RegExp _repeatedUnitAmplitudeList = RegExp(
+  r'(\d+(?:[.,]\d+)?\s*(?:mv|v)\s*(?:pp)?(?:\s*(?:,|;|/|\bund\b|\band\b)\s*'
+  r'\d+(?:[.,]\d+)?\s*(?:mv|v)\s*(?:pp)?)+)',
+  caseSensitive: false,
+);
+
+/// Explicit amplitude list with one shared unit: "0.1, 0.2, 0.3 Vpp".
+final RegExp _sharedUnitAmplitudeList = RegExp(
+  r'(\d+(?:[.,]\d+)?(?:\s*(?:,|;|/|\bund\b|\band\b)\s*\d+(?:[.,]\d+)?)+)'
+  r'\s*(mv|v)\s*(?:pp)?',
+  caseSensitive: false,
+);
+
+final RegExp _frequencyToken = RegExp(
+  r'(\d+(?:[.,]\d+)?)\s*(hz|khz|mhz)',
+  caseSensitive: false,
+);
+
+/// A frequency range ("1 kHz to 2 kHz") is a sweep, not a fixed point.
+final RegExp _frequencyRangeHint = RegExp(
+  r'\d+(?:[.,]\d+)?\s*(?:hz|khz|mhz)\s*(?:-|–|—|bis|to|and|und)\s*'
+  r'\d+(?:[.,]\d+)?',
+  caseSensitive: false,
+);
+
+/// Turns a stated THD measurement at several explicit amplitudes into one
+/// sequence recipe.
+///
+/// The PlannerAgent model sometimes maps "THD at 22 kHz for 0.1, 0.2, 0.3 V"
+/// to a single THD recipe and reports only the first amplitude. This pass
+/// recognises the explicit amplitude list and selects
+/// `audio.thd_amplitude_series`, so the plan contains one step per amplitude.
+MeasurementRequest applyStatedThdAmplitudeSequence(
+  MeasurementRequest request,
+  String originalText,
+) {
+  final text = '$originalText ${request.goal}';
+  if (!_thdHint.hasMatch(text)) return request;
+  if (_frequencyRangeHint.hasMatch(text)) return request;
+  if (request.measurements.contains('audio.thd_frequency_series')) {
+    return request;
+  }
+  if (_parseFrequencyList(text) != null) return request;
+  final amplitudes = _parseAmplitudeList(text);
+  if (amplitudes == null) return request;
+  final frequency = _statedFixedFrequency(text);
+  if (frequency == null) return request;
+
+  final measurements = <String>[
+    for (final id in request.measurements)
+      if (!_isSupersededThdMeasurement(id)) id,
+  ];
+  if (!measurements.contains('audio.thd_amplitude_series')) {
+    measurements.add('audio.thd_amplitude_series');
+  }
+  final known = Map<String, Object?>.of(request.knownParameters)
+    ..[PlannerKeys.frequencyHz] = frequency
+    ..[PlannerKeys.amplitudesVpp] = amplitudes
+    ..remove(PlannerKeys.amplitudeVpp)
+    ..remove(PlannerKeys.startAmplitudeVpp)
+    ..remove(PlannerKeys.stopAmplitudeVpp);
+  return MeasurementRequest(
+    goal: request.goal,
+    measurements: List<String>.unmodifiable(measurements),
+    knownParameters: known,
+    safetyHints: request.safetyHints,
+    classification: request.classification,
+    stateRef: request.stateRef,
+    answers: request.answers,
+  );
+}
+
+/// Explicit frequency list with one repeated unit:
+/// "10 kHz, 12 kHz, 15 kHz und 20 kHz".
+final RegExp _repeatedUnitFrequencyList = RegExp(
+  r'(\d+(?:[.,]\d+)?\s*(?:hz|khz|mhz)(?:\s*(?:,|;|/|\bund\b|\band\b)\s*'
+  r'\d+(?:[.,]\d+)?\s*(?:hz|khz|mhz))+)',
+  caseSensitive: false,
+);
+
+/// Explicit frequency list with one shared unit:
+/// "10, 12, 15 and 20 kHz".
+final RegExp _sharedUnitFrequencyList = RegExp(
+  r'(\d+(?:[.,]\d+)?(?:\s*(?:,|;|/|\bund\b|\band\b)\s*\d+(?:[.,]\d+)?)+)'
+  r'\s*(hz|khz|mhz)',
+  caseSensitive: false,
+);
+
+/// Turns a stated THD measurement at several explicit frequencies into one
+/// sequence recipe.
+///
+/// The PlannerAgent model often maps "THD at 10, 12, 15 and 20 kHz" to the
+/// level frequency series plus an uncatalogued "individual harmonics" id; the
+/// pipeline then classifies the request and the AudioAgent measures only one
+/// frequency. This pass recognises the explicit frequency list and selects
+/// `audio.thd_frequency_series`, so the plan contains one step per frequency.
+MeasurementRequest applyStatedThdFrequencySequence(
+  MeasurementRequest request,
+  String originalText,
+) {
+  final text = '$originalText ${request.goal}';
+  if (!_thdHint.hasMatch(text)) return request;
+  if (_parseAmplitudeList(text) != null) return request;
+  final frequencies =
+      _parseFrequencyList(text) ??
+      _numberList(request.knownParameters[PlannerKeys.frequenciesHz]);
+  if (frequencies == null || frequencies.length < 2) return request;
+
+  final measurements = <String>[
+    for (final id in request.measurements)
+      if (!_isSupersededThdFrequencyMeasurement(id)) id,
+  ];
+  if (!measurements.contains('audio.thd_frequency_series')) {
+    measurements.add('audio.thd_frequency_series');
+  }
+  final known = Map<String, Object?>.of(request.knownParameters)
+    ..[PlannerKeys.frequenciesHz] = frequencies
+    ..remove(PlannerKeys.frequencyHz)
+    ..remove(PlannerKeys.startFrequencyHz)
+    ..remove(PlannerKeys.stopFrequencyHz)
+    ..remove(PlannerKeys.expectedCornerFrequencyHz)
+    ..remove(PlannerKeys.pointCount);
+  final knownAmplitude = _number(
+    request.knownParameters[PlannerKeys.amplitudeVpp],
+  );
+  final amplitude =
+      knownAmplitude ??
+      _singleVoltage(originalText) ??
+      _singleVoltage(request.goal);
+  if (amplitude != null && amplitude.isFinite && amplitude > 0) {
+    known[PlannerKeys.amplitudeVpp] = amplitude;
+  }
+  return MeasurementRequest(
+    goal: request.goal,
+    measurements: List<String>.unmodifiable(measurements),
+    knownParameters: known,
+    safetyHints: request.safetyHints,
+    classification: request.classification,
+    stateRef: request.stateRef,
+    answers: request.answers,
+  );
+}
+
+bool _isSupersededThdFrequencyMeasurement(String id) {
+  if (id == 'audio.frequency_series' ||
+      id == 'audio.frequency_response' ||
+      id == 'audio.thdn_sinad' ||
+      id == 'audio.thd' ||
+      id == 'audio.gain' ||
+      id == 'audio.amplitude_sweep' ||
+      id == 'audio.thd_amplitude_series') {
+    return true;
+  }
+  if (!id.startsWith('other:')) return false;
+  final text = id.substring('other:'.length).toLowerCase();
+  return text.contains('thd') ||
+      text.contains('harmonic') ||
+      text.contains('distortion') ||
+      text.contains('klirr') ||
+      text.contains('verzerr');
+}
+
+List<double>? _parseFrequencyList(String text) {
+  final repeated = _repeatedUnitFrequencyList.firstMatch(text);
+  if (repeated != null) {
+    final values = _frequenciesFrom(repeated.group(1)!, sharedUnit: null);
+    if (values != null && values.length >= 2) return values;
+  }
+  final shared = _sharedUnitFrequencyList.firstMatch(text);
+  if (shared != null) {
+    final values = _frequenciesFrom(
+      shared.group(1)!,
+      sharedUnit: shared.group(2)!,
+    );
+    if (values != null && values.length >= 2) return values;
+  }
+  return null;
+}
+
+List<double>? _frequenciesFrom(String text, {required String? sharedUnit}) {
+  final tokens = text.split(
+    RegExp(r'[,;/]|\bund\b|\band\b', caseSensitive: false),
+  );
+  final values = <double>[];
+  for (final token in tokens) {
+    final trimmed = token.trim();
+    if (trimmed.isEmpty) continue;
+    final match = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(hz|khz|mhz)?$',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (match == null) return null;
+    final unit = match.group(2) ?? sharedUnit;
+    if (unit == null) return null;
+    final number = double.tryParse(match.group(1)!);
+    if (number == null) return null;
+    final value = number * _multiplier(unit);
+    if (!value.isFinite || value <= 0) return null;
+    values.add(value);
+  }
+  return values.isEmpty ? null : values;
+}
+
+double? _singleVoltage(String text) {
+  final matches = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*(mv|v)\s*(?:pp)?',
+    caseSensitive: false,
+  ).allMatches(text).toList();
+  if (matches.length != 1) return null;
+  final value =
+      _parseValue(matches.single.group(1)!) *
+      _voltageMultiplier(matches.single.group(2)!);
+  return value.isFinite && value > 0 ? value : null;
+}
+
+double? _number(Object? value) {
+  if (value is num && value.isFinite) return value.toDouble();
+  if (value is String) {
+    final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
+    return parsed != null && parsed.isFinite ? parsed : null;
+  }
+  return null;
+}
+
+List<double>? _numberList(Object? raw) {
+  if (raw is! Iterable) return null;
+  final values = <double>[];
+  for (final entry in raw) {
+    final value = _number(entry);
+    if (value == null) return null;
+    values.add(value);
+  }
+  return values.isEmpty ? null : values;
+}
+
+bool _isSupersededThdMeasurement(String id) {
+  if (id == 'audio.thdn_sinad' ||
+      id == 'audio.thd' ||
+      id == 'audio.gain' ||
+      id == 'audio.amplitude_sweep') {
+    return true;
+  }
+  if (!id.startsWith('other:')) return false;
+  final text = id.substring('other:'.length).toLowerCase();
+  return text.contains('thd') ||
+      text.contains('harmonic') ||
+      text.contains('distortion') ||
+      text.contains('klirr') ||
+      text.contains('verzerr');
+}
+
+List<double>? _parseAmplitudeList(String text) {
+  final repeated = _repeatedUnitAmplitudeList.firstMatch(text);
+  if (repeated != null) {
+    final values = _amplitudesFrom(repeated.group(1)!, sharedUnit: null);
+    if (values != null && values.length >= 2) return values;
+  }
+  final shared = _sharedUnitAmplitudeList.firstMatch(text);
+  if (shared != null) {
+    final values = _amplitudesFrom(
+      shared.group(1)!,
+      sharedUnit: shared.group(2)!,
+    );
+    if (values != null && values.length >= 2) return values;
+  }
+  return null;
+}
+
+List<double>? _amplitudesFrom(String text, {required String? sharedUnit}) {
+  final values = <double>[];
+  final pattern = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*(mv|v)?\s*(?:pp)?',
+    caseSensitive: false,
+  );
+  for (final match in pattern.allMatches(text)) {
+    final unit = match.group(2) ?? sharedUnit;
+    if (unit == null) return null;
+    final value = _parseValue(match.group(1)!) * _voltageMultiplier(unit);
+    if (!value.isFinite || value <= 0) return null;
+    values.add(value);
+  }
+  return values.isEmpty ? null : values;
+}
+
+double? _statedFixedFrequency(String text) {
+  final single = _singleWithContext.firstMatch(text);
+  if (single != null) {
+    final value = _parseValue(single.group(1)!) * _multiplier(single.group(2)!);
+    if (value.isFinite && value > 0) return value;
+  }
+  final matches = _frequencyToken.allMatches(text).toList();
+  final values = <double>[];
+  for (final match in matches) {
+    final value = _parseValue(match.group(1)!) * _multiplier(match.group(2)!);
+    if (value.isFinite && value > 0) values.add(value);
+  }
+  return values.length == 1 ? values.single : null;
+}
 
 ({double start, double stop})? _statedFrequencyRange(
   Map<String, Object?> known,

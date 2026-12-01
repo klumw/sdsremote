@@ -335,6 +335,31 @@ const ParamSpec _amplitudeSweepOffsetV = ParamSpec(
   defaultValue: 0.0,
 );
 
+const ParamSpec _amplitudesVpp = ParamSpec(
+  key: PlannerKeys.amplitudesVpp,
+  type: ParamType.numberList,
+  source: ParamSource.userRequired,
+  priority: 16,
+  question: 'At which generator amplitudes should THD be measured?',
+  help:
+      'Enter one or more amplitudes separated by commas, for example '
+      '"0.1, 0.2, 0.3". Each value is measured in its own step.',
+  unit: 'Vpp',
+  min: 0.001,
+  max: 24,
+);
+
+const ParamSpec _fixedAmplitudeVpp = ParamSpec(
+  key: PlannerKeys.amplitudeVpp,
+  type: ParamType.number,
+  source: ParamSource.userRequired,
+  priority: 14,
+  question: 'Which generator amplitude should be used?',
+  unit: 'Vpp',
+  min: 0.001,
+  max: 24,
+);
+
 const ParamSpec _frequenciesHz = ParamSpec(
   key: PlannerKeys.frequenciesHz,
   type: ParamType.numberList,
@@ -786,6 +811,97 @@ const List<Recipe> standardRecipes = <Recipe>[
     setupId: standardSetupId,
   ),
   Recipe(
+    id: 'audio.thd_amplitude_series',
+    type: RecipeType.audio,
+    title: 'THD at multiple generator amplitudes',
+    aliases: <String>[
+      'thd at amplitudes',
+      'thd vs level',
+      'thd versus level',
+      'distortion at amplitudes',
+      'thd amplitude series',
+      'klirr bei pegeln',
+      'verzerrung bei pegeln',
+    ],
+    focus: 'level_distortion',
+    needsGenerator: true,
+    needsLiveScope: true,
+    parameters: <ParamSpec>[
+      _channel,
+      _gainFrequencyHz,
+      _amplitudesVpp,
+      _generatorChannel,
+      _amplitudeSweepWaveform,
+      _amplitudeSweepOffsetV,
+    ],
+    sequenceKey: PlannerKeys.amplitudesVpp,
+    expectedMetrics: <String>['thdPercent'],
+    estimatedToolCalls: 3,
+    requestTemplate:
+        'Measure THD on {channel} at {frequencyHz} with a generator amplitude '
+        'of {amplitudesVpp} Vpp, using waveform {generatorWaveform}, offset '
+        '{offsetV} and generator channel {generatorChannel}. Set the '
+        'generator amplitude, run Auto Setup (ASET) on the oscilloscope, '
+        'acquire a fresh waveform and measure THD. Report the result as a '
+        'measurement named thdPercent in percent for this amplitude. Measure '
+        'THD with measure_thd; do not use the level frequency series. If the '
+        'channel is overdriven, run ASET or adjust its vertical scale and '
+        'offset so the signal fills 6 to 8 divisions without clipping, then '
+        'acquire again before measuring.',
+    manualInstructions: <String>[
+      'Connect the generator output to the DUT input and the DUT output to the '
+          'requested scope channel.',
+    ],
+    expectedOutput: 'THD in percent at one generator amplitude',
+    setupId: standardSetupId,
+  ),
+  Recipe(
+    id: 'audio.thd_frequency_series',
+    type: RecipeType.audio,
+    title: 'THD at multiple generator frequencies',
+    aliases: <String>[
+      'thd at frequencies',
+      'thd frequency series',
+      'distortion at frequencies',
+      'klirr bei frequenzen',
+      'verzerrung bei frequenzen',
+      'oberwellen',
+      'harmonische',
+      'harmonics at frequencies',
+    ],
+    focus: 'level_distortion',
+    needsGenerator: true,
+    needsLiveScope: true,
+    parameters: <ParamSpec>[
+      _channel,
+      _frequenciesHz,
+      _fixedAmplitudeVpp,
+      _generatorChannel,
+      _amplitudeSweepWaveform,
+      _amplitudeSweepOffsetV,
+    ],
+    sequenceKey: PlannerKeys.frequenciesHz,
+    expectedMetrics: <String>['thdPercent'],
+    estimatedToolCalls: 3,
+    requestTemplate:
+        'Measure THD on {channel} at a generator frequency of {frequenciesHz} '
+        'Hz with amplitude {amplitudeVpp} Vpp, waveform {generatorWaveform}, '
+        'offset {offsetV} and generator channel {generatorChannel}. Set the '
+        'generator frequency and amplitude, run Auto Setup (ASET) on the '
+        'oscilloscope, acquire a fresh waveform and measure THD. Report the '
+        'result as a measurement named thdPercent in percent for this '
+        'frequency. Measure THD with measure_thd; do not use the level '
+        'frequency series. If the channel is overdriven, run ASET or adjust '
+        'its vertical scale and offset so the signal fills 6 to 8 divisions '
+        'without clipping, then acquire again before measuring.',
+    manualInstructions: <String>[
+      'Connect the generator output to the DUT input and the DUT output to the '
+          'requested scope channel.',
+    ],
+    expectedOutput: 'THD in percent at one generator frequency',
+    setupId: standardSetupId,
+  ),
+  Recipe(
     id: 'audio.frequency_series',
     type: RecipeType.audio,
     title: 'Level at multiple frequencies',
@@ -917,10 +1033,13 @@ const List<Recipe> standardRecipes = <Recipe>[
     requestTemplate:
         'Use generator settings mode {generatorSettingsMode}. Run Auto Setup '
         '(ASET) on the oscilloscope after the generator is configured and '
-        'acquire a fresh waveform. Measure the gain from input channel '
-        '{inputChannel} to output channel {outputChannel} at {frequencyHz} '
-        'with waveform {generatorWaveform}, amplitude {amplitudeVpp} and '
-        'offset {offsetV} on generator channel {generatorChannel}.',
+        'acquire a fresh waveform. If either channel is overdriven, run ASET '
+        'or adjust that channel\'s vertical scale and offset so the signal '
+        'fills 6 to 8 divisions without clipping, then acquire again. Measure '
+        'the gain from input channel {inputChannel} to output channel '
+        '{outputChannel} at {frequencyHz} with waveform {generatorWaveform}, '
+        'amplitude {amplitudeVpp} and offset {offsetV} on generator channel '
+        '{generatorChannel}.',
     manualInstructions: _generatorSetup,
     expectedOutput: 'Gain in decibels and as a ratio',
     setupId: standardSetupId,

@@ -12,6 +12,7 @@ Use these rules before an audio quality, distortion or spectral measurement.
 - Quote the method and the relevant limitation: FFT size, resolution, record length, 8-bit ADC, full scale, sweep range and point count.
 - dBFS uses the peak full scale. A full-scale sine is about -3.01 dBFS RMS. State the reference when you quote dBFS.
 - Label heuristics and estimates: flat-top/ADC clipping, transient and dropout windows, dynamic-range estimate, and the descriptive THD verdict are not calibrated audio-analyzer standards.
+- Overdrive is a setup problem, not a reason to abort. If an input or output signal clips or fills the ADC rails, run Auto Setup (ASET) or adjust that channel's vertical scale (V/div) and offset so the waveform fills about 6 to 8 divisions without clipping, then acquire again. Adjust the input and output channels independently; the 8-bit ADC is most accurate there.
 - Do not claim that THD or THD+N is a calibrated audio-analyzer result. The app uses an 8-bit acquisition and an FFT with finite resolution.
 - Do not interpret missing data as zero. Omit an unavailable metric from measurements and explain it in warnings/limitations.
 - For intermodulation, require a two-tone signal. If only one tone is present, return needsInput or a limitation; do not invent IMD products.

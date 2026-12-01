@@ -65,8 +65,12 @@ whole pipeline on every invocation.
 | 8 | `createActionPlan` | `too_dangerous` (re-check), `not_feasible` |
 
 Invariants checked in stage 8: unique step ids, acyclic `dependsOn`, at most
-two steps per sub-agent (manual steps excluded), teardown when the planner
-enabled the generator, and a rendered instruction for every placeholder.
+two logical steps per sub-agent (manual steps excluded), teardown when the
+planner enabled the generator, and a rendered instruction for every
+placeholder. A recipe that declares a `sequenceKey` expands into one ordered
+plan step per listed value, capped by `PlannerConfig.maxSequenceSteps`; all
+items of one sequence share a `sequenceGroupId` and count as one logical
+sub-agent step.
 
 ## Equipment record
 
@@ -137,11 +141,23 @@ The submitted category is deliberately **not** remembered in
 chosen for one measurement must not classify the next measurement. The same
 applies to the explicit `frequenciesHz` list of a frequency series.
 
+## Generator output step
+
+Every plan whose recipes need the signal generator starts, after the manual
+setup steps, with a deterministic `enable_generator` step. It switches the
+configured generator output on through the host provider and verifies the state
+with a read-back before any configure or measure step. A read-back that still
+reports the output off retries once and then fails the step instead of running
+the measurement with the output off. The step is a host action, so it does not
+count against the per-sub-agent step limit. It is added for host-managed and
+fully planned generator measurements alike.
+
 ## Multi-frequency level series
 
 `audio.frequency_series` measures the level (Vpp or Vrms) at an explicit list
 of discrete frequencies. It is host-managed (`hostManagesGenerator: true`), so
-the plan contains no configure/teardown steps.
+the plan contains no configure/teardown steps; it still contains the
+deterministic generator-on step.
 
 - `frequenciesHz` uses the `numberList` parameter type. The form shows a text
   field; the shared validator accepts a JSON list or comma/semicolon-separated
@@ -164,8 +180,9 @@ the plan contains no configure/teardown steps.
 
 `digital.frequency_series` checks logic levels, edge times and signal quality
 at an explicit list of frequencies. It is host-managed
-(`hostManagesGenerator: true`), so the plan contains one manual setup step and
-one measure step, but no `configure_generator` or teardown step.
+(`hostManagesGenerator: true`), so the plan contains one manual setup step, the
+generator-on step and one measure step, but no `configure_generator` or
+teardown step.
 
 - Parameters: `channel`, `frequenciesHz`, `logicFamily`, `generatorChannel`.
 - The DigitalAgent calls `measure_digital_frequency_series` once. The host
@@ -319,6 +336,11 @@ recomputed each run. `clearSession()` (called from
   (explicitly marked steps still pause), delegates each measure step to the
   existing sub-agents, and runs teardown on failure or cancellation. Scope writes performed through the instrument agent refresh
   the waveform acquisition automatically before the next read or measure step.
+  The `PlanExecutionMonitor` validates the sequence metadata before the first
+  step, checks every step result for the recipe's `expectedMetrics`, and
+  merges the individual values into `execution`, `mergedMeasurements` and a
+  deterministic `formattedAnswer` (one table row per sequence value) that the
+  Waveform Agent presents.
 
 The plan approval uses `request_user_choice` with a free-text field
 (`allow_text: true`). The choice prompt returns the text instead of the selected
@@ -348,6 +370,13 @@ the controller suspends the response timeout while the user fills it.
   `PlanExecutor` drive the stored plan; every measure step still delegates to an
   existing sub-agent. This avoids the LLM re-reading a plan that may have left the
   20-message window.
+- **Measurement sequences are explicit plan steps** (approved). A recipe with a
+  `sequenceKey` (for example THD at 0.1, 0.2 and 0.3 Vpp) expands into one
+  ordered step per value before approval, so the user sees every individual
+  measurement. The execution monitor checks each result for the expected
+  metric and the host merges the values deterministically; the Waveform Agent
+  presents the formatted answer and names missing values instead of silently
+  reporting a partial result.
 - **Plan approval authorizes setup changes.** `configure_generator` steps are
   planned with `requiresUserConfirmation: false`: the plan approval lists
   every step and is the single authorization point. Changes outside an

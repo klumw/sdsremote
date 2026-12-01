@@ -45,11 +45,39 @@ PlanDraft buildPlanDraft({
     }
   }
 
+  final usesGenerator = recipes.any((recipe) => recipe.needsGenerator);
   final generatorRecipes = <Recipe>[
     for (final recipe in recipes)
       if (recipe.needsGenerator && !recipe.hostManagesGenerator) recipe,
   ];
   final generatorIds = <String>[];
+  if (usesGenerator) {
+    const enableId = 'enable-generator-1';
+    final generatorKeys = <String>{
+      for (final recipe in recipes)
+        if (recipe.needsGenerator) ...recipe.parameterKeys,
+    };
+    final hasChannel = generatorKeys.contains(PlannerKeys.generatorChannel);
+    generatorIds.add(enableId);
+    steps.add(
+      PlanStepDraft(
+        id: enableId,
+        kind: ActionStepKind.enableGenerator,
+        agent: PlanAgent.scpiInstrument,
+        focus: 'signal_generator',
+        template: hasChannel
+            ? 'Switch the signal generator output {generatorChannel} on and '
+                  'verify that it is on.'
+            : 'Switch the signal generator output on and verify that it is '
+                  'on.',
+        parameterKeys: <String>[if (hasChannel) PlannerKeys.generatorChannel],
+        dependsOn: List<String>.of(manualIds),
+        requiresUserConfirmation: false,
+        expectedOutput: 'The signal generator output is on.',
+        estimatedToolCalls: 1,
+      ),
+    );
+  }
   if (generatorRecipes.isNotEmpty) {
     final keys = <String>{
       for (final recipe in generatorRecipes) ...recipe.parameterKeys,
@@ -70,6 +98,7 @@ PlanDraft buildPlanDraft({
         : 'Set the signal generator to ${parts.join(', ')} and enable the '
               'output.';
     const id = 'configure-generator-1';
+    final dependencies = <String>[...manualIds, ...generatorIds];
     generatorIds.add(id);
     steps.add(
       PlanStepDraft(
@@ -79,7 +108,7 @@ PlanDraft buildPlanDraft({
         focus: 'signal_generator',
         template: template,
         parameterKeys: templatePlaceholders(template).toList(),
-        dependsOn: List<String>.of(manualIds),
+        dependsOn: dependencies,
         // The plan approval already authorizes this listed setup change.
         requiresUserConfirmation: false,
         expectedOutput:
@@ -117,6 +146,11 @@ PlanDraft buildPlanDraft({
             .map((recipe) => recipe.expectedOutput)
             .join('; '),
         estimatedToolCalls: group.estimatedToolCalls,
+        sequenceKey: _sequenceKey(group),
+        expectedMetrics: <String>[
+          for (final recipe in group.recipes) ...recipe.expectedMetrics,
+        ],
+        usesGenerator: group.recipes.any((recipe) => recipe.needsGenerator),
       ),
     );
   }
@@ -143,7 +177,10 @@ PlanDraft buildPlanDraft({
 
   final subAgentSteps = <PlanAgent, int>{};
   for (final step in steps) {
-    if (step.agent == PlanAgent.user) continue;
+    if (step.agent == PlanAgent.user ||
+        step.kind == ActionStepKind.enableGenerator) {
+      continue;
+    }
     subAgentSteps.update(step.agent, (value) => value + 1, ifAbsent: () => 1);
   }
 
@@ -154,4 +191,13 @@ PlanDraft buildPlanDraft({
     subAgentSteps: subAgentSteps,
     generatorEnabled: generatorEnabled,
   );
+}
+
+/// Returns the single sequence key of a recipe group, or `null`.
+String? _sequenceKey(RecipeGroup group) {
+  final keys = <String>{
+    for (final recipe in group.recipes)
+      if (recipe.sequenceKey != null) recipe.sequenceKey!,
+  };
+  return keys.length == 1 ? keys.single : null;
 }

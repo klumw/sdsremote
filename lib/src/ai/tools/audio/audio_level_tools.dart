@@ -100,7 +100,10 @@ Tool<Map<String, dynamic>> _detectClipping(
         'clipping near full scale. Returns the clipping ratio, upper/lower '
         'ratios, region count and event times. The flat-top result is a '
         'heuristic and is only conclusive when the actual clipping level is '
-        'known; pass fundamentalHz when it is available.',
+        'known; pass fundamentalHz when it is available. Clipping is a scope '
+        'range problem: run Auto Setup (ASET) or adjust the channel V/div and '
+        'offset so the signal fills about 6 to 8 divisions without clipping, '
+        'then acquire again and repeat the measurement instead of aborting.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to inspect. Omit it to use the first acquired channel.',

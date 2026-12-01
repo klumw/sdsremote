@@ -34,7 +34,10 @@ StageResult<ActionPlan> createActionPlan({
     request: request,
     mergedInputs: values,
     generator: PlannedGeneratorSettings(
-      amplitudeVpp: _number(values[PlannerKeys.amplitudeVpp]),
+      amplitudeVpp:
+          _number(values[PlannerKeys.amplitudeVpp]) ??
+          _maxNumber(values[PlannerKeys.amplitudesVpp]) ??
+          _number(values[PlannerKeys.stopAmplitudeVpp]),
       offsetV: _number(values[PlannerKeys.offsetV]),
     ),
   );
@@ -108,9 +111,27 @@ StageResult<ActionPlan> createActionPlan({
   }
 
   final actionSteps = <ActionStep>[];
-  for (final step in steps) {
+  final expandedLastIds = <String, String>{};
+  List<String> remapDepends(List<String> dependencies) => <String>[
+    for (final dependency in dependencies)
+      expandedLastIds[dependency] ?? dependency,
+  ];
+
+  ActionStep buildActionStep(
+    PlanStepDraft step, {
+    required String id,
+    required List<String> dependsOn,
+    Object? sequenceValue,
+    int? sequenceIndex,
+    int? sequenceCount,
+    Map<String, Object?>? overrideValues,
+  }) {
     final parameters = <String, StepParameter>{};
     for (final key in step.parameterKeys) {
+      if (sequenceValue != null && key == step.sequenceKey) {
+        parameters[key] = LiteralParameter(jsonSafe(sequenceValue, key));
+        continue;
+      }
       final reference = inputs.references[key];
       if (reference != null) {
         parameters[key] = reference;
@@ -122,58 +143,146 @@ StageResult<ActionPlan> createActionPlan({
         // omitted. It must not fail the whole plan.
         final spec = _specFor(draft, key);
         if (spec != null && !spec.required) continue;
-        return StageResult.abort(
-          AbortReason.notFeasible,
-          message: 'The plan is missing a value for "$key".',
-          details: <String, Object?>{
-            'reason': 'MISSING_RESOLVED_INPUT',
-            'key': key,
-            'step': step.id,
-          },
-        );
+        throw _MissingParameter(key);
       }
       parameters[key] = LiteralParameter(jsonSafe(resolved.value, key));
     }
 
-    final String instruction;
-    try {
-      instruction = renderTemplate(
-        step.template,
-        values,
-        references: inputs.references,
-      );
-    } on PlannerFormatException catch (error) {
+    final instruction = renderTemplate(
+      step.template,
+      overrideValues ?? values,
+      references: inputs.references,
+    );
+    return ActionStep(
+      id: id,
+      kind: step.kind,
+      agent: step.agent,
+      focus: step.focus,
+      instruction: instruction,
+      parameters: parameters,
+      dependsOn: dependsOn,
+      requiresUserConfirmation: step.requiresUserConfirmation,
+      expectedOutput: step.expectedOutput,
+      estimatedToolCalls: step.estimatedToolCalls,
+      sequenceKey: step.sequenceKey,
+      sequenceValue: sequenceValue,
+      sequenceIndex: sequenceIndex,
+      sequenceCount: sequenceCount,
+      sequenceGroupId: step.sequenceKey == null ? null : step.id,
+      expectedMetrics: step.expectedMetrics,
+      usesGenerator: step.usesGenerator,
+    );
+  }
+
+  for (final step in steps) {
+    final dependencies = remapDepends(step.dependsOn);
+    final sequenceKey = step.sequenceKey;
+    if (sequenceKey == null) {
+      try {
+        actionSteps.add(
+          buildActionStep(step, id: step.id, dependsOn: dependencies),
+        );
+      } on _MissingParameter catch (error) {
+        return _missingParameter(step, error.key);
+      } on PlannerFormatException catch (error) {
+        return _templateError(step, error);
+      }
+      continue;
+    }
+
+    final rawSequence = values[sequenceKey];
+    if (rawSequence == null) {
       return StageResult.abort(
         AbortReason.notFeasible,
-        message: 'The plan instruction could not be rendered.',
+        message:
+            'The plan is missing the measurement values for "$sequenceKey".',
         details: <String, Object?>{
-          'reason': 'TEMPLATE_ERROR',
+          'reason': 'MISSING_SEQUENCE_VALUES',
+          'key': sequenceKey,
           'step': step.id,
-          'error': error.toString(),
+        },
+      );
+    }
+    final sequence = _numberList(rawSequence);
+    if (sequence == null) {
+      return StageResult.abort(
+        AbortReason.notFeasible,
+        message: 'The measurement values for "$sequenceKey" are not numbers.',
+        details: <String, Object?>{
+          'reason': 'INVALID_SEQUENCE_VALUES',
+          'key': sequenceKey,
+          'step': step.id,
+        },
+      );
+    }
+    if (sequence.isEmpty) {
+      return StageResult.abort(
+        AbortReason.notFeasible,
+        message: 'The measurement value list for "$sequenceKey" is empty.',
+        details: <String, Object?>{
+          'reason': 'EMPTY_SEQUENCE',
+          'key': sequenceKey,
+          'step': step.id,
+        },
+      );
+    }
+    if (sequence.length > config.maxSequenceSteps) {
+      return StageResult.abort(
+        AbortReason.tooComplex,
+        message:
+            'The measurement sequence has ${sequence.length} values; at most '
+            '${config.maxSequenceSteps} are allowed.',
+        details: <String, Object?>{
+          'reason': 'SEQUENCE_TOO_LONG',
+          'key': sequenceKey,
+          'count': sequence.length,
+          'max': config.maxSequenceSteps,
         },
       );
     }
 
-    actionSteps.add(
-      ActionStep(
-        id: step.id,
-        kind: step.kind,
-        agent: step.agent,
-        focus: step.focus,
-        instruction: instruction,
-        parameters: parameters,
-        dependsOn: step.dependsOn,
-        requiresUserConfirmation: step.requiresUserConfirmation,
-        expectedOutput: step.expectedOutput,
-        estimatedToolCalls: step.estimatedToolCalls,
-      ),
-    );
+    String? previousId;
+    for (var index = 0; index < sequence.length; index++) {
+      final value = sequence[index];
+      final id = '${step.id}-${index + 1}';
+      final itemDependencies = index == 0
+          ? dependencies
+          : <String>[previousId!];
+      final itemValues = Map<String, Object?>.of(values)..[sequenceKey] = value;
+      try {
+        actionSteps.add(
+          buildActionStep(
+            step,
+            id: id,
+            dependsOn: itemDependencies,
+            sequenceValue: value,
+            sequenceIndex: index,
+            sequenceCount: sequence.length,
+            overrideValues: itemValues,
+          ),
+        );
+      } on _MissingParameter catch (error) {
+        return _missingParameter(step, error.key);
+      } on PlannerFormatException catch (error) {
+        return _templateError(step, error);
+      }
+      previousId = id;
+    }
+    expandedLastIds[step.id] = previousId!;
   }
 
   final budgetCounts = <PlanAgent, int>{};
+  final logicalIds = <PlanAgent, Set<String>>{};
   for (final step in actionSteps) {
-    if (step.agent == PlanAgent.user) continue;
-    budgetCounts.update(step.agent, (value) => value + 1, ifAbsent: () => 1);
+    if (step.agent == PlanAgent.user ||
+        step.kind == ActionStepKind.enableGenerator) {
+      continue;
+    }
+    final logicalId = step.sequenceGroupId ?? step.id;
+    final ids = logicalIds.putIfAbsent(step.agent, () => <String>{});
+    if (ids.add(logicalId)) {
+      budgetCounts.update(step.agent, (value) => value + 1, ifAbsent: () => 1);
+    }
   }
 
   final plan = ActionPlan(
@@ -296,4 +405,64 @@ ParamSpec? _specFor(PlanDraft draft, String key) {
 double? _number(Object? value) {
   if (value is num && value.isFinite) return value.toDouble();
   return null;
+}
+
+double? _maxNumber(Object? value) {
+  if (value is! Iterable) return _number(value);
+  double? maximum;
+  for (final entry in value) {
+    final number = _number(entry);
+    if (number == null) continue;
+    if (maximum == null || number > maximum) maximum = number;
+  }
+  return maximum;
+}
+
+StageResult<ActionPlan> _missingParameter(PlanStepDraft step, String key) =>
+    StageResult.abort(
+      AbortReason.notFeasible,
+      message: 'The plan is missing a value for "$key".',
+      details: <String, Object?>{
+        'reason': 'MISSING_RESOLVED_INPUT',
+        'key': key,
+        'step': step.id,
+      },
+    );
+
+StageResult<ActionPlan> _templateError(
+  PlanStepDraft step,
+  PlannerFormatException error,
+) => StageResult.abort(
+  AbortReason.notFeasible,
+  message: 'The plan instruction could not be rendered.',
+  details: <String, Object?>{
+    'reason': 'TEMPLATE_ERROR',
+    'step': step.id,
+    'error': error.toString(),
+  },
+);
+
+List<double>? _numberList(Object? raw) {
+  if (raw is! Iterable) return null;
+  final values = <double>[];
+  for (final entry in raw) {
+    if (entry is num && entry.isFinite) {
+      values.add(entry.toDouble());
+      continue;
+    }
+    if (entry is String) {
+      final value = double.tryParse(entry.trim());
+      if (value == null || !value.isFinite) return null;
+      values.add(value);
+      continue;
+    }
+    return null;
+  }
+  return values;
+}
+
+class _MissingParameter implements Exception {
+  const _MissingParameter(this.key);
+
+  final String key;
 }

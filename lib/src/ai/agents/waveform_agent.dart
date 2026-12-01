@@ -74,6 +74,7 @@ class WaveformAgent {
   late final List<Tool> _tools;
   CancellationToken? _activeCancelToken;
   final SignalGeneratorApplyProvider? _applySignalGenerator;
+  final SignalGeneratorStatusProvider? _readSignalGeneratorStatus;
 
   /// Marks a generator write that runs inside an approved plan.
   final SignalGeneratorConsentBypass? _generatorConsentBypass;
@@ -145,6 +146,7 @@ class WaveformAgent {
     int maxToolCalls = defaultMaxToolCalls,
   }) : _history = [ChatMessage.system(waveformAgentSystemPrompt)],
        _applySignalGenerator = applySignalGenerator,
+       _readSignalGeneratorStatus = readSignalGeneratorStatus,
        _generatorConsentBypass = generatorConsentBypass {
     final instrumentAgent = vxi11Host == null
         ? null
@@ -481,6 +483,9 @@ class WaveformAgent {
     final consentBypass = _generatorConsentBypass;
     if (consentBypass != null) consentBypass.active = true;
     try {
+      if (step.kind == ActionStepKind.enableGenerator) {
+        return await _enableGeneratorOutput(resolvedParameters);
+      }
       switch (step.agent) {
         case PlanAgent.scopeAnalysis:
           // The approved plan authorizes the scope changes listed in this step.
@@ -491,6 +496,10 @@ class WaveformAgent {
             cancelToken: cancelToken,
           );
         case PlanAgent.audioAnalysis:
+          if (step.usesGenerator) {
+            final guard = await _enableGeneratorOutput(resolvedParameters);
+            if (guard['error'] != null) return guard;
+          }
           // The approved plan covers the listed generator and scope changes.
           return await _audioAgent.analyze(
             request: subAgentRequest,
@@ -499,6 +508,10 @@ class WaveformAgent {
             cancelToken: cancelToken,
           );
         case PlanAgent.digitalAnalysis:
+          if (step.usesGenerator) {
+            final guard = await _enableGeneratorOutput(resolvedParameters);
+            if (guard['error'] != null) return guard;
+          }
           return await _digitalAgent.analyze(
             request: subAgentRequest,
             autonomous: true,
@@ -580,6 +593,66 @@ class WaveformAgent {
         'error': 'The generator output could not be switched on ($error).',
       };
     }
+  }
+
+  /// Switches the generator output on for an `enable_generator` step and
+  /// verifies the state with a read-back.
+  ///
+  /// The step is deterministic: it never depends on the model repeating an
+  /// instruction. A read-back that still reports the output off retries the
+  /// switch once and then fails the step.
+  Future<Map<String, dynamic>> _enableGeneratorOutput(
+    Map<String, Object?> resolvedParameters,
+  ) async {
+    if (_applySignalGenerator == null) {
+      return const <String, dynamic>{
+        'error': 'Signal generator control is not available.',
+      };
+    }
+    final rawChannel = resolvedParameters['generatorChannel'] ?? 1;
+    final channel = int.tryParse(rawChannel.toString()) ?? 1;
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      final outputResult = await _ensureGeneratorOutputOn(resolvedParameters);
+      if (outputResult == null) {
+        return const <String, dynamic>{
+          'error': 'Signal generator control is not available.',
+        };
+      }
+      if (outputResult['error'] != null) {
+        return <String, dynamic>{
+          'error':
+              'The signal generator output could not be switched on: '
+              '${outputResult['error']}',
+          'generatorOutput': outputResult,
+        };
+      }
+      Map<String, dynamic>? status;
+      try {
+        status = await _readSignalGeneratorStatus?.call();
+      } on Object catch (error) {
+        status = <String, dynamic>{'error': '$error'};
+      }
+      final outputs = status?['outputs'];
+      final verified = outputs is Map ? outputs['ch$channel'] == true : null;
+      if (verified != false) {
+        AppLogger(
+          agentName: 'WaveformAgent',
+          toolName: 'execute_plan',
+        ).log('Generator output channel $channel enabled and verified.');
+        return <String, dynamic>{
+          'ok': true,
+          'channel': channel,
+          'generatorOutput': outputResult,
+          if (verified != null) 'verified': true,
+          'generatorStatus': ?status,
+        };
+      }
+    }
+    return <String, dynamic>{
+      'error':
+          'The signal generator output $channel is still off after switching '
+          'it on.',
+    };
   }
 }
 

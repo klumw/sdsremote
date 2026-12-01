@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 
 import '../cancellation.dart';
+import 'execution_monitor.dart';
 import 'models/action_plan.dart';
 import 'presentation/plan_presentation.dart';
 
@@ -48,6 +49,10 @@ class PlanExecutionOutcome {
     this.completedStepIds = const <String>[],
     this.remainingStepIds = const <String>[],
     this.results = const <String, Map<String, dynamic>>{},
+    this.execution,
+    this.formattedAnswer,
+    this.mergedMeasurements = const <Map<String, dynamic>>[],
+    this.warnings = const <String>[],
     this.error,
     this.errorCode,
   });
@@ -79,6 +84,21 @@ class PlanExecutionOutcome {
   /// Results of completed steps.
   final Map<String, Map<String, dynamic>> results;
 
+  /// Monitoring summary of the execution, when steps were run.
+  ///
+  /// Contains the execution-monitor status, the per-step checks and their
+  /// missing values.
+  final Map<String, dynamic>? execution;
+
+  /// Deterministically merged Markdown answer built from the step results.
+  final String? formattedAnswer;
+
+  /// Every measurement extracted from the completed steps.
+  final List<Map<String, dynamic>> mergedMeasurements;
+
+  /// Concrete missing or failed values detected by the execution monitor.
+  final List<String> warnings;
+
   /// English error, when the plan failed.
   final String? error;
 
@@ -95,6 +115,11 @@ class PlanExecutionOutcome {
     'completedStepIds': completedStepIds,
     'remainingStepIds': remainingStepIds,
     'results': results,
+    if (execution != null) 'execution': execution,
+    if (formattedAnswer != null && formattedAnswer!.isNotEmpty)
+      'formattedAnswer': formattedAnswer,
+    if (mergedMeasurements.isNotEmpty) 'mergedMeasurements': mergedMeasurements,
+    if (warnings.isNotEmpty) 'warnings': warnings,
     if (error != null) 'error': error,
     if (errorCode != null) 'errorCode': errorCode,
   };
@@ -122,6 +147,9 @@ class PlanSession {
   /// Results of completed steps, keyed by step id.
   final Map<String, Map<String, dynamic>> stepResults =
       <String, Map<String, dynamic>>{};
+
+  /// Monitoring checks of completed steps, keyed by step id.
+  final Map<String, StepExecutionCheck> checks = <String, StepExecutionCheck>{};
 
   /// Step waiting for a per-step confirmation.
   String? pendingConfirmationStepId;
@@ -186,6 +214,7 @@ class PlanExecutor {
   PlanExecutor({
     required this.store,
     required this.dispatch,
+    this.monitor = const PlanExecutionMonitor(),
     this.maxEntries = 2,
   });
 
@@ -194,6 +223,9 @@ class PlanExecutor {
 
   /// Dispatches one step to a sub-agent.
   final PlanStepDispatcher dispatch;
+
+  /// Supervises the plan and merges the individual results.
+  final PlanExecutionMonitor monitor;
 
   /// Number of plans kept in [store].
   final int maxEntries;
@@ -243,6 +275,20 @@ class PlanExecutor {
         );
       }
       session.approved = true;
+    }
+
+    final monitorErrors = monitor.validatePlan(session.plan);
+    if (monitorErrors.isNotEmpty) {
+      await _runTeardown(session);
+      store.remove(session.plan.planId);
+      return _outcome(
+        session,
+        PlanExecutionStatus.failed,
+        error:
+            'The execution monitor rejected the plan: '
+            '${monitorErrors.join(' ')}',
+        errorCode: 'MONITOR_REJECTED',
+      );
     }
 
     final confirmedNow = <String>{};
@@ -324,6 +370,7 @@ class PlanExecutor {
         result = <String, dynamic>{'error': '$error'};
       }
       session.stepResults[step.id] = result;
+      session.checks[step.id] = monitor.inspectStep(step, result);
 
       if (result['cancelled'] == true) {
         await _runTeardown(session);
@@ -347,7 +394,8 @@ class PlanExecutor {
       }
 
       session.completedStepIds.add(step.id);
-      if (step.kind == ActionStepKind.configureGenerator) {
+      if (step.kind == ActionStepKind.configureGenerator ||
+          step.kind == ActionStepKind.enableGenerator) {
         session.generatorEnabled = true;
       }
       if (step.kind == ActionStepKind.teardown) {
@@ -372,6 +420,13 @@ class PlanExecutor {
       for (final step in session.plan.steps)
         if (!session.completedStepIds.contains(step.id)) step.id,
     ];
+    final report = session.checks.isEmpty
+        ? null
+        : monitor.buildReport(
+            session.plan,
+            session.stepResults,
+            session.checks,
+          );
     return PlanExecutionOutcome(
       status: status,
       planRef: session.plan.planId,
@@ -382,6 +437,11 @@ class PlanExecutor {
       completedStepIds: <String>[...session.completedStepIds],
       remainingStepIds: remaining,
       results: <String, Map<String, dynamic>>{...session.stepResults},
+      execution: report?.toJson(),
+      formattedAnswer: report?.formattedAnswer,
+      mergedMeasurements:
+          report?.mergedMeasurements ?? const <Map<String, dynamic>>[],
+      warnings: report?.warnings ?? const <String>[],
       error: error,
       errorCode: errorCode,
     );

@@ -44,6 +44,8 @@ class Recipe {
     this.aliases = const <String>[],
     this.hostManagesGenerator = false,
     this.requiresProtocolDecode = false,
+    this.sequenceKey,
+    this.expectedMetrics = const <String>[],
   });
 
   /// Catalog id used in `MeasurementRequest.measurements`.
@@ -96,6 +98,21 @@ class Recipe {
   /// Whether the recipe needs protocol decoding, which the planner rejects.
   final bool requiresProtocolDecode;
 
+  /// Parameter key whose value list expands into one plan step per value.
+  ///
+  /// A sequence recipe measures the same quantity once for every listed value,
+  /// for example THD at 0.1, 0.2 and 0.3 Vpp. The plan builder renders one
+  /// measure step per value so the plan is explicit before execution and the
+  /// execution monitor can verify every result individually.
+  final String? sequenceKey;
+
+  /// Metric names the executing sub-agent must return for this recipe.
+  ///
+  /// The execution monitor checks every step result for these names and marks
+  /// the step incomplete when a requested value is missing, instead of
+  /// accepting a partial result silently.
+  final List<String> expectedMetrics;
+
   /// Executing sub-agent.
   PlanAgent get agent => type.agent;
 
@@ -124,6 +141,13 @@ class Recipe {
     }
     if (requestTemplate.trim().isEmpty) {
       errors.add('Recipe "$id" has an empty request template.');
+    }
+    final sequence = sequenceKey;
+    if (sequence != null && !parameterKeys.contains(sequence)) {
+      errors.add(
+        'Recipe "$id" uses sequence key "$sequence", which is not one of its '
+        'parameters.',
+      );
     }
     final keys = parameterKeys;
     if (keys.toSet().length != keys.length) {

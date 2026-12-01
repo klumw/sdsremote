@@ -31,7 +31,8 @@ const List<String> sweepMeasurementKeys = <String>[
 ];
 
 final RegExp _thdHint = RegExp(
-  r'\b(thd(?:\s*\+\s*n)?|klirr(?:faktor)?|verzerrung|distortion|sinad)\b',
+  r'\b(thd(?:\s*\+\s*n)?|klirr(?:faktor)?|verzerrung|distortion|sinad|'
+  r'oberwelle(?:n)?|harmonisch(?:e|en)?|harmonic(?:s)?)\b',
   caseSensitive: false,
 );
 final RegExp _thdPlusNoiseHint = RegExp(

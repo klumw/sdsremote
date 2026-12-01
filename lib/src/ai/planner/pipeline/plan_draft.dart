@@ -17,6 +17,9 @@ class PlanStepDraft {
     required this.expectedOutput,
     required this.estimatedToolCalls,
     this.focus,
+    this.sequenceKey,
+    this.expectedMetrics = const <String>[],
+    this.usesGenerator = false,
   });
 
   /// Unique step id inside the plan.
@@ -49,6 +52,15 @@ class PlanStepDraft {
   /// Estimated tool calls inside the executing sub-agent.
   final int estimatedToolCalls;
 
+  /// Parameter key whose value list expands into one step per value.
+  final String? sequenceKey;
+
+  /// Metrics the executing sub-agent must return for this step.
+  final List<String> expectedMetrics;
+
+  /// Whether this measurement step needs the signal generator.
+  final bool usesGenerator;
+
   /// Returns a copy with a different dependency list.
   PlanStepDraft copyWith({List<String>? dependsOn}) {
     return PlanStepDraft(
@@ -62,6 +74,9 @@ class PlanStepDraft {
       requiresUserConfirmation: requiresUserConfirmation,
       expectedOutput: expectedOutput,
       estimatedToolCalls: estimatedToolCalls,
+      sequenceKey: sequenceKey,
+      expectedMetrics: expectedMetrics,
+      usesGenerator: usesGenerator,
     );
   }
 }

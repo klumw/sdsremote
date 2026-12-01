@@ -1967,6 +1967,14 @@ The planner form collects the fixed frequency, the start and stop generator ampl
 requested, THD for every amplitude, together with the gain variation, the 1 dB compression point and the overall trend. The input is measured on CH1 and the
 device output on CH2.
 
+A request with several individual measurements, for example “THD at 22 kHz for 0.1, 0.2 and 0.3 V” or “THD at 10, 12, 15 and 20 kHz”, is planned as a
+sequence: the plan lists one step per amplitude or frequency before you approve it. Every plan that uses the signal generator starts with a step that
+switches the selected output on and verifies the state before the first measurement. During execution an execution monitor checks that every step
+actually returned its measured value. The assistant then merges the individual results into one formatted table and names any value that could not be measured.
+
+Before a measurement the assistant checks the input and output signals for overdrive. If a signal is clipped or uses the full ADC range, it runs Auto Setup
+or adjusts the vertical scale so the signal fills about 6 to 8 divisions without clipping, then repeats the measurement.
+
 The AudioAgent runs the measurements the user requested and the necessary oscilloscope/generator setup without a separate permission question; the measurement request authorizes them. For a planned measurement, the user approves the plan once and the assistant then runs every step and the follow-up measurements needed to reach the result without asking again. Signal-generator changes still use the consent panel described under [Signal Generator Commands](#signal-generator-commands). The structured result is returned to the Waveform AI, which presents the summary and measurement values in the user's language. Canceling the assistant request stops the audio analysis and a running Bode sweep immediately. Several sweep-based measurements within one request share a single Bode sweep.
 
 #### Acquisition
