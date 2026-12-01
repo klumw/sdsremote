@@ -14,6 +14,7 @@ import '../planner/pipeline/plan_rendering.dart';
 import '../planner/planner_config.dart';
 import '../planner/planner_session.dart';
 import '../planner/safety/safety_policy.dart';
+import '../signal_generator_consent.dart';
 import '../tools/acquire_waveform_tool.dart';
 import '../tools/audio/audio_tools.dart';
 import '../tools/audio_agent_tool.dart';
@@ -74,6 +75,9 @@ class WaveformAgent {
   CancellationToken? _activeCancelToken;
   final SignalGeneratorApplyProvider? _applySignalGenerator;
 
+  /// Marks a generator write that runs inside an approved plan.
+  final SignalGeneratorConsentBypass? _generatorConsentBypass;
+
   /// The instrument sub-agent, exposed for diagnostics and tests.
   InstrumentAgent? get instrumentAgent => _instrumentAgent;
 
@@ -118,7 +122,7 @@ class WaveformAgent {
     SignalGeneratorStatusProvider? readSignalGeneratorStatus,
     SignalGeneratorApplyProvider? applySignalGenerator,
     SignalGeneratorActionProvider? controlSignalGenerator,
-    SignalGeneratorIntentCheck? isSignalGeneratorIntentEnabled,
+    SignalGeneratorConsentBypass? generatorConsentBypass,
     AudioAnalysisContextProvider? audioAnalysisContext,
     AudioSweepProvider? audioSweep,
     AudioFrequencySeriesProvider? audioFrequencySeries,
@@ -140,7 +144,8 @@ class WaveformAgent {
     int instrumentToolCalls = defaultInstrumentToolCalls,
     int maxToolCalls = defaultMaxToolCalls,
   }) : _history = [ChatMessage.system(waveformAgentSystemPrompt)],
-       _applySignalGenerator = applySignalGenerator {
+       _applySignalGenerator = applySignalGenerator,
+       _generatorConsentBypass = generatorConsentBypass {
     final instrumentAgent = vxi11Host == null
         ? null
         : InstrumentAgent(
@@ -153,7 +158,6 @@ class WaveformAgent {
             readSignalGeneratorStatus: readSignalGeneratorStatus,
             applySignalGenerator: applySignalGenerator,
             controlSignalGenerator: controlSignalGenerator,
-            isSignalGeneratorIntentEnabled: isSignalGeneratorIntentEnabled,
           );
     _instrumentAgent = instrumentAgent;
     _audioAgent = AudioAgent(
@@ -413,10 +417,6 @@ class WaveformAgent {
     _plannerBudget.reset();
     _audioAgent.clearSweepCache();
     _activeCancelToken = cancelToken;
-    // A cancelled or abandoned audio analysis must not leave generator access
-    // open for the next request. The AudioAgent also resets the grant in its
-    // own cleanup path.
-    _instrumentAgent?.setAutonomousGeneratorAccess(false);
     try {
       // Buffer the text until the turn ends. Text that precedes a tool call is
       // a "thinking aloud" preface such as "Session permission noted, I will
@@ -478,44 +478,40 @@ class WaveformAgent {
       instruction,
       resolvedParameters,
     );
-    switch (step.agent) {
-      case PlanAgent.scopeAnalysis:
-        // The approved plan authorizes the scope changes listed in this step.
-        return _scopeAnalystAgent.analyze(
-          request: instruction,
-          autonomous: true,
-          focus: step.focus,
-          cancelToken: cancelToken,
-        );
-      case PlanAgent.audioAnalysis:
-        // The approved plan covers the listed generator and scope changes.
-        return _audioAgent.analyze(
-          request: subAgentRequest,
-          autonomous: true,
-          focus: step.focus,
-          cancelToken: cancelToken,
-        );
-      case PlanAgent.digitalAnalysis:
-        return _digitalAgent.analyze(
-          request: subAgentRequest,
-          autonomous: true,
-          focus: step.focus,
-          cancelToken: cancelToken,
-        );
-      case PlanAgent.scpiInstrument:
-        final agent = _instrumentAgent;
-        if (agent == null) {
-          return <String, dynamic>{
-            'error': 'The instrument agent is not available.',
-          };
-        }
-        // The plan approval covers generator writes listed in the plan, so
-        // the keyword gate must not block them during execution.
-        final grantGenerator =
-            step.kind == ActionStepKind.configureGenerator ||
-            step.kind == ActionStepKind.teardown;
-        if (grantGenerator) agent.setAutonomousGeneratorAccess(true);
-        try {
+    final consentBypass = _generatorConsentBypass;
+    if (consentBypass != null) consentBypass.active = true;
+    try {
+      switch (step.agent) {
+        case PlanAgent.scopeAnalysis:
+          // The approved plan authorizes the scope changes listed in this step.
+          return await _scopeAnalystAgent.analyze(
+            request: instruction,
+            autonomous: true,
+            focus: step.focus,
+            cancelToken: cancelToken,
+          );
+        case PlanAgent.audioAnalysis:
+          // The approved plan covers the listed generator and scope changes.
+          return await _audioAgent.analyze(
+            request: subAgentRequest,
+            autonomous: true,
+            focus: step.focus,
+            cancelToken: cancelToken,
+          );
+        case PlanAgent.digitalAnalysis:
+          return await _digitalAgent.analyze(
+            request: subAgentRequest,
+            autonomous: true,
+            focus: step.focus,
+            cancelToken: cancelToken,
+          );
+        case PlanAgent.scpiInstrument:
+          final agent = _instrumentAgent;
+          if (agent == null) {
+            return <String, dynamic>{
+              'error': 'The instrument agent is not available.',
+            };
+          }
           final response = await agent.send(instruction);
           final outputResult = step.kind == ActionStepKind.configureGenerator
               ? await _ensureGeneratorOutputOn(resolvedParameters)
@@ -532,15 +528,15 @@ class WaveformAgent {
           return <String, dynamic>{
             'ok': true,
             'text': response,
-            if (outputResult != null) 'generatorOutput': outputResult,
+            'generatorOutput': ?outputResult,
           };
-        } finally {
-          if (grantGenerator) agent.setAutonomousGeneratorAccess(false);
-        }
-      case PlanAgent.user:
-        return <String, dynamic>{
-          'error': 'Manual steps are handled by the plan executor.',
-        };
+        case PlanAgent.user:
+          return <String, dynamic>{
+            'error': 'Manual steps are handled by the plan executor.',
+          };
+      }
+    } finally {
+      if (consentBypass != null) consentBypass.active = false;
     }
   }
 

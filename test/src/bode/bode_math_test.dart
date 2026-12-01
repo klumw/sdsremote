@@ -207,8 +207,12 @@ void main() {
         contains('Amplitude'),
       );
       expect(
-        validateBodeConfig(const BodeConfig(amplitudeVpp: 0.5), lite),
-        contains('at least 1 Vpp'),
+        validateBodeConfig(const BodeConfig(amplitudeVpp: 0.04), lite),
+        contains('at least 0.05 Vpp'),
+      );
+      expect(
+        validateBodeConfig(const BodeConfig(amplitudeVpp: 0.05), lite),
+        isNull,
       );
     });
 

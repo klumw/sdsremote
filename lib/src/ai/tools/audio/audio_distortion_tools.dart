@@ -41,7 +41,11 @@ Tool<Map<String, dynamic>> _measureThd(
         'Measures total harmonic distortion (THD) of one acquired channel '
         'from the FFT metrics. Returns THD in percent and dB, the '
         'fundamental frequency, the number of harmonics used and the FFT '
-        'resolution. Harmonics above Nyquist are ignored.',
+        'resolution. Harmonics above Nyquist are ignored. This is a '
+        'single-acquisition measurement. For a frequency response, pass '
+        'measurements: ["thdPercent"] to the sweep tool instead and use the '
+        'per-point values from sweepPoints; do not measure each sweep point '
+        'again with this tool.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',

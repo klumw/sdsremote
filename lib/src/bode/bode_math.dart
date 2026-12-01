@@ -32,9 +32,9 @@ const double bodeMinAmplitudeStartVpp = 0.1;
 
 /// Smallest generator amplitude allowed for a frequency sweep.
 ///
-/// Below 1 Vpp the measured transfer function is dominated by the scope's
+/// Below 50 mVpp the measured transfer function is dominated by the scope's
 /// noise floor; the configuration is rejected with an error instead.
-const double bodeMinFrequencySweepAmplitudeVpp = 1.0;
+const double bodeMinFrequencySweepAmplitudeVpp = 0.05;
 
 /// Returns a note when Vin or Vout is below [bodeMinPlotVoltageRms], or null
 /// when both channels carry a usable voltage.

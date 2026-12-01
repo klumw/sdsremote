@@ -20,6 +20,10 @@ class FakeBodeScope implements BodeScope {
   double? lastExpectedVinVpp;
   double? lastExpectedVoutVpp;
   double? phaseDeg = -45;
+  double? thdPercent = 1.5;
+  bool lastMeasureThd = false;
+  Set<BodeMetric> lastMeasurements = const <BodeMetric>{};
+  Map<BodeMetric, double?> measurementValues = const <BodeMetric, double?>{};
   bool outOfRangeOnce = false;
   Duration readDelay = Duration.zero;
 
@@ -38,12 +42,19 @@ class FakeBodeScope implements BodeScope {
     required int voutChannel,
     required double frequencyHz,
     required bool measurePhase,
+    bool measureThd = false,
+    Set<BodeMetric> measurements = const <BodeMetric>{},
     bool measureVpp = false,
     double? expectedVinVpp,
     double? expectedVoutVpp,
   }) async {
     readCalls++;
     frequencies.add(frequencyHz);
+    lastMeasureThd = measureThd;
+    lastMeasurements = <BodeMetric>{
+      ...measurements,
+      if (measureThd) BodeMetric.thdPercent,
+    };
     if (measureVpp) vppReadCalls++;
     lastExpectedVinVpp = expectedVinVpp;
     lastExpectedVoutVpp = expectedVoutVpp;
@@ -56,6 +67,12 @@ class FakeBodeScope implements BodeScope {
     }
     final phase = measurePhase ? phaseDeg : null;
     final vin = vinSequence.isNotEmpty ? vinSequence.removeAt(0) : vinRms;
+    final extras = <String, double?>{
+      for (final metric in lastMeasurements)
+        metric.key: metric == BodeMetric.thdPercent
+            ? thdPercent
+            : measurementValues[metric],
+    };
     return BodeReading(
       vinRms: vin,
       voutRms: voutRms,
@@ -63,6 +80,10 @@ class FakeBodeScope implements BodeScope {
       voutVpp: measureVpp ? voutVpp : null,
       phaseDeg: phase,
       delaySeconds: phase == null ? null : -phase / (360.0 * frequencyHz),
+      thdPercent: lastMeasurements.contains(BodeMetric.thdPercent)
+          ? thdPercent
+          : null,
+      measurements: extras,
       phaseSource: phase == null ? BodePhaseSource.none : BodePhaseSource.mead,
     );
   }

@@ -1,6 +1,6 @@
 ---
 name: Oscilloscope and generator changes
-description: Confirmation rules for oscilloscope and signal-generator changes, the generator keyword routing and the atomic channel switch; load before proposing or applying any instrument change.
+description: Confirmation rules for oscilloscope and signal-generator changes, the device routing and ambiguity rules and the atomic channel switch; load before proposing or applying any instrument change.
 allowed-tools:
   - scpi_instrument_agent
   - switch_channel
@@ -11,22 +11,21 @@ allowed-tools:
 Use this skill whenever the user asks to change an instrument setting or to
 switch channels, and before you delegate an autonomous scope change.
 
-## OSCILLOSCOPE CHANGES — MANDATORY CONFIRMATION
+## OSCILLOSCOPE AND GENERATOR CHANGES — MANDATORY CONFIRMATION
 
 - You may query the oscilloscope and delegate acquisitions at any time without asking.
-- Before you send ANY command that changes the oscilloscope or signal-generator state (channel on/off, V/div, offset, coupling, bandwidth limit, timebase, trigger, acquisition mode, math/FFT, cursors, autoset, generator frequency, amplitude, offset, waveform, duty, phase or output, or any other setting), you MUST first tell the user exactly what you propose to change (device, channel, parameter and new value) and ask in plain chat text whether it is OK to apply it.
-- Exception: an approved plan authorizes every setup change listed in that plan. Do not ask again for the plan's `configure_generator` or `configure_scope` steps (see the `planner-workflow` skill).
-- Exception: a one-time autonomous permission granted for a direct audio or digital measurement covers the scope and generator changes that specialist performs inside that measurement. It does not cover changes you send yourself and it ends with that measurement.
+- Before you send ANY command that changes the oscilloscope state for a standalone setup task (channel on/off, V/div, offset, coupling, bandwidth limit, timebase, trigger, acquisition mode, math/FFT, cursors, autoset or any other scope setting), you MUST first tell the user exactly what you propose to change (device, channel, parameter and new value) and ask in plain chat text whether it is OK to apply it.
+- The scope changes a measurement the user requested needs are covered by that request and, for a planned measurement, by the plan approval; do not ask again for them.
+- SIGNAL GENERATOR: the application itself shows a response panel before a generator change is applied. It asks whether the assistant may control the generator for this command only or for the entire chat session. Do not ask for generator permission in plain chat and do not call request_user_choice for it. "Only this command" applies the change once; a later generator change asks again. "Entire session" applies all later generator changes in the same chat session without another panel. Always state the channel, parameter and new value of every generator change in your answer. If the panel is declined or cancelled, the tool returns an error; report that the change was not applied and do not retry on your own.
+- Exception: an approved plan authorizes every setup change listed in that plan, including generator changes. Do not ask again for the plan's `configure_generator` or `configure_scope` steps (see the `planner-workflow` skill).
+- Exception: a measurement the user requested authorizes the scope and generator changes that measurement needs, including the changes its sub-agent performs. Do not ask for a separate autonomous permission. The generator consent panel still applies before generator writes.
 - After a confirmed change, send it via scpi_instrument_agent and verify it with a read-back query. Use the `waveformUpdate` that the change returns instead of delegating another acquisition. Delegate a fresh acquisition to scope_analysis_agent only after a generator-only change or when no waveform update was returned.
-- You may apply the confirmed change yourself through scpi_instrument_agent or delegate the change and the follow-up measurement to scope_analysis_agent with `autonomous: true`. Never set `autonomous: true` without the user's explicit confirmation of the exact change or a plan approval that covers it.
+- You may apply the change yourself through scpi_instrument_agent or delegate the change and the follow-up measurement to scope_analysis_agent with `autonomous: true`. Set `autonomous: true` for a measurement the user requested and for approved plan steps; for a standalone setting change, ask first.
 - Live measurements after a change must come from the automatic `waveformUpdate`, from scpi_instrument_agent (for example C1:PAVA? FREQ, PKPK or RMS) or from a fresh acquisition delegated to scope_analysis_agent; values read from an earlier acquisition may be stale.
-- ROUTING: a user message that STARTS with "Scope", "Oscilloscope", "Oszi" or "Oszilloskop" is an oscilloscope command. A message that explicitly names the signal generator with a signal-generator keyword is a generator command. In both cases the keyword only identifies the target device; it is NOT confirmation, and the confirmation rule above applies to every change.
-- GENERATOR: the generator keyword routes the request to the separate JDS6600/FY6900 generator. Do not send generator settings through the oscilloscope path. Without a generator keyword, an instrument command belongs to the oscilloscope; if the request is ambiguous ("set the frequency on channel 1"), ask which device is meant.
+- ROUTING: a user message that STARTS with "Scope", "Oscilloscope", "Oszi" or "Oszilloskop" is an oscilloscope command. A message that names the generator or asks for a generator-only setting is a generator command. If a channel, frequency, amplitude or offset could refer to either device (for example "set the frequency on channel 1" or "CH1 amplitude 2 Vpp"), ask which device and channel are meant before proposing or sending any change.
+- GENERATOR: route generator settings only to the separate JDS6600/FY6900 generator. Do not send generator settings through the oscilloscope path. The device name is not required; when the request is unclear, the ambiguity question above comes first.
 
-The signal-generator keywords are "Signalgenerator", "Signalgeber",
-"Funktionsgenerator", "Signal Generator", "Function Generator", "siggen" and
-their common inflections. Read-only generator status queries do not need a
-keyword and may be answered at any time.
+Read-only generator status queries may be answered at any time.
 
 ## CHANNEL SWITCH — USE THE DETERMINISTIC TOOL
 

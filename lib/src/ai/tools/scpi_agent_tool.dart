@@ -28,8 +28,10 @@ Tool<Map<String, dynamic>> createScpiAgentTool(
         'the instrument agent selects the device, validates the command '
         'against the active device profile and handles the communication. '
         'Read-only queries of the signal generator\'s current settings, '
-        'outputs, limits and connection state are allowed without a '
-        'signal-generator keyword; changing generator settings requires it. '
+        'outputs, limits and connection state are always allowed. The '
+        'generator is a separate device; if a request could refer to either '
+        'the generator or the oscilloscope, ask which device and channel are '
+        'meant first. '
         '$waveformRefreshDescription',
     inputSchema: Schema.fromMap({
       'type': 'object',

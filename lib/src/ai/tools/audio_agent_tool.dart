@@ -35,21 +35,25 @@ Tool<Map<String, dynamic>> createAudioAnalysisAgentTool({
         'interference, spectral peaks, bandwidth, rise/fall time, phase, '
         'delay, transients, dropout, stability, crosstalk, dynamic range, '
         'gain, frequency response, phase response, group delay, sweeps and '
-        'coherence. For a frequency response, Bode sweep or -3 dB bandwidth '
-        'request, call planner_agent first; use this tool directly only when '
-        'the planner returns classified with route audio_analysis_agent or '
-        'for an approved follow-up. '
+        'coherence. For a complex audio measurement (several quantities, more '
+        'than one measurement step, a generator-driven sequence, a sweep or '
+        'series, or safety/setup data), call planner_agent first and execute '
+        'the returned plan; use this tool directly only for a single focused '
+        'analysis, an approved plan step or a planner-classified follow-up. '
         'The AudioAgent can use all audio tools, call the '
         'InstrumentAgent for live queries and signal changes, and run a Bode '
-        'sweep when needed. Before the first call, ask the user once whether '
-        'the audio measurements may run autonomously, including the necessary '
-        'oscilloscope/generator changes and sweeps. Pass `autonomous: true` '
-        'only after that permission. The result contains `summary`, '
+        'sweep when needed. For a measurement the user requested, pass '
+        '`autonomous: true`; the measurement request authorizes the necessary '
+        'scope/generator changes. Do not ask for a separate permission; the '
+        'application\'s generator consent panel still applies. The result contains `summary`, '
         '`measurements`, `warnings`, `limitations`, `toolsUsed`, '
         '`requestedAction` and `needsInput`. After a frequency sweep it also '
         'contains `sweepPoints` with the complete measured list '
-        '(frequencyHz, gainDb, phaseDeg). Present every point from '
-        '`sweepPoints` unless the user chose a shortened view. Present the '
+        '(frequencyHz, gainDb, phaseDeg, thdPercent) and a `measurements` map '
+        'with every value requested for that point. Present every point from '
+        '`sweepPoints` unless the user chose a shortened view. A value that is '
+        'present in `sweepPoints` is already measured: report it and never '
+        'delegate a second measurement for it. Present the '
         'summary and measurement values faithfully in the user\'s language; '
         'never invent or recalculate them. If `requestedAction` or '
         '`needsInput` is present, relay it to the user and call the tool '
@@ -69,9 +73,9 @@ Tool<Map<String, dynamic>> createAudioAnalysisAgentTool({
         'autonomous': {
           'type': 'boolean',
           'description':
-              'True only after the user granted the one-time permission for '
-              'autonomous audio measurements, including necessary '
-              'scope/generator changes and sweeps.',
+              'True for a measurement the user requested. It authorizes the '
+              'scope and generator changes the audio measurement needs, '
+              'including sweeps. Do not ask for a separate permission.',
         },
         'channel': {
           'type': 'string',
@@ -138,8 +142,8 @@ Tool<Map<String, dynamic>> createAudioAnalysisAgentTool({
         input: {
           'requestCharacters': request?.length ?? 0,
           'autonomous': autonomous,
-          if (channel != null) 'channel': channel,
-          if (focus != null) 'focus': focus,
+          'channel': ?channel,
+          'focus': ?focus,
         },
         output: {
           if (result['ok'] != null) 'ok': result['ok'],

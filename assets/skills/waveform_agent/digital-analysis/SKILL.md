@@ -1,6 +1,6 @@
 ---
 name: Digital analysis
-description: Digital analysis focus blocks, the one-time autonomous permission and the threshold rules; load before a direct digital_analysis_agent call.
+description: Digital analysis focus blocks, the autonomous measurement rule and the threshold rules; load before a direct digital_analysis_agent call.
 allowed-tools:
   - digital_analysis_agent
 ---
@@ -11,4 +11,4 @@ Delegates digital circuit measurement and signal-integrity analysis to the Digit
 
 `focus` selects a capability block: logic_levels (VIL/VIH/VOL/VOH and logic-family checks), timing (rise/fall, pulse width, skew, setup/hold, jitter), signal_integrity (overshoot, ringing, glitches, crosstalk), fault_analysis (digital fault diagnostics) or full (everything). If a requested component is not in the reference table, do not invent thresholds: ask the user for the missing values and continue only with user-supplied values.
 
-A direct call needs one plain-chat permission question before the first call: ask once whether the digital measurements may run autonomously, including the necessary oscilloscope/generator changes. Pass `autonomous: true` only after the user explicitly agreed; otherwise pass false. This one-time permission covers only the changes the DigitalAgent performs inside that measurement; a change you send yourself still needs its own confirmation. When the request went through planner_agent and a plan was approved, the planner form collects the setup data, plan approval covers the generator and scope changes, and you must not repeat these questions or ask for permission again.
+A direct call for a measurement the user requested passes `autonomous: true`; do not ask a separate measurement or autonomous-permission question. The measurement request authorizes the scope and generator changes the DigitalAgent performs inside that measurement. The generator consent panel still applies before generator writes. When the request went through planner_agent, the planner form collects the setup data and plan approval covers the planned steps; after approval, run all measurements without asking again.

@@ -13,6 +13,7 @@ import 'component_name_prompt.dart';
 import 'input_history.dart';
 import 'measurement_form.dart';
 import 'planner/models/input_form.dart';
+import 'signal_generator_consent.dart';
 import 'specification_upload.dart';
 import 'suggestions/similarity.dart';
 import 'suggestions/suggestion.dart';
@@ -121,22 +122,15 @@ class WaveformChatController extends ChangeNotifier {
   SignalGeneratorStatusProvider? _readSignalGeneratorStatus;
   SignalGeneratorApplyProvider? _applySignalGenerator;
   SignalGeneratorActionProvider? _controlSignalGenerator;
+
+  /// Marks a generator write that runs inside an approved plan.
+  final SignalGeneratorConsentBypass _generatorConsentBypass =
+      SignalGeneratorConsentBypass();
   AudioAnalysisContextProvider? _audioAnalysisContext;
   AudioSweepProvider? _audioSweep;
   AudioFrequencySeriesProvider? _audioFrequencySeries;
   DigitalMeasurementProvider? _digitalMeasurement;
   DigitalFrequencySeriesProvider? _digitalFrequencySeries;
-
-  /// Whether the current user request contains the signal-generator keyword.
-  bool _signalGeneratorIntent = false;
-
-  /// Whether the previous user message contained a signal-generator keyword.
-  ///
-  /// The Waveform assistant proposes generator changes and applies them only
-  /// after confirmation. The confirmation reply usually repeats no keyword, so
-  /// the intent of the immediately preceding message remains active for one
-  /// follow-up.
-  bool _previousSignalGeneratorKeyword = false;
 
   /// Whether the agent has handled at least one request in the current
   /// session.
@@ -146,14 +140,6 @@ class WaveformChatController extends ChangeNotifier {
   /// the local capture shortcut; otherwise the reply would be swallowed and
   /// the dialog would end without the new measurement.
   bool _hasAgentConversation = false;
-
-  /// Whether the user granted autonomous device access for the whole session
-  /// through the `waveform_permission` choice prompt.
-  ///
-  /// This keeps the signal-generator keyword gate open for later messages:
-  /// after the session grant the agent may address the generator without the
-  /// user repeating a keyword in every message.
-  bool _sessionDeviceAccess = false;
 
   /// Cancellation signal for the active AI request and its sub-agents.
   CancellationToken? _activeCancelToken;
@@ -263,6 +249,10 @@ class WaveformChatController extends ChangeNotifier {
     _isChatting = false;
     _service?.dispose();
 
+    final consentGate = SignalGeneratorConsentGate(
+      requestChoice: requestUserChoice,
+      bypass: _generatorConsentBypass,
+    );
     final service = _serviceFactory();
     service.configure(
       apiKey: settings.apiKeyName,
@@ -285,9 +275,12 @@ class WaveformChatController extends ChangeNotifier {
       onCommandSent: onCommandSent,
       instrumentDeviceContext: _instrumentDeviceContext,
       readSignalGeneratorStatus: _readSignalGeneratorStatus,
-      applySignalGenerator: _applySignalGenerator,
-      controlSignalGenerator: _controlSignalGenerator,
-      isSignalGeneratorIntentEnabled: () => _signalGeneratorIntent,
+      applySignalGenerator: _applySignalGenerator == null
+          ? null
+          : consentGate.wrapApply(_applySignalGenerator!),
+      controlSignalGenerator: _controlSignalGenerator == null
+          ? null
+          : consentGate.wrapControl(_controlSignalGenerator!),
       audioAnalysisContext: _audioAnalysisContext,
       audioSweep: _audioSweep,
       audioFrequencySeries: _audioFrequencySeries,
@@ -295,6 +288,7 @@ class WaveformChatController extends ChangeNotifier {
       digitalFrequencySeries: _digitalFrequencySeries,
       requestInputForm: _requestMeasurementForm,
       requestUserChoice: requestUserChoice,
+      generatorConsentBypass: _generatorConsentBypass,
       proposeSuggestions: _proposeSuggestions,
     );
     _service = service;
@@ -408,22 +402,6 @@ class WaveformChatController extends ChangeNotifier {
       return;
     }
 
-    // Signal generator control needs an explicit keyword. The Waveform
-    // assistant proposes a generator change first and applies it only after
-    // the user confirms; the confirmation usually repeats no keyword. Keep
-    // the intent of the immediately preceding message for one follow-up so
-    // "Ja, bitte" can still apply the proposed generator change.
-    final hasSignalGeneratorKeywordInMessage = hasSignalGeneratorKeyword(
-      trimmed,
-    );
-    // A session-wide grant from the permission prompt keeps the generator
-    // gate open without a keyword in every message.
-    _signalGeneratorIntent =
-        _sessionDeviceAccess ||
-        hasSignalGeneratorKeywordInMessage ||
-        _previousSignalGeneratorKeyword;
-    _previousSignalGeneratorKeyword = hasSignalGeneratorKeywordInMessage;
-
     final cancelToken = CancellationToken();
     _activeCancelToken = cancelToken;
     _recordInput(trimmed);
@@ -515,8 +493,6 @@ class WaveformChatController extends ChangeNotifier {
     if (_disposed || !_isChatting) return;
     _activeCancelToken?.cancel();
     _activeCancelToken = null;
-    _signalGeneratorIntent = false;
-    _previousSignalGeneratorKeyword = false;
     _cancelRequested = true;
     _generation++;
     _activeAiMessage = null;
@@ -542,10 +518,7 @@ class WaveformChatController extends ChangeNotifier {
   /// The next request starts a fresh session without the previous turns.
   void clearSession() {
     if (_disposed) return;
-    _signalGeneratorIntent = false;
-    _previousSignalGeneratorKeyword = false;
     _hasAgentConversation = false;
-    _sessionDeviceAccess = false;
     _choicePrompt.clearSession();
     _choicePrompt.dismissPending();
     _checklistPrompt.clearSession();
@@ -612,18 +585,7 @@ class WaveformChatController extends ChangeNotifier {
   Future<ChatChoiceResult> requestUserChoice(ChatChoiceRequest request) async {
     _service?.suspendResponseTimeout();
     try {
-      final result = await _choicePrompt.requestChoice(request);
-      final selectedOption = result.value == null
-          ? null
-          : request.optionFor(result.value!);
-      if (!result.cancelled &&
-          request.id == 'waveform_permission' &&
-          selectedOption?.rememberForSession == true) {
-        _sessionDeviceAccess = true;
-        // Open the generator gate immediately for the rest of this turn.
-        _signalGeneratorIntent = true;
-      }
-      return result;
+      return await _choicePrompt.requestChoice(request);
     } finally {
       _service?.resumeResponseTimeout();
     }
@@ -773,8 +735,6 @@ class WaveformChatController extends ChangeNotifier {
     _activeCancelToken?.cancel();
     _activeCancelToken = null;
     _activeAiMessage = null;
-    _signalGeneratorIntent = false;
-    _previousSignalGeneratorKeyword = false;
     if (_specUpload != null) _finishSpecificationUpload(null);
     _choicePrompt.dismissPending();
     _checklistPrompt.dismissPending();

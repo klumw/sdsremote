@@ -41,11 +41,17 @@ Tool<Map<String, dynamic>> createDigitalAnalysisAgentTool({
         'user-provided components saved by the SpecAnalyst), waveform '
         'features, spectrum analysis, fault diagnostics and fault-profile '
         'storage. It '
-        'can change scope or generator settings when autonomous permission is '
-        'granted and acquire a fresh waveform. Before the first call, ask the '
-        'user once whether the digital measurements may run autonomously, '
-        'including the necessary oscilloscope/generator changes. Pass '
-        '`autonomous: true` only after that permission. The result contains '
+        'can change scope or generator settings for a measurement the user '
+        'requested and acquire a fresh waveform. For a complex digital '
+        'measurement (several quantities, more than one measurement step, a '
+        'frequency series, a generator-driven sequence, or safety/setup '
+        'data), call planner_agent first and execute the returned plan; use '
+        'this tool directly only for a single focused analysis, an approved '
+        'plan step or a planner-classified follow-up. Pass `autonomous: true` '
+        'for a measurement the user requested; the measurement request '
+        'authorizes the necessary scope/generator changes. Do not ask for a '
+        'separate permission; the application\'s generator consent panel '
+        'still applies. The result contains '
         '`summary`, `measurements`, `warnings`, `limitations`, `toolsUsed`, '
         '`requestedAction` and `needsInput`. If the requested component is '
         'not in the reference table, the DigitalAgent returns needsInput; '
@@ -71,9 +77,9 @@ Tool<Map<String, dynamic>> createDigitalAnalysisAgentTool({
         'autonomous': {
           'type': 'boolean',
           'description':
-              'True only after the user granted the one-time permission for '
-              'autonomous digital measurements, including necessary '
-              'scope/generator changes.',
+              'True for a measurement the user requested. It authorizes the '
+              'scope and generator changes the digital measurement needs. Do '
+              'not ask for a separate permission.',
         },
         'channel': {
           'type': 'string',

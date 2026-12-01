@@ -20,6 +20,63 @@ enum BodeMode {
   amplitudeSweep,
 }
 
+/// Predefined values that can be measured at every sweep point.
+///
+/// The keys are stable identifiers used by the AI tools, the CSV report and
+/// the point measurement maps.
+enum BodeMetric {
+  vinVpp('vinVpp'),
+  vinVrms('vinVrms'),
+  vinDcV('vinDcV'),
+  voutVpp('voutVpp'),
+  voutVrms('voutVrms'),
+  voutDcV('voutDcV'),
+  gainDb('gainDb'),
+  gainLinear('gainLinear'),
+  phaseDeg('phaseDeg'),
+  delaySeconds('delaySeconds'),
+  thdPercent('thdPercent'),
+  vinThdPercent('vinThdPercent'),
+  thdPlusNoisePercent('thdPlusNoisePercent'),
+  snrDb('snrDb'),
+  sinadDb('sinadDb'),
+  crestFactor('crestFactor'),
+  fundamentalHz('fundamentalHz'),
+  voutVppRmsRatio('voutVppRmsRatio');
+
+  const BodeMetric(this.key);
+
+  /// Stable key used in measurement maps and tool arguments.
+  final String key;
+
+  /// Parses [key], accepting the enum name as well.
+  static BodeMetric? fromKey(String key) {
+    final trimmed = key.trim();
+    for (final metric in values) {
+      if (metric.key == trimmed || metric.name == trimmed) return metric;
+    }
+    return null;
+  }
+}
+
+bool _metricSetsEqual(Set<BodeMetric> first, Set<BodeMetric> second) {
+  return first.length == second.length && first.containsAll(second);
+}
+
+bool _measurementMapsEqual(
+  Map<String, double?> first,
+  Map<String, double?> second,
+) {
+  if (identical(first, second)) return true;
+  if (first.length != second.length) return false;
+  for (final entry in first.entries) {
+    if (!second.containsKey(entry.key) || second[entry.key] != entry.value) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Configuration for one Bode sweep.
 class BodeConfig {
   const BodeConfig({
@@ -37,6 +94,8 @@ class BodeConfig {
     this.waveform = Jds6600Waveform.sine,
     this.settling = const Duration(milliseconds: 1500),
     this.measurePhase = false,
+    this.measureThd = false,
+    this.measurements = const <BodeMetric>{},
     this.vinChannel = 1,
     this.voutChannel = 2,
     this.generatorChannel = 1,
@@ -75,6 +134,23 @@ class BodeConfig {
   final Jds6600Waveform waveform;
   final Duration settling;
   final bool measurePhase;
+
+  /// Whether the output THD is measured at every sweep point.
+  final bool measureThd;
+
+  /// Additional predefined values measured at every sweep point.
+  ///
+  /// All requested metrics are derived from one waveform acquisition per
+  /// point. [measureThd] is kept as a shorthand for
+  /// [BodeMetric.thdPercent].
+  final Set<BodeMetric> measurements;
+
+  /// Metrics the scope must measure, including the THD shorthand.
+  Set<BodeMetric> get effectiveMeasurements => <BodeMetric>{
+    ...measurements,
+    if (measureThd) BodeMetric.thdPercent,
+  };
+
   final int vinChannel;
   final int voutChannel;
   final int generatorChannel;
@@ -110,6 +186,8 @@ class BodeConfig {
     Jds6600Waveform? waveform,
     Duration? settling,
     bool? measurePhase,
+    bool? measureThd,
+    Set<BodeMetric>? measurements,
     int? vinChannel,
     int? voutChannel,
     int? generatorChannel,
@@ -132,6 +210,8 @@ class BodeConfig {
       waveform: waveform ?? this.waveform,
       settling: settling ?? this.settling,
       measurePhase: measurePhase ?? this.measurePhase,
+      measureThd: measureThd ?? this.measureThd,
+      measurements: measurements ?? this.measurements,
       vinChannel: vinChannel ?? this.vinChannel,
       voutChannel: voutChannel ?? this.voutChannel,
       generatorChannel: generatorChannel ?? this.generatorChannel,
@@ -160,6 +240,8 @@ class BodeConfig {
         other.waveform == waveform &&
         other.settling == settling &&
         other.measurePhase == measurePhase &&
+        other.measureThd == measureThd &&
+        _metricSetsEqual(other.measurements, measurements) &&
         other.vinChannel == vinChannel &&
         other.voutChannel == voutChannel &&
         other.generatorChannel == generatorChannel &&
@@ -169,7 +251,7 @@ class BodeConfig {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll(<Object?>[
     mode,
     startFrequencyHz,
     stopFrequencyHz,
@@ -184,13 +266,15 @@ class BodeConfig {
     waveform,
     settling,
     measurePhase,
+    measureThd,
+    Object.hashAll(measurements.map((metric) => metric.index).toList()..sort()),
     vinChannel,
     voutChannel,
     generatorChannel,
     turnOffOutputsAfterSweep,
     useCurrentGeneratorSettings,
     reportName,
-  );
+  ]);
 }
 
 /// One measured sweep point.
@@ -205,6 +289,8 @@ class BodePoint {
     this.gainDb,
     this.phaseDeg,
     this.delaySeconds,
+    this.thdPercent,
+    this.measurements = const <String, double?>{},
     this.phaseSource = BodePhaseSource.none,
     this.valid = true,
     this.note,
@@ -222,6 +308,20 @@ class BodePoint {
   final double? gainDb;
   final double? phaseDeg;
   final double? delaySeconds;
+
+  /// Measured output THD in percent, when the sweep requested it.
+  final double? thdPercent;
+
+  /// All additional values measured at this point, keyed by [BodeMetric.key].
+  ///
+  /// Contains an entry for every metric requested in
+  /// [BodeConfig.effectiveMeasurements]; the value is null when that metric
+  /// could not be measured for this point.
+  final Map<String, double?> measurements;
+
+  /// Returns the measured value of [metric], or null when it was not measured.
+  double? measurement(BodeMetric metric) => measurements[metric.key];
+
   final BodePhaseSource phaseSource;
   final bool valid;
   final String? note;
@@ -248,6 +348,8 @@ class BodePoint {
     double? gainDb,
     double? phaseDeg,
     double? delaySeconds,
+    double? thdPercent,
+    Map<String, double?>? measurements,
     BodePhaseSource? phaseSource,
     bool? valid,
     String? note,
@@ -262,6 +364,8 @@ class BodePoint {
       gainDb: gainDb ?? this.gainDb,
       phaseDeg: phaseDeg ?? this.phaseDeg,
       delaySeconds: delaySeconds ?? this.delaySeconds,
+      thdPercent: thdPercent ?? this.thdPercent,
+      measurements: measurements ?? this.measurements,
       phaseSource: phaseSource ?? this.phaseSource,
       valid: valid ?? this.valid,
       note: note ?? this.note,
@@ -280,6 +384,8 @@ class BodePoint {
         other.gainDb == gainDb &&
         other.phaseDeg == phaseDeg &&
         other.delaySeconds == delaySeconds &&
+        other.thdPercent == thdPercent &&
+        _measurementMapsEqual(other.measurements, measurements) &&
         other.phaseSource == phaseSource &&
         other.valid == valid &&
         other.note == note;
@@ -296,6 +402,11 @@ class BodePoint {
     gainDb,
     phaseDeg,
     delaySeconds,
+    thdPercent,
+    Object.hashAll([
+      for (final key in measurements.keys.toList()..sort())
+        Object.hash(key, measurements[key]),
+    ]),
     phaseSource,
     valid,
     note,

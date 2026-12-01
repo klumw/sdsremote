@@ -65,6 +65,8 @@ List<Tool<Map<String, dynamic>>> createAudioTools({
   AudioSweepProvider? sweep,
   AudioFrequencySeriesProvider? series,
   String agentName = 'unknown',
+  bool Function()? measureThdRequested,
+  Set<String> Function()? requestedMeasurements,
 }) {
   return [
     ...createAudioLevelTools(context: context, agentName: agentName),
@@ -74,12 +76,16 @@ List<Tool<Map<String, dynamic>>> createAudioTools({
       sweep: sweep,
       series: series,
       agentName: agentName,
+      measureThdRequested: measureThdRequested,
+      requestedMeasurements: requestedMeasurements,
     ),
     ...createAudioTimeDomainTools(context: context, agentName: agentName),
     ...createAudioAdvancedTools(
       context: context,
       sweep: sweep,
       agentName: agentName,
+      measureThdRequested: measureThdRequested,
+      requestedMeasurements: requestedMeasurements,
     ),
   ];
 }

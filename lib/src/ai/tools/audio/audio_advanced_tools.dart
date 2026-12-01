@@ -20,6 +20,8 @@ List<Tool<Map<String, dynamic>>> createAudioAdvancedTools({
   AudioAnalysisContextProvider? context,
   AudioSweepProvider? sweep,
   String agentName = 'unknown',
+  bool Function()? measureThdRequested,
+  Set<String> Function()? requestedMeasurements,
 }) {
   return [
     _measureCrosstalk(context, agentName),
@@ -27,7 +29,12 @@ List<Tool<Map<String, dynamic>>> createAudioAdvancedTools({
     _measureGain(context, agentName),
     _measurePhaseResponse(sweep, agentName),
     _measureGroupDelay(sweep, agentName),
-    _analyzeFrequencySweep(sweep, agentName),
+    _analyzeFrequencySweep(
+      sweep,
+      agentName,
+      measureThdRequested,
+      requestedMeasurements,
+    ),
     _measureCoherence(context, agentName),
   ];
 }
@@ -517,6 +524,8 @@ Tool<Map<String, dynamic>> _measureGroupDelay(
 Tool<Map<String, dynamic>> _analyzeFrequencySweep(
   AudioSweepProvider? sweepProvider,
   String agentName,
+  bool Function()? measureThdRequested,
+  Set<String> Function()? requestedMeasurements,
 ) {
   return createAudioTool(
     name: 'analyze_frequency_sweep',
@@ -557,6 +566,10 @@ Tool<Map<String, dynamic>> _analyzeFrequencySweep(
       'offsetV': audioNumberProperty(
         'Generator offset when useCurrentSettings is false.',
       ),
+      'measureThd': audioBooleanProperty(
+        'Also measure THD at every sweep point.',
+      ),
+      'measurements': audioSweepMeasurementsProperty(),
     },
     handler: (args) async {
       if (sweepProvider == null) return audioSweepError();
@@ -574,12 +587,23 @@ Tool<Map<String, dynamic>> _analyzeFrequencySweep(
               'amplitudeVpp is required unless useCurrentSettings is true.',
         };
       }
+      final requested = <String>{
+        ...audioStringSetArg(args, 'measurements'),
+        ...?requestedMeasurements?.call(),
+      };
+      final measureThd =
+          audioBoolArg(args, 'measureThd') ||
+          (measureThdRequested?.call() ?? false) ||
+          requested.contains('thdPercent');
+      if (measureThd) requested.add('thdPercent');
       final data = await sweepProvider(
         AudioSweepRequest(
           startFrequencyHz: start,
           stopFrequencyHz: stop,
           pointCount: points,
           measurePhase: true,
+          measureThd: measureThd,
+          measurements: requested,
           useCurrentGeneratorSettings: useCurrentSettings,
           waveform: audioStringOr(args, 'waveform', 'sine'),
           amplitudeVpp: amplitude,
@@ -620,6 +644,9 @@ Tool<Map<String, dynamic>> _analyzeFrequencySweep(
             {
               'frequencyHz': point.frequencyHz,
               'gainDb': point.gainDb,
+              if (point.thdPercent != null) 'thdPercent': point.thdPercent,
+              if (point.measurements.isNotEmpty)
+                'measurements': point.measurements,
               'valid': point.valid,
             },
         ]),

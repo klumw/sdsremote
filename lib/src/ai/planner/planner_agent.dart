@@ -205,7 +205,10 @@ class PlannerAgent {
         }
         final sanitized = _sanitizeRequest(parsed, trimmed);
         final enriched = enforceStatedGeneratorSettingsMode(
-          enrichStatedCornerFrequency(sanitized, trimmed),
+          enrichStatedCornerFrequency(
+            applyStatedFrequencyRange(sanitized, trimmed),
+            trimmed,
+          ),
           trimmed,
         );
         _rememberValues(sanitized.answers ?? const <String, Object?>{});

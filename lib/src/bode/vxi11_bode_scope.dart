@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import '../core/logger.dart';
 import '../instrument/dart_vxi11.dart';
+import '../waveform/analysis/sweep_point_measurements.dart';
 import '../waveform/waveform_acquisition.dart';
 import 'bode_math.dart';
 import 'bode_models.dart';
@@ -125,6 +126,8 @@ class Vxi11BodeScope implements BodeScope {
     required int voutChannel,
     required double frequencyHz,
     required bool measurePhase,
+    bool measureThd = false,
+    Set<BodeMetric> measurements = const <BodeMetric>{},
     bool measureVpp = false,
     double? expectedVinVpp,
     double? expectedVoutVpp,
@@ -197,7 +200,124 @@ class Vxi11BodeScope implements BodeScope {
         expectedVinVpp: expectedVinVpp,
       );
     }
-    return result.reading;
+    final reading = result.reading;
+    final requested = <BodeMetric>{
+      ...measurements,
+      if (measureThd) BodeMetric.thdPercent,
+    };
+    if (requested.isEmpty) return reading;
+    final extras = await _measureExtras(
+      frequencyHz: frequencyHz,
+      vinChannel: vinChannel,
+      voutChannel: voutChannel,
+      metrics: requested,
+      reading: reading,
+    );
+    return reading.copyWith(
+      measurements: extras,
+      thdPercent: extras[BodeMetric.thdPercent.key],
+    );
+  }
+
+  /// Acquires both sweep channels once and derives every requested metric.
+  ///
+  /// The sweep already set the timebase for this point, so the record contains
+  /// several periods of the generator signal. A missing or failed acquisition
+  /// leaves the point without extras instead of failing the whole sweep.
+  Future<Map<String, double?>> _measureExtras({
+    required double frequencyHz,
+    required int vinChannel,
+    required int voutChannel,
+    required Set<BodeMetric> metrics,
+    required BodeReading reading,
+  }) async {
+    SweepWaveformMetrics? vin;
+    SweepWaveformMetrics? vout;
+    const waveformMetrics = <BodeMetric>{
+      BodeMetric.vinVpp,
+      BodeMetric.vinVrms,
+      BodeMetric.vinDcV,
+      BodeMetric.voutVpp,
+      BodeMetric.voutVrms,
+      BodeMetric.voutDcV,
+      BodeMetric.thdPercent,
+      BodeMetric.vinThdPercent,
+      BodeMetric.thdPlusNoisePercent,
+      BodeMetric.snrDb,
+      BodeMetric.sinadDb,
+      BodeMetric.crestFactor,
+      BodeMetric.fundamentalHz,
+      BodeMetric.voutVppRmsRatio,
+    };
+    final instrument = _instrument;
+    if (instrument != null && metrics.any(waveformMetrics.contains)) {
+      try {
+        final raw = await WaveformAcquisition('').acquire(
+          ch1: vinChannel == 1 || voutChannel == 1,
+          ch2: vinChannel == 2 || voutChannel == 2,
+          ch3: vinChannel == 3 || voutChannel == 3,
+          ch4: vinChannel == 4 || voutChannel == 4,
+          instr: instrument,
+          maxTransferPoints: 250000,
+        );
+        vin = measureSweepWaveformFromRaw(
+          raw: raw,
+          channel: vinChannel,
+          expectedFundamentalHz: frequencyHz,
+        );
+        vout = measureSweepWaveformFromRaw(
+          raw: raw,
+          channel: voutChannel,
+          expectedFundamentalHz: frequencyHz,
+        );
+      } on Object catch (error) {
+        AppLogger(agentName: 'Bode', toolName: 'extras').warning(
+          'Additional measurements at ${frequencyHz.toStringAsFixed(1)} Hz '
+          'failed: $error',
+        );
+      }
+    }
+    final vinRms = reading.vinRms ?? vin?.acRms;
+    final voutRms = reading.voutRms ?? vout?.acRms;
+    final vinVpp = reading.vinVpp ?? vin?.vpp;
+    final voutVpp = reading.voutVpp ?? vout?.vpp;
+    final gainLinear = vinRms != null && voutRms != null && vinRms > 0
+        ? voutRms / vinRms
+        : null;
+    final gainDb = gainLinear != null && gainLinear > 0
+        ? 20 * math.log(gainLinear) / math.ln10
+        : null;
+    final values = <BodeMetric, double?>{
+      BodeMetric.vinVpp: vinVpp,
+      BodeMetric.vinVrms: vinRms,
+      BodeMetric.vinDcV: reading.vinDcV ?? vin?.dcV,
+      BodeMetric.voutVpp: voutVpp,
+      BodeMetric.voutVrms: voutRms,
+      BodeMetric.voutDcV: reading.voutDcV ?? vout?.dcV,
+      BodeMetric.gainDb: gainDb,
+      BodeMetric.gainLinear: gainLinear,
+      BodeMetric.phaseDeg: reading.phaseDeg,
+      BodeMetric.delaySeconds: reading.delaySeconds,
+      BodeMetric.thdPercent: vout?.thdPercent,
+      BodeMetric.vinThdPercent: vin?.thdPercent,
+      BodeMetric.thdPlusNoisePercent: vout?.thdPlusNoisePercent,
+      BodeMetric.snrDb: vout?.snrDb,
+      BodeMetric.sinadDb: vout?.sinadDb,
+      BodeMetric.crestFactor: vout?.crestFactor,
+      BodeMetric.fundamentalHz: vout?.fundamentalHz,
+      BodeMetric.voutVppRmsRatio:
+          voutVpp != null && voutRms != null && voutRms > 0
+          ? voutVpp / voutRms
+          : null,
+    };
+    final extras = <String, double?>{
+      for (final metric in metrics) metric.key: values[metric],
+    };
+    AppLogger(agentName: 'Bode', toolName: 'extras').log(
+      'f=${frequencyHz.toStringAsFixed(1)} Hz extras='
+      '${extras.entries.map((entry) => '${entry.key}=${entry.value}').join(', ')}',
+    );
+    return extras;
   }
 
   Future<_ScopeReading> _readOnce({
@@ -368,6 +488,8 @@ class Vxi11BodeScope implements BodeScope {
       BodeReading(
         vinRms: scaledVin,
         voutRms: scaledVout,
+        vinDcV: vinMean == null ? null : vinMean * _attnVin,
+        voutDcV: voutMean == null ? null : voutMean * _attnVout,
         vinVpp: scaledVinVpp,
         voutVpp: scaledVoutVpp,
         phaseDeg: phaseDeg,

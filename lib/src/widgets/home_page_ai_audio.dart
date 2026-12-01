@@ -149,12 +149,19 @@ extension _HomeAiAudio on _OsciHomePageState {
       final effectiveOffset = useCurrentSettings
           ? currentSettings.offsetV
           : (request.offsetV ?? 0);
+      final measurements = request.measurements
+          .map(BodeMetric.fromKey)
+          .whereType<BodeMetric>()
+          .toSet();
+      if (request.measureThd) measurements.add(BodeMetric.thdPercent);
       AppLogger(agentName: 'AudioSweep', toolName: 'request').log(
         'Sweep request: start=${request.startFrequencyHz} Hz, '
         'stop=${request.stopFrequencyHz} Hz, points=$points, '
         'useCurrentGeneratorSettings=$useCurrentSettings, '
         'waveform=${effectiveWaveform.name}, amplitude=$amplitude Vpp, '
-        'offset=$effectiveOffset V, generatorChannel=$generatorChannel',
+        'offset=$effectiveOffset V, generatorChannel=$generatorChannel, '
+        'measureThd=${request.measureThd}, '
+        'measurements=${measurements.map((metric) => metric.key).join('|')}',
       );
       await service.start(
         BodeConfig(
@@ -162,6 +169,8 @@ extension _HomeAiAudio on _OsciHomePageState {
           stopFrequencyHz: request.stopFrequencyHz,
           pointCount: points,
           measurePhase: request.measurePhase,
+          measureThd: request.measureThd,
+          measurements: measurements,
           amplitudeVpp: amplitude,
           offsetV: effectiveOffset,
           waveform: effectiveWaveform,
@@ -210,6 +219,8 @@ extension _HomeAiAudio on _OsciHomePageState {
               phaseDeg: point.phaseDeg,
               vinRms: point.vinRms,
               voutRms: point.voutRms,
+              thdPercent: point.thdPercent ?? point.measurements['thdPercent'],
+              measurements: point.measurements,
               valid: point.valid,
               note: point.note,
             ),

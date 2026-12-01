@@ -10,10 +10,14 @@ class BodeReading {
   const BodeReading({
     this.vinRms,
     this.voutRms,
+    this.vinDcV,
+    this.voutDcV,
     this.vinVpp,
     this.voutVpp,
     this.phaseDeg,
     this.delaySeconds,
+    this.thdPercent,
+    this.measurements = const <String, double?>{},
     this.phaseSource = BodePhaseSource.none,
     this.outOfRange = false,
     this.error,
@@ -23,18 +27,62 @@ class BodeReading {
   final double? vinRms;
   final double? voutRms;
 
+  /// DC mean voltages, or null when unavailable.
+  final double? vinDcV;
+  final double? voutDcV;
+
   /// Peak-to-peak voltages; only populated when the read requested them.
   final double? vinVpp;
   final double? voutVpp;
 
   final double? phaseDeg;
   final double? delaySeconds;
+
+  /// Measured output THD in percent, when the read requested it.
+  final double? thdPercent;
+
+  /// All additional values measured for this point, keyed by
+  /// [BodeMetric.key].
+  final Map<String, double?> measurements;
+
   final BodePhaseSource phaseSource;
 
   /// True when a PAVA response was `***` (signal outside the measurement
   /// range); the service may retry once after an auto-set.
   final bool outOfRange;
   final String? error;
+
+  BodeReading copyWith({
+    double? vinRms,
+    double? voutRms,
+    double? vinDcV,
+    double? voutDcV,
+    double? vinVpp,
+    double? voutVpp,
+    double? phaseDeg,
+    double? delaySeconds,
+    double? thdPercent,
+    Map<String, double?>? measurements,
+    BodePhaseSource? phaseSource,
+    bool? outOfRange,
+    String? error,
+  }) {
+    return BodeReading(
+      vinRms: vinRms ?? this.vinRms,
+      voutRms: voutRms ?? this.voutRms,
+      vinDcV: vinDcV ?? this.vinDcV,
+      voutDcV: voutDcV ?? this.voutDcV,
+      vinVpp: vinVpp ?? this.vinVpp,
+      voutVpp: voutVpp ?? this.voutVpp,
+      phaseDeg: phaseDeg ?? this.phaseDeg,
+      delaySeconds: delaySeconds ?? this.delaySeconds,
+      thdPercent: thdPercent ?? this.thdPercent,
+      measurements: measurements ?? this.measurements,
+      phaseSource: phaseSource ?? this.phaseSource,
+      outOfRange: outOfRange ?? this.outOfRange,
+      error: error ?? this.error,
+    );
+  }
 }
 
 class BodeScopeException implements Exception {
@@ -68,6 +116,8 @@ abstract class BodeScope {
     required int voutChannel,
     required double frequencyHz,
     required bool measurePhase,
+    bool measureThd = false,
+    Set<BodeMetric> measurements = const <BodeMetric>{},
     bool measureVpp = false,
     double? expectedVinVpp,
     double? expectedVoutVpp,

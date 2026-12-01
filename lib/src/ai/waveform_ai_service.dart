@@ -8,6 +8,7 @@ import 'agents/waveform_agent.dart';
 import 'cancellation.dart';
 import 'measurement_form.dart';
 import 'planner/planner_agent.dart';
+import 'signal_generator_consent.dart';
 import 'token_usage_tracker.dart';
 import 'tools/acquire_waveform_tool.dart';
 import 'tools/chat_choice_tool.dart';
@@ -72,7 +73,7 @@ class WaveformAiService {
     SignalGeneratorStatusProvider? readSignalGeneratorStatus,
     SignalGeneratorApplyProvider? applySignalGenerator,
     SignalGeneratorActionProvider? controlSignalGenerator,
-    SignalGeneratorIntentCheck? isSignalGeneratorIntentEnabled,
+    SignalGeneratorConsentBypass? generatorConsentBypass,
     AudioAnalysisContextProvider? audioAnalysisContext,
     AudioSweepProvider? audioSweep,
     AudioFrequencySeriesProvider? audioFrequencySeries,
@@ -111,7 +112,7 @@ class WaveformAiService {
         readSignalGeneratorStatus: readSignalGeneratorStatus,
         applySignalGenerator: applySignalGenerator,
         controlSignalGenerator: controlSignalGenerator,
-        isSignalGeneratorIntentEnabled: isSignalGeneratorIntentEnabled,
+        generatorConsentBypass: generatorConsentBypass,
         audioAnalysisContext: audioAnalysisContext,
         audioSweep: audioSweep,
         audioFrequencySeries: audioFrequencySeries,

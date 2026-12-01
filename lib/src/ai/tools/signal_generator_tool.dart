@@ -16,9 +16,6 @@ typedef SignalGeneratorApplyProvider =
 typedef SignalGeneratorActionProvider =
     Future<Map<String, dynamic>> Function(String operation);
 
-/// Whether the current user request contains the signal-generator keyword.
-typedef SignalGeneratorIntentCheck = bool Function();
-
 /// A change request for one channel of the connected signal generator.
 class SignalGeneratorSettings {
   const SignalGeneratorSettings({
@@ -74,78 +71,9 @@ class SignalGeneratorSettings {
   };
 }
 
-/// Error returned when a signal-generator tool is used without a keyword.
-const String signalGeneratorKeywordError =
-    'Signal generator control requires a signal-generator keyword such as '
-    '"Signalgenerator", "Funktionsgenerator" or "Function Generator" in the '
-    'user request, for example "Signalgenerator Frequenz Kanal 1 10 kHz". '
-    'If the user is confirming a previously proposed generator change, ask '
-    'them to repeat the request with a signal-generator keyword.';
-
-/// Words and phrases that explicitly address the signal generator.
-///
-/// The comparison uses normalized whole words, so a phrase only matches when
-/// it appears as a complete word or phrase. This keeps words such as
-/// "microwave generator" from matching "WaveGen".
-const List<String> signalGeneratorKeywords = [
-  'signalgenerator',
-  'signal generator',
-  'signalgeber',
-  'funktionsgenerator',
-  'frequenzgenerator',
-  'testsignalgenerator',
-  'test signal generator',
-  'pruefsignalgenerator',
-  'signalquelle',
-  'signal source',
-  'function generator',
-  'frequency generator',
-  'waveform generator',
-  'signal synthesizer',
-  'signalgen',
-  'siggen',
-  'wavegen',
-];
-
-String _normalizeWords(String text) {
-  var value = text.toLowerCase().trim();
-  value = value
-      .replaceAll('ä', 'ae')
-      .replaceAll('ö', 'oe')
-      .replaceAll('ü', 'ue')
-      .replaceAll('ß', 'ss');
-  value = value.replaceAll(RegExp(r'[^a-z0-9]+'), ' ');
-  return value.replaceAll(RegExp(r'\s+'), ' ').trim();
-}
-
-/// Whether [text] explicitly addresses the signal generator.
-///
-/// The user must include one of [signalGeneratorKeywords] before a command,
-/// for example "Signalgenerator", "Signalgeber", "Funktionsgenerator",
-/// "Signalquelle", "Function Generator" or "WaveGen". Without a keyword, a
-/// request such as "set frequency channel 1" keeps referring to the
-/// oscilloscope waveform.
-///
-/// When [includeGenericGenerator] is true, the bare word "Generator" also
-/// counts. The AI Chat orchestrator enables this alias; the Waveform
-/// assistant deliberately keeps the explicit keywords so a generic mention
-/// such as "clock generator" does not enable generator control.
-bool hasSignalGeneratorKeyword(
-  String text, {
-  bool includeGenericGenerator = false,
-}) {
-  final padded = ' ${_normalizeWords(text)} ';
-  for (final keyword in signalGeneratorKeywords) {
-    if (padded.contains(' $keyword ')) return true;
-  }
-  if (includeGenericGenerator && padded.contains(' generator ')) return true;
-  return false;
-}
-
 /// Creates the tool that reports the signal generator's live status.
 Tool<Map<String, dynamic>> createReadSignalGeneratorStatusTool({
   SignalGeneratorStatusProvider? readStatus,
-  SignalGeneratorIntentCheck? isEnabled,
   String agentName = 'unknown',
   String? description,
 }) {
@@ -157,11 +85,10 @@ Tool<Map<String, dynamic>> createReadSignalGeneratorStatusTool({
             'the configured device, whether it is detected and connected, the '
             'serial port, model, cached per-channel settings (waveform, frequency, '
             'amplitude, offset, duty cycle, phase), the output states and the '
-            'device limits. This is a read-only query and does not need a '
-            'signal-generator keyword. Use it whenever the current generator '
-            'settings, outputs, limits or connection state are needed, '
-            'including before a generator change and when another agent asks '
-            'for the generator values.',
+            'device limits. This is a read-only query. Use it whenever the '
+            'current generator settings, outputs, limits or connection state '
+            'are needed, including before a generator change and when another '
+            'agent asks for the generator values.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},
@@ -171,13 +98,6 @@ Tool<Map<String, dynamic>> createReadSignalGeneratorStatusTool({
         agentName: agentName,
         toolName: 'read_signal_generator_status',
       );
-      if (isEnabled != null && !isEnabled()) {
-        await logger.logToolCall(
-          input: args,
-          output: {'error': signalGeneratorKeywordError},
-        );
-        return {'error': signalGeneratorKeywordError};
-      }
       if (readStatus == null) {
         const result = {
           'error': 'Signal generator status is not available in this context.',
@@ -202,7 +122,6 @@ Tool<Map<String, dynamic>> createReadSignalGeneratorStatusTool({
 /// Creates the tool that changes settings on the connected signal generator.
 Tool<Map<String, dynamic>> createSetSignalGeneratorTool({
   SignalGeneratorApplyProvider? apply,
-  SignalGeneratorIntentCheck? isEnabled,
   String agentName = 'unknown',
 }) {
   return Tool<Map<String, dynamic>>(
@@ -213,13 +132,14 @@ Tool<Map<String, dynamic>> createSetSignalGeneratorTool({
         'dutyPercent, phaseDeg and output. Convert kHz/MHz to hertz and mV/V '
         'to volts before calling. The tool applies the waveform first, then '
         'frequency, amplitude, offset, duty, phase and output, because the '
-        'device limits depend on the waveform and the frequency. Only use '
-        'this tool when the user\'s request contains a signal-generator '
-        'keyword such as Signalgenerator, Signalgeber, Funktionsgenerator, '
-        'Signalquelle, Generator (AI Chat only), Function Generator or '
-        'WaveGen, for example '
-        '"Signalgenerator Frequenz Kanal 1 10 kHz". Never change the '
-        'generator without such a keyword.',
+        'device limits depend on the waveform and the frequency. The '
+        'generator is a separate device; if the request only names a channel, '
+        'frequency, amplitude or offset that could also refer to the '
+        'oscilloscope, ask which device and channel are meant before calling. '
+        'The application asks the user for generator-control consent (this '
+        'command or the entire session) before applying the change; do not '
+        'ask for that consent yourself. If the user declines, the tool '
+        'returns consent_denied and an error; report it and do not retry.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -276,13 +196,6 @@ Tool<Map<String, dynamic>> createSetSignalGeneratorTool({
         agentName: agentName,
         toolName: 'set_signal_generator',
       );
-      if (isEnabled != null && !isEnabled()) {
-        await logger.logToolCall(
-          input: args,
-          output: {'error': signalGeneratorKeywordError},
-        );
-        return {'error': signalGeneratorKeywordError};
-      }
 
       final channel = _intArg(args, 'channel', 1);
       if (channel != 1 && channel != 2) {
@@ -351,7 +264,6 @@ Tool<Map<String, dynamic>> createSetSignalGeneratorTool({
 /// Creates the tool for resetting or stopping the signal generator.
 Tool<Map<String, dynamic>> createSignalGeneratorActionTool({
   SignalGeneratorActionProvider? control,
-  SignalGeneratorIntentCheck? isEnabled,
   String agentName = 'unknown',
 }) {
   return Tool<Map<String, dynamic>>(
@@ -360,10 +272,13 @@ Tool<Map<String, dynamic>> createSignalGeneratorActionTool({
         'Execute a signal-generator action that is not a channel setting. '
         'operation "reset_safe_state" resets both channels to sine, 1 kHz, '
         '1 Vpp, 0 V offset and switches both outputs off. operation '
-        '"stop_action" cancels a running modulation or sweep. Only use this '
-        'tool when the user\'s request contains a signal-generator keyword '
-        'such as Signalgenerator, Signalgeber, Generator (AI Chat only), '
-        'Funktionsgenerator, Signalquelle, Function Generator or WaveGen.',
+        '"stop_action" cancels a running modulation or sweep. The generator '
+        'is a separate device; if it is unclear whether the action targets '
+        'the generator or the oscilloscope, ask which device is meant first. '
+        'The application asks the user for generator-control consent before '
+        'applying the action; do not ask for that consent yourself. If the '
+        'user declines, the tool returns consent_denied and an error; report '
+        'it and do not retry.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -382,13 +297,6 @@ Tool<Map<String, dynamic>> createSignalGeneratorActionTool({
         agentName: agentName,
         toolName: 'signal_generator_action',
       );
-      if (isEnabled != null && !isEnabled()) {
-        await logger.logToolCall(
-          input: args,
-          output: {'error': signalGeneratorKeywordError},
-        );
-        return {'error': signalGeneratorKeywordError};
-      }
       final operation = (args['operation'] as String?)?.trim() ?? '';
       if (operation != 'reset_safe_state' && operation != 'stop_action') {
         const result = {

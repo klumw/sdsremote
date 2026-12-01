@@ -21,9 +21,16 @@ List<Tool<Map<String, dynamic>>> createAudioFrequencyTools({
   AudioSweepProvider? sweep,
   AudioFrequencySeriesProvider? series,
   String agentName = 'unknown',
+  bool Function()? measureThdRequested,
+  Set<String> Function()? requestedMeasurements,
 }) {
   return [
-    _measureFrequencyResponse(sweep, agentName),
+    _measureFrequencyResponse(
+      sweep,
+      agentName,
+      measureThdRequested,
+      requestedMeasurements,
+    ),
     _measureFrequencySeries(series, agentName),
     _detectHum(context, agentName),
     _detectInterference(context, agentName),
@@ -185,6 +192,8 @@ Tool<Map<String, dynamic>> _measureFrequencySeries(
 Tool<Map<String, dynamic>> _measureFrequencyResponse(
   AudioSweepProvider? sweepProvider,
   String agentName,
+  bool Function()? measureThdRequested,
+  Set<String> Function()? requestedMeasurements,
 ) {
   return createAudioTool(
     name: 'measure_frequency_response',
@@ -228,6 +237,10 @@ Tool<Map<String, dynamic>> _measureFrequencyResponse(
       'measurePhase': audioBooleanProperty(
         'Also measure phase during the sweep.',
       ),
+      'measureThd': audioBooleanProperty(
+        'Also measure THD at every sweep point.',
+      ),
+      'measurements': audioSweepMeasurementsProperty(),
     },
     handler: (args) async {
       if (sweepProvider == null) return audioSweepError();
@@ -245,12 +258,23 @@ Tool<Map<String, dynamic>> _measureFrequencyResponse(
               'amplitudeVpp is required unless useCurrentSettings is true.',
         };
       }
+      final requested = <String>{
+        ...audioStringSetArg(args, 'measurements'),
+        ...?requestedMeasurements?.call(),
+      };
+      final measureThd =
+          audioBoolArg(args, 'measureThd') ||
+          (measureThdRequested?.call() ?? false) ||
+          requested.contains('thdPercent');
+      if (measureThd) requested.add('thdPercent');
       final data = await sweepProvider(
         AudioSweepRequest(
           startFrequencyHz: start,
           stopFrequencyHz: stop,
           pointCount: points,
           measurePhase: audioBoolArg(args, 'measurePhase'),
+          measureThd: measureThd,
+          measurements: requested,
           useCurrentGeneratorSettings: useCurrentSettings,
           waveform: audioStringOr(args, 'waveform', 'sine'),
           amplitudeVpp: amplitude,
@@ -271,6 +295,10 @@ Tool<Map<String, dynamic>> _measureFrequencyResponse(
               'gainDb': point.gainDb,
               'vinRms': point.vinRms,
               'voutRms': point.voutRms,
+              if (point.phaseDeg != null) 'phaseDeg': point.phaseDeg,
+              if (point.thdPercent != null) 'thdPercent': point.thdPercent,
+              if (point.measurements.isNotEmpty)
+                'measurements': point.measurements,
               'valid': point.valid,
               'note': point.note,
             },

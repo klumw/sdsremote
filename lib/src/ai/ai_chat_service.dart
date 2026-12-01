@@ -5,6 +5,8 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
 import 'agents/frontend_agent.dart';
+import 'chat_choice.dart';
+import 'signal_generator_consent.dart';
 import 'token_usage_tracker.dart';
 import 'tools/acquire_waveform_tool.dart';
 import 'tools/signal_generator_tool.dart';
@@ -15,15 +17,15 @@ class AiChatService {
   FrontendAgent? _agent;
   bool _isDisposed = false;
 
-  /// Whether the current user message contains the signal-generator keyword.
-  bool _signalGeneratorIntent = false;
-
-  /// Whether the previous user message contained the generator keyword.
+  /// Pending structured question of the AI Chat.
   ///
-  /// Generator changes are proposed first and applied only after confirmation.
-  /// The confirmation reply usually repeats no keyword, so the intent of the
-  /// immediately preceding message remains active for one follow-up.
-  bool _previousSignalGeneratorKeyword = false;
+  /// The signal-generator consent gate uses it before a generator change; the
+  /// chat window renders the pending request above its input line and the
+  /// session-wide "Entire session" answer is remembered here.
+  final ChatChoicePromptController _choicePrompt = ChatChoicePromptController();
+
+  /// The pending structured question of the AI Chat, if any.
+  ChatChoicePromptController get choicePrompt => _choicePrompt;
 
   /// The underlying [FrontendAgent] instance, if created.
   FrontendAgent? get agent => _agent;
@@ -66,10 +68,10 @@ class AiChatService {
   }) {
     if (_isDisposed) return;
 
-    // Discard the old agent; it will be garbage-collected.
+    // Discard the old agent; it will be garbage-collected. A pending question
+    // from the old agent cannot be answered anymore.
+    _choicePrompt.dismissPending();
     _agent = null;
-    _signalGeneratorIntent = false;
-    _previousSignalGeneratorKeyword = false;
 
     final logger = AppLogger(agentName: 'AiChatService', toolName: 'configure');
     logger.debug(
@@ -84,6 +86,10 @@ class AiChatService {
     // and [apiToken] is the actual token VALUE.
     Agent.environment[apiKey] = apiToken;
 
+    final consentGate = SignalGeneratorConsentGate(
+      requestChoice: _choicePrompt.requestChoice,
+    );
+
     try {
       _agent = FrontendAgent(
         model: model,
@@ -96,9 +102,12 @@ class AiChatService {
             searchToolCalls ?? FrontendAgent.defaultSearchToolCalls,
         acquireWaveform: acquireWaveform,
         readSignalGeneratorStatus: readSignalGeneratorStatus,
-        applySignalGenerator: applySignalGenerator,
-        controlSignalGenerator: controlSignalGenerator,
-        isSignalGeneratorIntentEnabled: () => _signalGeneratorIntent,
+        applySignalGenerator: applySignalGenerator == null
+            ? null
+            : consentGate.wrapApply(applySignalGenerator),
+        controlSignalGenerator: controlSignalGenerator == null
+            ? null
+            : consentGate.wrapControl(controlSignalGenerator),
       );
       logger.debug('SUCCESS: FrontendAgent created, agent=${_agent != null}');
     } catch (e) {
@@ -121,17 +130,6 @@ class AiChatService {
       'sendMessageStream called: isInitialized=$isInitialized, text="$text"',
     );
     if (_isDisposed) throw Exception('Service is disposed');
-
-    // The signal-generator tools only act when the user included the
-    // keyword in this message or confirms a previously proposed generator
-    // change in the immediately following message.
-    final hasSignalGeneratorKeywordInMessage = hasSignalGeneratorKeyword(
-      text,
-      includeGenericGenerator: true,
-    );
-    _signalGeneratorIntent =
-        hasSignalGeneratorKeywordInMessage || _previousSignalGeneratorKeyword;
-    _previousSignalGeneratorKeyword = hasSignalGeneratorKeywordInMessage;
 
     if (_agent == null) {
       AppLogger(
@@ -168,6 +166,8 @@ class AiChatService {
   /// session without the previous turns.
   void clearSession() {
     _agent?.clearHistory();
+    _choicePrompt.clearSession();
+    _choicePrompt.dismissPending();
     TokenUsageTracker.instance.reset();
   }
 
@@ -179,16 +179,14 @@ class AiChatService {
       agentName: 'AiChatService',
       toolName: 'deactivate',
     ).debug('Service deactivated');
+    _choicePrompt.dismissPending();
     _agent = null;
-    _signalGeneratorIntent = false;
-    _previousSignalGeneratorKeyword = false;
   }
 
   /// Disposes the service and releases the agent.
   void dispose() {
     _isDisposed = true;
+    _choicePrompt.dispose();
     _agent = null;
-    _signalGeneratorIntent = false;
-    _previousSignalGeneratorKeyword = false;
   }
 }

@@ -235,6 +235,44 @@ const ParamSpec _pointCount = ParamSpec(
   defaultValue: 10,
 );
 
+const ParamSpec _measureThd = ParamSpec(
+  key: 'measureThd',
+  type: ParamType.boolean,
+  source: ParamSource.defaulted,
+  priority: 18,
+  question: 'Should THD be measured at every sweep point?',
+  defaultValue: false,
+);
+
+const ParamSpec _sweepMeasurements = ParamSpec(
+  key: 'sweepMeasurements',
+  type: ParamType.multiChoice,
+  source: ParamSource.defaulted,
+  priority: 19,
+  question: 'Which additional values should be measured at every point?',
+  options: <InputOption>[
+    InputOption(value: 'vinVpp', label: 'Input Vpp'),
+    InputOption(value: 'vinVrms', label: 'Input RMS'),
+    InputOption(value: 'vinDcV', label: 'Input DC offset'),
+    InputOption(value: 'voutVpp', label: 'Output Vpp'),
+    InputOption(value: 'voutVrms', label: 'Output RMS'),
+    InputOption(value: 'voutDcV', label: 'Output DC offset'),
+    InputOption(value: 'gainDb', label: 'Gain in dB'),
+    InputOption(value: 'gainLinear', label: 'Gain (linear)'),
+    InputOption(value: 'phaseDeg', label: 'Phase'),
+    InputOption(value: 'delaySeconds', label: 'Delay'),
+    InputOption(value: 'thdPercent', label: 'Output THD'),
+    InputOption(value: 'vinThdPercent', label: 'Input THD'),
+    InputOption(value: 'thdPlusNoisePercent', label: 'THD+N'),
+    InputOption(value: 'snrDb', label: 'SNR'),
+    InputOption(value: 'sinadDb', label: 'SINAD'),
+    InputOption(value: 'crestFactor', label: 'Crest factor'),
+    InputOption(value: 'fundamentalHz', label: 'Fundamental frequency'),
+    InputOption(value: 'voutVppRmsRatio', label: 'Output Vpp/RMS ratio'),
+  ],
+  defaultValue: const <String>[],
+);
+
 const ParamSpec _frequenciesHz = ParamSpec(
   key: PlannerKeys.frequenciesHz,
   type: ParamType.numberList,
@@ -615,6 +653,8 @@ const List<Recipe> standardRecipes = <Recipe>[
       _startFrequencyHz,
       _stopFrequencyHz,
       _pointCount,
+      _measureThd,
+      _sweepMeasurements,
       _configuredGeneratorWaveform,
       _configuredAmplitudeVpp,
     ],
@@ -623,7 +663,10 @@ const List<Recipe> standardRecipes = <Recipe>[
         'Use generator settings mode {generatorSettingsMode}. Run a '
         'frequency-response sweep on {channel} from {startFrequencyHz} to '
         '{stopFrequencyHz} with {pointCount} points using waveform '
-        '{generatorWaveform} and amplitude {amplitudeVpp}.',
+        '{generatorWaveform} and amplitude {amplitudeVpp}. When measureThd '
+        'is {measureThd}, also measure THD at every point and report it. '
+        'Also measure and return these additional values at every point: '
+        '{sweepMeasurements}.',
     manualInstructions: <String>[
       'Connect the generator output to the DUT input and the DUT output to the '
           'requested scope channel.',

@@ -8,6 +8,7 @@ library;
 import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../../core/logger.dart';
+import '../../sweep_measurement_detection.dart';
 import 'audio_analysis_context.dart';
 
 const List<String> audioChannelIds = ['ch1', 'ch2', 'ch3', 'ch4'];
@@ -166,6 +167,41 @@ Map<String, dynamic> audioEnumProperty(
   String description,
   List<String> values,
 ) => {'type': 'string', 'enum': values, 'description': description};
+
+/// Predefined values that a sweep can measure at every point.
+///
+/// The keys match the host Bode metric catalog.
+const List<String> audioSweepMeasurementKeys = sweepMeasurementKeys;
+
+Map<String, dynamic> audioSweepMeasurementsProperty() => {
+  'type': 'array',
+  'items': {'type': 'string', 'enum': audioSweepMeasurementKeys},
+  'description':
+      'Additional values to measure at every sweep point. All values are '
+      'derived from one waveform acquisition per point and returned in each '
+      'point\'s measurements map.',
+};
+
+/// Reads a string list or comma-separated string into a set.
+Set<String> audioStringSetArg(Map<String, dynamic> args, String key) {
+  final value = args[key];
+  final result = <String>{};
+  void add(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isNotEmpty) result.add(trimmed);
+  }
+
+  if (value is List) {
+    for (final item in value) {
+      if (item is String) add(item);
+    }
+  } else if (value is String) {
+    for (final item in value.split(',')) {
+      add(item);
+    }
+  }
+  return result;
+}
 
 String? audioStringArg(Map<String, dynamic> args, String key) {
   final value = args[key];

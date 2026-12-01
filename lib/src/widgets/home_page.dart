@@ -27,6 +27,7 @@ import '../trigger/trigger_driver.dart';
 import '../trigger/trigger_models.dart';
 import '../trigger/trigger_preferences.dart';
 import 'animated_sync_icon.dart';
+import 'chat_choice_prompt.dart';
 import 'home_page_status_bar.dart';
 import 'home_page_top_bar.dart';
 import 'spectrum_view.dart';
@@ -669,6 +670,7 @@ class _OsciHomePageState extends State<OsciHomePage>
     super.initState();
     _tokenUsageListener = () => _setState(() {});
     TokenUsageTracker.instance.totalTokens.addListener(_tokenUsageListener);
+    _aiChatService.choicePrompt.addListener(_onAiChatChoicePromptChanged);
     _macroDebugController = MacroDebugController(
       readSource: () => _currentMacroContent,
       beforeStart: () {
@@ -993,6 +995,7 @@ class _OsciHomePageState extends State<OsciHomePage>
     if (chatCompleter != null && !chatCompleter.isCompleted) {
       chatCompleter.complete();
     }
+    _aiChatService.choicePrompt.removeListener(_onAiChatChoicePromptChanged);
     _aiChatService.dispose();
     _macroChatController.dispose();
     _controlPanelChatController.dispose();

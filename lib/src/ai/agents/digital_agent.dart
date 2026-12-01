@@ -36,7 +36,6 @@ class DigitalAgent {
   static const int defaultMaxToolCalls = 26;
 
   final WaveformSummaryProvider? _readWaveformSummary;
-  final InstrumentAgent? _instrumentAgent;
   final bool _faultAnalysisAvailable;
   final bool _instrumentAvailable;
   final bool _acquireAvailable;
@@ -67,7 +66,6 @@ class DigitalAgent {
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
     int maxToolCalls = defaultMaxToolCalls,
   }) : _readWaveformSummary = readWaveformSummary,
-       _instrumentAgent = instrumentAgent,
        _faultAnalysisAvailable = analyzeWaveformFaults != null,
        _instrumentAvailable = instrumentAgent != null,
        _acquireAvailable = acquireWaveform != null,
@@ -135,9 +133,9 @@ class DigitalAgent {
 
   /// Runs one digital measurement request and returns the structured result.
   ///
-  /// [autonomous] is true only after the Waveform Agent obtained the user's
-  /// one-time permission for the digital task. It allows the agent to change
-  /// scope/generator settings and acquire fresh waveforms as needed.
+  /// [autonomous] is true for a measurement the user requested. It allows the
+  /// agent to change the scope/generator settings and acquire fresh waveforms
+  /// that measurement needs; no separate permission question is required.
   Future<Map<String, dynamic>> analyze({
     required String request,
     bool autonomous = false,
@@ -238,10 +236,6 @@ class DigitalAgent {
       if (!done.isCompleted) done.complete();
     };
 
-    // One-time autonomous permission covers the scope and generator changes
-    // this analysis needs, so the generator tools are enabled for its
-    // duration. The regular keyword gate applies again afterwards.
-    _instrumentAgent?.setAutonomousGeneratorAccess(autonomous);
     try {
       subscription = _agent
           .sendStream(
@@ -289,7 +283,6 @@ class DigitalAgent {
       if (identical(_activeCancelToken, cancelToken)) {
         _activeCancelToken = null;
       }
-      _instrumentAgent?.setAutonomousGeneratorAccess(false);
     }
 
     final submission = _lastSubmission;

@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:dartantic_ai/dartantic_ai.dart';
+import 'package:meta/meta.dart';
 
 import '../../core/logger.dart';
 import '../cancellation.dart';
+import '../sweep_measurement_detection.dart';
 import '../tools/acquire_waveform_tool.dart';
 import '../tools/audio/audio_tools.dart';
 import '../tools/scpi_agent_tool.dart';
@@ -32,7 +34,6 @@ class AudioAgent {
   final AudioAnalysisContextProvider _contextProvider;
   final AudioSweepProvider? _sweepProvider;
   final AudioFrequencySeriesProvider? _seriesProvider;
-  final InstrumentAgent? _instrumentAgent;
   final bool _sweepAvailable;
   final bool _instrumentAvailable;
   final bool _acquireAvailable;
@@ -46,6 +47,17 @@ class AudioAgent {
   CancellationToken? _activeCancelToken;
   void Function()? _onSubmissionReceived;
   bool _analysisCancelled = false;
+  String _currentRequest = '';
+
+  bool _isThdRequested() => _requestedMeasurements().contains('thdPercent');
+
+  /// Parses all predefined sweep measurements named by the current request.
+  ///
+  /// The tool arguments stay authoritative, but this makes the requested
+  /// extras deterministic even when the model omits the `measurements`
+  /// argument.
+  Set<String> _requestedMeasurements() =>
+      detectSweepMeasurements(_currentRequest);
 
   /// Tools registered with the agent, exposed for diagnostics and tests.
   List<String> get toolNames => _tools.map((tool) => tool.name).toList();
@@ -61,7 +73,6 @@ class AudioAgent {
   }) : _contextProvider = contextProvider,
        _sweepProvider = sweepProvider,
        _seriesProvider = seriesProvider,
-       _instrumentAgent = instrumentAgent,
        _sweepAvailable = sweepProvider != null,
        _instrumentAvailable = instrumentAgent != null,
        _acquireAvailable = acquireWaveform != null {
@@ -70,6 +81,8 @@ class AudioAgent {
       sweep: _sweepProvider == null ? null : _cachedSweepProvider,
       series: _seriesProvider,
       agentName: 'AudioAgent',
+      measureThdRequested: _isThdRequested,
+      requestedMeasurements: _requestedMeasurements,
     );
     _tools = [
       for (final tool in audioTools) _recordingTool(tool),
@@ -96,9 +109,9 @@ class AudioAgent {
 
   /// Runs one audio request and returns the structured submission.
   ///
-  /// [autonomous] is true only after the Waveform Agent obtained the user's
-  /// one-time permission for the audio task. It allows the agent to change
-  /// scope/generator settings and run sweeps as needed.
+  /// [autonomous] is true for a measurement the user requested. It allows the
+  /// agent to change the scope/generator settings and run the sweeps that
+  /// measurement needs; no separate permission question is required.
   Future<Map<String, dynamic>> analyze({
     required String request,
     bool autonomous = false,
@@ -117,6 +130,7 @@ class AudioAgent {
     if (trimmed.isEmpty) {
       return <String, dynamic>{'error': 'The audio request is empty.'};
     }
+    _currentRequest = trimmed;
 
     final context = _contextProvider();
     if (context == null || context.availableChannels.isEmpty) {
@@ -188,10 +202,6 @@ class AudioAgent {
       if (!done.isCompleted) done.complete();
     };
 
-    // One-time autonomous permission covers the scope and generator changes
-    // this analysis needs, so the generator tools are enabled for its
-    // duration. The regular keyword gate applies again afterwards.
-    _instrumentAgent?.setAutonomousGeneratorAccess(autonomous);
     try {
       subscription = _agent
           .sendStream(
@@ -259,7 +269,6 @@ class AudioAgent {
       if (identical(_activeCancelToken, cancelToken)) {
         _activeCancelToken = null;
       }
-      _instrumentAgent?.setAutonomousGeneratorAccess(false);
     }
 
     final submission = _lastSubmission;
@@ -312,6 +321,9 @@ class AudioAgent {
               'frequencyHz': point.frequencyHz,
               if (point.gainDb != null) 'gainDb': point.gainDb,
               if (point.phaseDeg != null) 'phaseDeg': point.phaseDeg,
+              if (point.thdPercent != null) 'thdPercent': point.thdPercent,
+              if (point.measurements.isNotEmpty)
+                'measurements': point.measurements,
               if (!point.valid) 'valid': false,
               if (point.note != null) 'note': point.note,
             },
@@ -352,23 +364,17 @@ class AudioAgent {
     }
     final points = request.pointCount.clamp(2, 50).toInt();
     _sweepUsedInAnalysis = true;
-    final effective = AudioSweepRequest(
-      startFrequencyHz: request.startFrequencyHz,
-      stopFrequencyHz: request.stopFrequencyHz,
-      pointCount: points,
-      measurePhase: true,
-      useCurrentGeneratorSettings: request.useCurrentGeneratorSettings,
-      waveform: request.waveform,
-      amplitudeVpp: request.amplitudeVpp,
-      offsetV: request.offsetV,
-      generatorChannel: request.generatorChannel,
+    final effective = buildAudioAgentSweepRequest(
+      request,
       cancelToken: cancelToken,
     );
+    final measurementKey = (request.measurements.toList()..sort()).join(',');
     final key =
         '${effective.startFrequencyHz}|${effective.stopFrequencyHz}|'
         '$points|${effective.useCurrentGeneratorSettings}|'
         '${effective.waveform}|${effective.amplitudeVpp}|'
-        '${effective.offsetV}|${effective.generatorChannel}';
+        '${effective.offsetV}|${effective.generatorChannel}|'
+        '${effective.measureThd}|$measurementKey';
     final cached = _cachedSweep;
     if (cached != null && _cachedSweepKey == key) return cached;
     final data = await provider(effective);
@@ -575,4 +581,29 @@ Schema _submissionSchema() => Schema.fromMap({
 /// Thrown internally when the chat request cancels the audio analysis.
 class _AudioAnalysisCancelled implements Exception {
   const _AudioAnalysisCancelled();
+}
+
+/// Builds the sweep request used by the AudioAgent's one-sweep cache.
+///
+/// The extra measurement list and the THD flag must survive this conversion;
+/// dropping them silently disables every per-point value for all sweep tools.
+@visibleForTesting
+AudioSweepRequest buildAudioAgentSweepRequest(
+  AudioSweepRequest request, {
+  CancellationToken? cancelToken,
+}) {
+  return AudioSweepRequest(
+    startFrequencyHz: request.startFrequencyHz,
+    stopFrequencyHz: request.stopFrequencyHz,
+    pointCount: request.pointCount.clamp(2, 50).toInt(),
+    measurePhase: true,
+    measureThd: request.measureThd,
+    measurements: request.measurements,
+    useCurrentGeneratorSettings: request.useCurrentGeneratorSettings,
+    waveform: request.waveform,
+    amplitudeVpp: request.amplitudeVpp,
+    offsetV: request.offsetV,
+    generatorChannel: request.generatorChannel,
+    cancelToken: cancelToken,
+  );
 }

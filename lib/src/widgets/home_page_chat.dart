@@ -20,6 +20,7 @@ extension _HomeChat on _OsciHomePageState {
             onCancel: _cancelChat,
             voiceInput: _aiChatVoice,
             inputHistory: _chatInputHistory.entries,
+            inputBanner: _buildAiChatInputBanner(),
           ),
         ),
       ],
@@ -135,6 +136,7 @@ extension _HomeChat on _OsciHomePageState {
     if (!_isChatting) return;
 
     _chatCancelRequested = true;
+    _aiChatService.choicePrompt.dismissPending();
     final subscription = _chatSubscription;
     _chatSubscription = null;
 
@@ -156,6 +158,28 @@ extension _HomeChat on _OsciHomePageState {
     }
 
     await subscription?.cancel();
+  }
+
+  /// Builds the structured prompt shown directly above the AI Chat input line.
+  ///
+  /// The signal-generator consent gate uses the shared choice prompt; the
+  /// question stays visible while the awaiting generator tool call blocks.
+  Widget? _buildAiChatInputBanner() {
+    final prompt = _aiChatService.choicePrompt;
+    if (!prompt.isVisible) return null;
+    return ChatChoicePrompt(
+      request: prompt.request!,
+      onSelect: prompt.selectAndSubmit,
+      onTextChanged: prompt.setText,
+      onSubmit: prompt.submit,
+      canSubmit: prompt.canSubmit,
+      selectedValue: prompt.selectedValue,
+    );
+  }
+
+  /// Rebuilds the AI Chat when a structured prompt opens or closes.
+  void _onAiChatChoicePromptChanged() {
+    if (mounted) _setState(() {});
   }
 
   /// Clears the main chat transcript and the agent conversation history.

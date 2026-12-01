@@ -12,6 +12,7 @@ Use this map to choose the smallest set of tools for an audio request.
 - Level/amplitude: measure_audio_level, detect_clipping, measure_dc_offset, measure_frequency, measure_noise_floor, measure_snr, measure_crest_factor, measure_channel_balance.
 - Distortion: measure_thd, measure_thdn, measure_sinad, analyze_harmonics, detect_intermodulation, analyze_distortion.
 - Frequency: measure_frequency_response, measure_frequency_series, detect_hum, detect_interference, analyze_spectral_peaks, measure_bandwidth.
+- The sweep tools measure gain and phase by default. Pass `measurements` with the requested per-point keys (thdPercent, thdPlusNoisePercent, snrDb, sinadDb, vinVpp, voutVpp, vinVrms, voutVrms, vinDcV, voutDcV, crestFactor, fundamentalHz, phaseDeg, gainDb); every point then returns a `measurements` map with those values. Set measureThd true for THD. After the sweep, report these values and do not call measure_thd or measure_frequency_series again for the same points.
 - Time domain: measure_rise_fall_time, measure_phase_difference, measure_delay, detect_transients, detect_dropout, measure_signal_stability.
 - Advanced: measure_crosstalk, measure_dynamic_range, measure_gain, measure_phase_response, measure_group_delay, analyze_frequency_sweep, measure_coherence.
 

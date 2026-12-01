@@ -155,6 +155,34 @@ class BodePlotService extends ChangeNotifier {
     }
   }
 
+  /// Switches the generator output on and verifies the hardware state.
+  ///
+  /// A sweep that starts with the output off measures only noise. The write is
+  /// repeated once when the read-back still reports the output off; a second
+  /// failure aborts the sweep with a clear error instead of recording noise.
+  Future<void> _ensureOutputOn(int channel) async {
+    final generator = signalGenerator;
+    await generator.setOutput(channel, true);
+    bool isOn() => channel == 1 ? generator.outputs.ch1 : generator.outputs.ch2;
+    try {
+      await generator.refreshAll();
+    } on Object {
+      return;
+    }
+    if (isOn()) return;
+    await generator.setOutput(channel, true);
+    try {
+      await generator.refreshAll();
+    } on Object {
+      return;
+    }
+    if (!isOn()) {
+      throw const BodeScopeException(
+        'The signal generator output could not be switched on for the sweep.',
+      );
+    }
+  }
+
   Future<void> _run(BodeConfig config) async {
     if (config.mode == BodeMode.amplitudeSweep) {
       await _runAmplitudeSweep(config);
@@ -183,7 +211,7 @@ class BodePlotService extends ChangeNotifier {
       await generator.setOffset(channel, config.offsetV);
     }
     await generator.setFrequency(channel, first);
-    await generator.setOutput(channel, true);
+    await _ensureOutputOn(channel);
     await _settle(effectiveSettling(config, first));
     _throwIfStopped();
 
@@ -251,6 +279,8 @@ class BodePlotService extends ChangeNotifier {
         gainDb: gain,
         phaseDeg: reading.phaseDeg,
         delaySeconds: reading.delaySeconds,
+        thdPercent: reading.thdPercent,
+        measurements: reading.measurements,
         phaseSource: reading.phaseSource,
         valid: valid,
         note:
@@ -292,7 +322,7 @@ class BodePlotService extends ChangeNotifier {
     await generator.setFrequency(channel, frequency);
     await generator.setOffset(channel, config.offsetV);
     await generator.setAmplitude(channel, amplitudes.first);
-    await generator.setOutput(channel, true);
+    await _ensureOutputOn(channel);
     await _settle(effectiveSettling(config, frequency));
     _throwIfStopped();
 
@@ -486,6 +516,8 @@ class BodePlotService extends ChangeNotifier {
         voutRms: effectiveVoutRms,
         vinVpp: effectiveVinVpp,
         voutVpp: effectiveVoutVpp,
+        thdPercent: reading.thdPercent,
+        measurements: reading.measurements,
         gainDb: gain,
         valid: valid,
         note:
@@ -526,6 +558,8 @@ class BodePlotService extends ChangeNotifier {
       voutChannel: config.voutChannel,
       frequencyHz: frequency,
       measurePhase: false,
+      measureThd: config.measureThd,
+      measurements: config.effectiveMeasurements,
       measureVpp: true,
       expectedVinVpp: amplitude,
       expectedVoutVpp: expectedVoutVpp,
@@ -546,6 +580,7 @@ class BodePlotService extends ChangeNotifier {
         frequencyHz: frequency,
         measurePhase: false,
         measureVpp: true,
+        measurements: config.effectiveMeasurements,
         expectedVinVpp: amplitude,
         expectedVoutVpp: expectedVoutVpp,
       );
@@ -582,6 +617,8 @@ class BodePlotService extends ChangeNotifier {
       voutChannel: config.voutChannel,
       frequencyHz: frequency,
       measurePhase: config.measurePhase,
+      measureThd: config.measureThd,
+      measurements: config.effectiveMeasurements,
     );
     var retries = 0;
     while (retries < 2 && _isSuspiciousVin(reading, referenceVin, config)) {
@@ -597,6 +634,7 @@ class BodePlotService extends ChangeNotifier {
         voutChannel: config.voutChannel,
         frequencyHz: frequency,
         measurePhase: config.measurePhase,
+        measurements: config.effectiveMeasurements,
       );
     }
     return reading;

@@ -1,14 +1,16 @@
-/// Deterministic extraction of a stated -3 dB corner frequency.
+/// Deterministic extraction of a stated -3 dB corner frequency and of a stated
+/// frequency sweep range.
 ///
 /// The PlannerAgent model is supposed to fill `knownParameters`, but the
-/// small/fast models sometimes omit a clearly stated cutoff. This pass reads
-/// the original request text and fills `expectedCornerFrequencyHz` with the
-/// lower bound of a stated range, so the sweep range is derived instead of
-/// falling back to 20 Hz-20 kHz.
+/// small/fast models sometimes omit a clearly stated cutoff or select a
+/// single-frequency recipe for a request that covers a range. This pass reads
+/// the original request text and fills the sweep parameters, so the planner
+/// measures the stated range instead of asking for a fixed frequency.
 library;
 
 import 'dart:math' as math;
 
+import '../sweep_measurement_detection.dart';
 import 'models/measurement_request.dart';
 import 'planner_config.dart';
 
@@ -92,6 +94,219 @@ MeasurementRequest enrichStatedCornerFrequency(
   }
   known[PlannerKeys.expectedCornerFrequencyHz] = corner;
   return request.merged(knownParameters: known);
+}
+
+/// Wording for a stated number of sweep points.
+final RegExp _stepCountPattern = RegExp(
+  r'(\d{1,2})\s*(?:stufen|stufe|schritten|schritte|schritt|'
+  r'messpunkten|messpunkte|messpunkt|punkten|punkte|punkt|'
+  r'steps|step|points|point)',
+  caseSensitive: false,
+);
+
+/// Recipes that measure one level per explicit frequency.
+const Set<String> _frequencySeriesRecipes = <String>{
+  'audio.frequency_series',
+  'audio.attenuation_series',
+  'digital.frequency_series',
+};
+
+/// Recipes that still need a fixed frequency when another recipe sweeps.
+const Set<String> _fixedFrequencyRecipes = <String>{'audio.crosstalk'};
+
+/// Wording that asks for distortion alongside a sweep.
+final RegExp _thdHint = RegExp(
+  r'\b(thd(?:\s*\+\s*n)?|klirr(?:faktor)?|verzerrung|distortion|sinad)\b',
+  caseSensitive: false,
+);
+
+/// Replaces a single-frequency gain recipe with the frequency sweep and fills
+/// the sweep bounds when the original request states a frequency range.
+///
+/// A stated range ("100 Hz to 25 kHz", "over the range", "in 10 steps") is a
+/// sweep. The gain recipe `audio.gain` is replaced by
+/// `audio.frequency_response`; series recipes receive a generated frequency
+/// list. A fixed frequency that contradicts the range is removed, and the
+/// step count becomes `pointCount` or the series length.
+MeasurementRequest applyStatedFrequencyRange(
+  MeasurementRequest request,
+  String originalText,
+) {
+  final known = Map<String, Object?>.of(request.knownParameters);
+  final measurements = List<String>.of(request.measurements);
+  final text = '$originalText ${request.goal}';
+  final range = _statedFrequencyRange(known, text);
+  final steps = _statedPointCount(known, text);
+  final hasSweepRecipe =
+      measurements.contains('audio.frequency_response') ||
+      measurements.any(_frequencySeriesRecipes.contains);
+  var changed = false;
+
+  // The gain recipe uses outputChannel; the sweep recipe uses channel.
+  if (!known.containsKey(PlannerKeys.channel) &&
+      known.containsKey('outputChannel')) {
+    known[PlannerKeys.channel] = known['outputChannel'];
+    changed = true;
+  }
+
+  if (range != null) {
+    final thdRequested = _thdHint.hasMatch(text);
+    if (thdRequested && !measurements.contains('audio.frequency_response')) {
+      measurements.add('audio.frequency_response');
+      changed = true;
+    }
+    if (thdRequested) {
+      if (!known.containsKey('measureThd')) {
+        known['measureThd'] = true;
+        changed = true;
+      }
+      final before = measurements.length;
+      measurements.removeWhere(
+        (id) => id == 'audio.thdn_sinad' || id == 'audio.thd',
+      );
+      if (measurements.length != before) changed = true;
+    }
+    if (measurements.contains('audio.gain')) {
+      measurements.remove('audio.gain');
+      if (!measurements.contains('audio.frequency_response')) {
+        measurements.add('audio.frequency_response');
+      }
+      changed = true;
+    }
+    if (measurements.contains('audio.frequency_response')) {
+      if (!known.containsKey(PlannerKeys.startFrequencyHz)) {
+        known[PlannerKeys.startFrequencyHz] = range.start;
+        changed = true;
+      }
+      if (!known.containsKey(PlannerKeys.stopFrequencyHz)) {
+        known[PlannerKeys.stopFrequencyHz] = range.stop;
+        changed = true;
+      }
+      if (steps != null && !known.containsKey(PlannerKeys.pointCount)) {
+        known[PlannerKeys.pointCount] = steps;
+        changed = true;
+      }
+      // A fixed frequency from the replaced gain recipe contradicts the sweep.
+      if (!measurements.any(_fixedFrequencyRecipes.contains) &&
+          known.remove(PlannerKeys.frequencyHz) != null) {
+        changed = true;
+      }
+    }
+    if (measurements.any(_frequencySeriesRecipes.contains) &&
+        !known.containsKey(PlannerKeys.frequenciesHz)) {
+      known[PlannerKeys.frequenciesHz] = _statedFrequencyList(
+        range.start,
+        range.stop,
+        steps ?? 10,
+        _isLinearSpacing(known),
+      );
+      changed = true;
+    }
+  } else if (hasSweepRecipe &&
+      steps != null &&
+      !known.containsKey(PlannerKeys.pointCount)) {
+    known[PlannerKeys.pointCount] = steps;
+    changed = true;
+  }
+
+  if (hasSweepRecipe || measurements.contains('audio.frequency_response')) {
+    for (final key in const <String>['steps', 'stepCount', 'stepSpacing']) {
+      if (known.remove(key) != null) changed = true;
+    }
+  }
+
+  // Carry every extra value named by the request into the approved plan, so
+  // the AudioAgent measures the complete set at each sweep point.
+  if (measurements.contains('audio.frequency_response')) {
+    final requestedMetrics = detectSweepMeasurements(text);
+    if (requestedMetrics.isNotEmpty) {
+      known['sweepMeasurements'] = requestedMetrics.toList()..sort();
+      changed = true;
+    }
+  }
+
+  if (!changed) return request;
+  return MeasurementRequest(
+    goal: request.goal,
+    measurements: List<String>.unmodifiable(measurements),
+    knownParameters: known,
+    safetyHints: request.safetyHints,
+    classification: request.classification,
+    stateRef: request.stateRef,
+    answers: request.answers,
+  );
+}
+
+({double start, double stop})? _statedFrequencyRange(
+  Map<String, Object?> known,
+  String text,
+) {
+  final start = _asDouble(known[PlannerKeys.startFrequencyHz]);
+  final stop = _asDouble(known[PlannerKeys.stopFrequencyHz]);
+  if (start != null &&
+      stop != null &&
+      start.isFinite &&
+      stop.isFinite &&
+      start > 0 &&
+      stop > start) {
+    return (start: start, stop: stop);
+  }
+  return _parseRange(text);
+}
+
+int? _statedPointCount(Map<String, Object?> known, String text) {
+  final fromKnown =
+      _asInt(known[PlannerKeys.pointCount]) ??
+      _asInt(known['steps']) ??
+      _asInt(known['stepCount']);
+  if (fromKnown != null) return fromKnown.clamp(2, 50).toInt();
+  final match = _stepCountPattern.firstMatch(text);
+  if (match == null) return null;
+  final value = int.tryParse(match.group(1)!);
+  if (value == null) return null;
+  return value.clamp(2, 50).toInt();
+}
+
+List<double> _statedFrequencyList(
+  double start,
+  double stop,
+  int count,
+  bool linear,
+) {
+  final points = <double>[start];
+  if (count <= 1) return points;
+  final ratio = stop / start;
+  final step = (stop - start) / (count - 1);
+  for (var index = 1; index < count - 1; index++) {
+    points.add(
+      linear
+          ? start + step * index
+          : start * math.pow(ratio, index / (count - 1)),
+    );
+  }
+  points.add(stop);
+  return points;
+}
+
+bool _isLinearSpacing(Map<String, Object?> known) {
+  final spacing = known['stepSpacing'];
+  if (spacing is! String) return false;
+  final value = spacing.toLowerCase();
+  return value.contains('lin');
+}
+
+double? _asDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) {
+    return double.tryParse(value.trim().replaceAll(',', '.'));
+  }
+  return null;
+}
+
+int? _asInt(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
 }
 
 /// Wording that explicitly asks to keep the current generator settings.

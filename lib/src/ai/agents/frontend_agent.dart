@@ -135,7 +135,6 @@ class FrontendAgent {
     SignalGeneratorStatusProvider? readSignalGeneratorStatus,
     SignalGeneratorApplyProvider? applySignalGenerator,
     SignalGeneratorActionProvider? controlSignalGenerator,
-    SignalGeneratorIntentCheck? isSignalGeneratorIntentEnabled,
     DeviceAgentContext? instrumentDeviceContext,
     SharedInstrumentProvider? sharedInstrument,
     int instrumentToolCalls = defaultInstrumentToolCalls,
@@ -154,7 +153,6 @@ class FrontendAgent {
             readSignalGeneratorStatus: readSignalGeneratorStatus,
             applySignalGenerator: applySignalGenerator,
             controlSignalGenerator: controlSignalGenerator,
-            isSignalGeneratorIntentEnabled: isSignalGeneratorIntentEnabled,
             sharedInstrument: sharedInstrument,
           );
     return FrontendAgent._(

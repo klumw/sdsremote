@@ -68,6 +68,8 @@ class AudioSweepPoint {
     this.phaseDeg,
     this.vinRms,
     this.voutRms,
+    this.thdPercent,
+    this.measurements = const <String, double?>{},
     this.valid = true,
     this.note,
   });
@@ -77,6 +79,16 @@ class AudioSweepPoint {
   final double? phaseDeg;
   final double? vinRms;
   final double? voutRms;
+
+  /// Output THD in percent, when the sweep requested it.
+  final double? thdPercent;
+
+  /// All additional values measured at this point.
+  ///
+  /// Keys are the stable measurement identifiers such as `thdPercent`,
+  /// `thdPlusNoisePercent`, `snrDb`, `sinadDb`, `vinVpp` or `voutVrms`.
+  final Map<String, double?> measurements;
+
   final bool valid;
   final String? note;
 }
@@ -101,6 +113,8 @@ class AudioSweepRequest {
     required this.stopFrequencyHz,
     required this.pointCount,
     this.measurePhase = false,
+    this.measureThd = false,
+    this.measurements = const <String>{},
     this.useCurrentGeneratorSettings = false,
     this.waveform = 'sine',
     this.amplitudeVpp,
@@ -113,6 +127,16 @@ class AudioSweepRequest {
   final double stopFrequencyHz;
   final int pointCount;
   final bool measurePhase;
+
+  /// Whether THD is measured at every sweep point.
+  final bool measureThd;
+
+  /// Additional predefined values measured at every sweep point.
+  ///
+  /// Entries use the keys of the host sweep metric catalog, for example
+  /// `thdPercent`, `thdPlusNoisePercent`, `snrDb`, `sinadDb`, `voutVpp`,
+  /// `voutVrms`, `voutDcV`, `crestFactor` or `fundamentalHz`.
+  final Set<String> measurements;
 
   /// Whether the current generator waveform, amplitude and offset stay.
   final bool useCurrentGeneratorSettings;

@@ -79,9 +79,6 @@ class InstrumentAgent with MaxToolCallsHandler {
   /// Whether a successful scope write refreshes the waveform acquisition.
   final bool _hasWaveformRefresh;
 
-  /// Combines the user's keyword with an autonomous audio grant.
-  final _GeneratorAccessGate _generatorGate;
-
   /// Carries the most recent automatic waveform refresh to the caller.
   final _WaveformUpdateSink _waveformUpdates;
 
@@ -142,13 +139,11 @@ class InstrumentAgent with MaxToolCallsHandler {
     SignalGeneratorStatusProvider? readSignalGeneratorStatus,
     SignalGeneratorApplyProvider? applySignalGenerator,
     SignalGeneratorActionProvider? controlSignalGenerator,
-    SignalGeneratorIntentCheck? isSignalGeneratorIntentEnabled,
     SharedInstrumentProvider? sharedInstrument,
     int maxToolCalls = defaultMaxToolCalls,
   }) {
     final gate =
         commandGate ?? DeviceCommandGate(deviceContext, vxi11Host != null);
-    final generatorGate = _GeneratorAccessGate(isSignalGeneratorIntentEnabled);
     final hasSignalGeneratorTools =
         readSignalGeneratorStatus != null &&
         applySignalGenerator != null &&
@@ -229,13 +224,11 @@ class InstrumentAgent with MaxToolCallsHandler {
       if (applySignalGenerator != null)
         createSetSignalGeneratorTool(
           apply: applySignalGenerator,
-          isEnabled: generatorGate.isEnabled,
           agentName: 'InstrumentAgent',
         ),
       if (controlSignalGenerator != null)
         createSignalGeneratorActionTool(
           control: controlSignalGenerator,
-          isEnabled: generatorGate.isEnabled,
           agentName: 'InstrumentAgent',
         ),
       ...?tools,
@@ -249,7 +242,6 @@ class InstrumentAgent with MaxToolCallsHandler {
       ownsSystemPrompt: systemPrompt == null,
       hasSignalGeneratorTools: hasSignalGeneratorTools,
       hasWaveformRefresh: acquireWaveform != null,
-      generatorGate: generatorGate,
       waveformUpdates: waveformUpdates,
       maxToolCalls: maxToolCalls,
     );
@@ -264,7 +256,6 @@ class InstrumentAgent with MaxToolCallsHandler {
     required bool ownsSystemPrompt,
     required bool hasSignalGeneratorTools,
     required bool hasWaveformRefresh,
-    required _GeneratorAccessGate generatorGate,
     required _WaveformUpdateSink waveformUpdates,
     required this.maxToolCalls,
   }) : _deviceContext = deviceContext,
@@ -272,7 +263,6 @@ class InstrumentAgent with MaxToolCallsHandler {
        _ownsSystemPrompt = ownsSystemPrompt,
        _hasSignalGeneratorTools = hasSignalGeneratorTools,
        _hasWaveformRefresh = hasWaveformRefresh,
-       _generatorGate = generatorGate,
        _waveformUpdates = waveformUpdates,
        _tools = List.unmodifiable(agentTools),
        _agent = Agent(
@@ -308,16 +298,6 @@ class InstrumentAgent with MaxToolCallsHandler {
 
   /// The active device context, if one is bound.
   DeviceAgentContext? get deviceContext => _deviceContext;
-
-  /// Allows signal-generator changes for the duration of an autonomous audio
-  /// analysis.
-  ///
-  /// The Waveform Agent asks once whether the audio measurements may make the
-  /// scope and generator changes they need. The AudioAgent enables this grant
-  /// while it runs; afterwards the regular keyword gate applies again.
-  void setAutonomousGeneratorAccess(bool granted) {
-    _generatorGate.autonomous = granted;
-  }
 
   /// The display name of the agent.
   String get displayName => _agent.displayName;
@@ -398,21 +378,4 @@ class InstrumentAgent with MaxToolCallsHandler {
 /// Mutable holder shared between the VXI-11 write hook and the agent.
 class _WaveformUpdateSink {
   Map<String, dynamic>? value;
-}
-
-/// Combines the user's signal-generator keyword with an autonomous grant.
-class _GeneratorAccessGate {
-  _GeneratorAccessGate(this._userIntent) {
-    isEnabled = _userIntent == null ? null : () => autonomous || _userIntent();
-  }
-
-  final SignalGeneratorIntentCheck? _userIntent;
-
-  /// Gate passed to the signal-generator tools.
-  ///
-  /// Null keeps the tools ungated, matching a host that provides no check.
-  late final SignalGeneratorIntentCheck? isEnabled;
-
-  /// Whether the AudioAgent received one-time autonomous permission.
-  bool autonomous = false;
 }
