@@ -2,48 +2,50 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sdsremote/src/widgets/osci_settings_panel.dart';
 
-void main() {
-  Future<void> pumpPanel(
-    WidgetTester tester, {
-    required bool isUsb,
-    VoidCallback? onOpenShortcuts,
-    VoidCallback? onOpenAiConfiguration,
-  }) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Stack(
-            children: [
-              SettingsPanel(
-                offset: const Offset(20, 20),
-                ipAddress: '192.168.1.100',
-                isUsb: isUsb,
-                signalGenerator: 'none',
-                onSignalGeneratorChanged: (_) {},
-                onOpenShortcuts: onOpenShortcuts ?? () {},
-                onOpenAiConfiguration: onOpenAiConfiguration ?? () {},
-                saveWithParams: false,
-                askForFilenamePrefix: false,
-                callbacks: SettingsPanelCallbacks(
-                  onSave: (_, _) {},
-                  onClose: () {},
-                  onDrag: (_) {},
-                ),
-                onSaveWithParamsChanged: (_) {},
-                onAskForFilenamePrefixChanged: (_) {},
+Future<void> _pumpPanel(
+  WidgetTester tester, {
+  required bool isUsb,
+  String signalGenerator = 'none',
+  ValueChanged<String>? onSignalGeneratorChanged,
+  VoidCallback? onOpenShortcuts,
+  VoidCallback? onOpenAiConfiguration,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Stack(
+          children: [
+            SettingsPanel(
+              offset: const Offset(20, 20),
+              ipAddress: '192.168.1.100',
+              isUsb: isUsb,
+              signalGenerator: signalGenerator,
+              onSignalGeneratorChanged: onSignalGeneratorChanged ?? (_) {},
+              onOpenShortcuts: onOpenShortcuts ?? () {},
+              onOpenAiConfiguration: onOpenAiConfiguration ?? () {},
+              saveWithParams: false,
+              askForFilenamePrefix: false,
+              callbacks: SettingsPanelCallbacks(
+                onSave: (_, _) {},
+                onClose: () {},
+                onDrag: (_) {},
               ),
-            ],
-          ),
+              onSaveWithParamsChanged: (_) {},
+              onAskForFilenamePrefixChanged: (_) {},
+            ),
+          ],
         ),
       ),
-    );
-    await tester.pumpAndSettle();
-  }
+    ),
+  );
+  await tester.pumpAndSettle();
+}
 
+void main() {
   testWidgets('pairs the requested settings fields in the same row', (
     tester,
   ) async {
-    await pumpPanel(tester, isUsb: false);
+    await _pumpPanel(tester, isUsb: false);
 
     double dyOf(String text) => tester.getCenter(find.text(text)).dy;
 
@@ -58,7 +60,7 @@ void main() {
   testWidgets('panel keeps its size when USB mode hides the IP field', (
     tester,
   ) async {
-    await pumpPanel(tester, isUsb: false);
+    await _pumpPanel(tester, isUsb: false);
     final panel = find.byKey(const ValueKey('settings-panel'));
     final visibility = find.byKey(const ValueKey('ip-address-visibility'));
     final sizeBefore = tester.getSize(panel);
@@ -85,7 +87,7 @@ void main() {
   testWidgets('shows Shortcuts and AI Configuration buttons', (tester) async {
     var shortcutsOpened = false;
     var aiOpened = false;
-    await pumpPanel(
+    await _pumpPanel(
       tester,
       isUsb: false,
       onOpenShortcuts: () => shortcutsOpened = true,
@@ -114,7 +116,7 @@ void main() {
   });
 
   testWidgets('places both save switches on the same row', (tester) async {
-    await pumpPanel(tester, isUsb: false);
+    await _pumpPanel(tester, isUsb: false);
 
     final saveTop = tester.getTopLeft(find.text('Save csv data')).dy;
     final askTop = tester.getTopLeft(find.text('Ask for filename on save')).dy;
@@ -126,6 +128,30 @@ void main() {
       tester.getCenter(switches.at(0)).dy,
       closeTo(tester.getCenter(switches.at(1)).dy, 1),
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('signal generator dropdown offers all entries', (tester) async {
+    String selected = 'none';
+
+    await _pumpPanel(
+      tester,
+      isUsb: false,
+      onSignalGeneratorChanged: (value) => selected = value,
+    );
+
+    expect(find.text('Signal Generator'), findsOneWidget);
+    expect(find.text('No Signal Generator'), findsOneWidget);
+
+    await tester.tap(find.text('No Signal Generator'));
+    await tester.pumpAndSettle();
+    expect(find.text('JDS6600'), findsOneWidget);
+    expect(find.text('FY6900'), findsOneWidget);
+
+    await tester.tap(find.text('FY6900'));
+    await tester.pumpAndSettle();
+
+    expect(selected, 'fy6900');
     expect(tester.takeException(), isNull);
   });
 }
