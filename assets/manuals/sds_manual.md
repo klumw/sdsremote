@@ -210,7 +210,7 @@ Click the **Settings** icon (gear) in the top toolbar. The panel appears as a fl
 Select the physical connection type used to communicate with the oscilloscope:
 
 * **Network (VXI-11)** — Connects via TCP/IP using the VXI-11 protocol. This is the recommended mode for most setups. Requires the oscilloscope to be on the same network as the host computer.
-* **USB (USBTMC)** — Connects via USB using the USBTMC protocol. The device is auto-detected — no IP address is needed. USB support is experimental.
+* **USB (USBTMC)** — Connects via USB using the USBTMC protocol. The device is auto-detected — no IP address is needed. ***USB support is experimental***.
 
 ### 3.3 IP Address
 
