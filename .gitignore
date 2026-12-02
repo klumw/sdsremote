@@ -19,6 +19,7 @@ tests/
 !/test/fixtures/duplicate_pairs.json
 !/test/jds6600_check.dart
 
+
 # Miscellaneous
 *.class
 *.log
@@ -57,6 +58,7 @@ migrate_working_dir/
 example/
 examples/
 plans/
+sbom/
 
 # IntelliJ related
 *.iml
