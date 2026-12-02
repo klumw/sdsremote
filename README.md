@@ -68,9 +68,9 @@ Skill folders live in the application data directory:
 ```
 skills/
   global/<skill-id>/SKILL.md          available to every agent
-  frontend_agent/<skill-id>/SKILL.md  only for the Frontend Agent
+  frontend_agent/<skill-id>/SKILL.md  only for the Knowledge Agent
   waveform_agent/<skill-id>/SKILL.md  only for the Waveform Agent
-  digital_agent/<skill-id>/SKILL.md   only for the Digital Agent
+  digital_agent/<skill-id>/SKILL.md   only for the Digital Signal Agent
   ...
 ```
 
@@ -135,9 +135,9 @@ memory by asking the assistant.
 ```
 memory/
   global/<entry-id>/MEMORY.md          available to every assistant
-  frontend_agent/<entry-id>/MEMORY.md  local to the Frontend Agent
+  frontend_agent/<entry-id>/MEMORY.md  local to the Knowledge Agent
   waveform_agent/<entry-id>/MEMORY.md  local to the Waveform Agent
-  digital_agent/<entry-id>/MEMORY.md   local to the Digital Agent
+  digital_agent/<entry-id>/MEMORY.md   local to the Digital Signal Agent
   ...
 ```
 

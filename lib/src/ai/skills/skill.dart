@@ -23,12 +23,24 @@ const List<String> skillAgentKeys = <String>[
   'scope_analyst_agent',
 ];
 
+/// Display labels for agent keys whose human-readable name differs from the
+/// title-case form derived from the folder name.
+const Map<String, String> _skillScopeLabels = <String, String>{
+  'frontend_agent': 'Knowledge Agent',
+  'audio_agent': 'Audio Signal Agent',
+  'digital_agent': 'Digital Signal Agent',
+  'control_panel_agent': 'Control Agent',
+};
+
 /// Human-readable label of a skill scope.
 ///
-/// `global` stays `Global`; agent keys such as `waveform_agent` become
+/// `global` stays `Global`, keys in [_skillScopeLabels] use their configured
+/// name, and other agent keys such as `waveform_agent` become
 /// `Waveform Agent`.
 String skillScopeLabel(String scope) {
   if (scope == globalSkillScope) return 'Global';
+  final configured = _skillScopeLabels[scope];
+  if (configured != null) return configured;
   return scope
       .split('_')
       .map(

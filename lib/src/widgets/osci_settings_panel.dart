@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screenshot/screenshot_destination.dart';
+import 'section_frame.dart';
 
 /// Fixed width of the settings panel, shared with the centering code.
 const double settingsPanelWidth = 520;
@@ -231,65 +232,70 @@ class _SettingsPanelState extends State<SettingsPanel> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  const Flexible(
-                                    child: Text(
-                                      'Save csv data',
-                                      textAlign: TextAlign.end,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
+                        SectionFrame(
+                          surfaceColor: const Color(0xFF181818),
+                          borderColor: Colors.white24,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    const Flexible(
+                                      child: Text(
+                                        'Save csv data',
+                                        textAlign: TextAlign.end,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 13,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  Transform.scale(
-                                    scale: 0.7,
-                                    child: Switch(
-                                      value: widget.saveWithParams,
-                                      onChanged: widget.onSaveWithParamsChanged,
-                                      activeThumbColor: Colors.cyanAccent,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  const Flexible(
-                                    child: Text(
-                                      'Ask for filename on save',
-                                      textAlign: TextAlign.end,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
+                                    Transform.scale(
+                                      scale: 0.7,
+                                      child: Switch(
+                                        value: widget.saveWithParams,
+                                        onChanged:
+                                            widget.onSaveWithParamsChanged,
+                                        activeThumbColor: Colors.cyanAccent,
                                       ),
                                     ),
-                                  ),
-                                  Transform.scale(
-                                    scale: 0.7,
-                                    child: Switch(
-                                      value: widget.askForFilenamePrefix,
-                                      onChanged:
-                                          widget.onAskForFilenamePrefixChanged,
-                                      activeThumbColor: Colors.cyanAccent,
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    const Flexible(
+                                      child: Text(
+                                        'Ask for filename on save',
+                                        textAlign: TextAlign.end,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                    Transform.scale(
+                                      scale: 0.7,
+                                      child: Switch(
+                                        value: widget.askForFilenamePrefix,
+                                        onChanged: widget
+                                            .onAskForFilenamePrefixChanged,
+                                        activeThumbColor: Colors.cyanAccent,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 20),
                         Row(

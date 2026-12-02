@@ -232,7 +232,6 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildPathHint(),
                 if (controller.lastError != null) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -391,23 +390,6 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
           onChanged: (value) => setState(() => _scopeFilter = value),
         ),
       ),
-    );
-  }
-
-  Widget _buildPathHint() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'User skills directory',
-          style: TextStyle(color: Colors.white60, fontSize: 11),
-        ),
-        const SizedBox(height: 2),
-        SelectableText(
-          controller.userSkillsDirectory.path,
-          style: const TextStyle(color: Colors.white70, fontSize: 11),
-        ),
-      ],
     );
   }
 
@@ -577,15 +559,8 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
         border: Border(top: BorderSide(color: _line)),
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          const Expanded(
-            child: Text(
-              'Skills are stored as <scope>/<skill-id>/SKILL.md. A user skill '
-              'replaces a bundled skill with the same scope and id. Start a '
-              'new chat after changing skills.',
-              style: TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-          ),
           OutlinedButton(
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.cyanAccent,

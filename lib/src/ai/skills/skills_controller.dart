@@ -309,7 +309,7 @@ Each skill is a folder that contains a `SKILL.md` file:
 skills/
   global/<skill-id>/SKILL.md          available to every agent
   waveform_agent/<skill-id>/SKILL.md  only for the Waveform Agent
-  digital_agent/<skill-id>/SKILL.md   only for the Digital Agent
+  digital_agent/<skill-id>/SKILL.md   only for the Digital Signal Agent
   ...
 ```
 

@@ -682,7 +682,7 @@ Open **Settings**, click **AI CONFIGURATION**, then click **MANAGE SKILLS** in t
 every loaded skill grouped by scope, including the [example skill](#example-skill) in your user skills folder:
 
 * The source filter lists **All skills**, **Bundled** or **User** skills.
-* The scope filter next to it lists **All Skills**, **Global** or one assistant such as **Audio Agent** or **Waveform Agent**.
+* The scope filter next to it lists **All Skills**, **Global** or one assistant such as **Audio Signal Agent** or **Waveform Agent**.
   The counter shows how many skills match the two filters.
 * Each skill has its own switch.
 * **RELOAD** re-reads the skill folders after you edit or add files.
@@ -722,7 +722,7 @@ The layout mirrors the skill folders ([4.7 Agent Skills](#47-agent-skills)):
 ```
 memory/
   global/<entry-id>/MEMORY.md          available to every assistant
-  frontend_agent/<entry-id>/MEMORY.md  local to the Frontend Agent
+  frontend_agent/<entry-id>/MEMORY.md  local to the Knowledge Agent
   waveform_agent/<entry-id>/MEMORY.md  local to the Waveform Agent
   ...
 ```
@@ -1962,9 +1962,10 @@ Example questions:
 
 #### Audio Measurements
 
-Audio-specific requests are delegated to an AudioAgent sub-agent. This covers level, RMS/peak, clipping, DC offset, THD, THD+N, SINAD, harmonics, intermodulation,
-distortion, SNR, noise floor, crest factor, hum, interference, spectral peaks, bandwidth, rise/fall time, phase, delay, transients, dropout, stability, crosstalk,
-dynamic range, gain, frequency response, phase response, group delay, frequency and amplitude sweeps and coherence.
+Audio-specific requests are delegated to an Audio Signal Agent sub-agent. This covers level, RMS/peak, clipping, DC offset, THD,
+THD+N, SINAD, harmonics, intermodulation, distortion, SNR, noise floor, crest factor, hum, interference, spectral peaks, bandwidth,
+rise/fall time, phase, delay, transients, dropout, stability, crosstalk, dynamic range, gain, frequency response, phase response,
+group delay, frequency and amplitude sweeps and coherence.
 
 A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects the sweep bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at every point: THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, phase, delay, gain and the fundamental frequency. The assistant reports every requested value for every frequency together with the gain values.
 
@@ -1981,7 +1982,12 @@ actually returned its measured value. The assistant then merges the individual r
 Before a measurement the assistant checks the input and output signals for overdrive. If a signal is clipped or uses the full ADC range, it runs Auto Setup
 or adjusts the vertical scale so the signal fills about 6 to 8 divisions without clipping, then repeats the measurement.
 
-The AudioAgent runs the measurements the user requested and the necessary oscilloscope/generator setup without a separate permission question; the measurement request authorizes them. For a planned measurement, the user approves the plan once and the assistant then runs every step and the follow-up measurements needed to reach the result without asking again. Signal-generator changes still use the consent panel described under [Signal Generator Commands](#signal-generator-commands). The structured result is returned to the Waveform AI, which presents the summary and measurement values in the user's language. Canceling the assistant request stops the audio analysis and a running Bode sweep immediately. Several sweep-based measurements within one request share a single Bode sweep.
+The Audio Signal Agent runs the measurements the user requested and the necessary oscilloscope/generator setup without a separate permission
+question; the measurement request authorizes them. For a planned measurement, the user approves the plan once and the assistant then runs every
+step and the follow-up measurements needed to reach the result without asking again. Signal-generator changes still use the consent panel
+described under [Signal Generator Commands](#signal-generator-commands). The structured result is returned to the Waveform AI, which presents
+the summary and measurement values in the user's language. Canceling the assistant request stops the audio analysis and a running Bode sweep
+immediately. Several sweep-based measurements within one request share a single Bode sweep.
 
 #### Acquisition
 
