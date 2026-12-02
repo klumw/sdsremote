@@ -171,6 +171,30 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
     await reload();
   }
 
+  /// Validates [content] and creates a new user skill folder with it.
+  ///
+  /// Throws a [SkillFormatException] when [content] does not form a valid
+  /// skill and a [StateError] when [skill] is not a user skill, is outside the
+  /// user skills directory or already exists. The registry is reloaded after a
+  /// successful save.
+  Future<void> createUserSkill(Skill skill, String content) async {
+    final file = _userSkillFile(skill);
+    final directory = file.parent;
+    if (await directory.exists()) {
+      throw StateError('User skill "${skill.key}" already exists.');
+    }
+    SkillParser.parse(
+      content: content,
+      id: skill.id,
+      scope: skill.scope,
+      source: SkillSource.user,
+      location: file.path,
+    );
+    await directory.create(recursive: true);
+    await file.writeAsString(content, flush: true);
+    await reload();
+  }
+
   /// Deletes the folder of a user skill and reloads the registry.
   ///
   /// The folder contains `SKILL.md` and the skill resources. Throws a
@@ -184,20 +208,31 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
     await reload();
   }
 
+  /// Path of `<user skills>/<scope>/<id>/SKILL.md`.
+  File userSkillFile(String scope, String id) => File(
+    '${_userSkillDirectory(scope, id).path}${Platform.pathSeparator}SKILL.md',
+  );
+
+  /// Whether a user skill folder exists for [scope] and [id].
+  Future<bool> userSkillExists(String scope, String id) =>
+      _userSkillDirectory(scope, id).exists();
+
+  Directory _userSkillDirectory(String scope, String id) => Directory(
+    '${userSkillsDirectory.absolute.path}${Platform.pathSeparator}$scope'
+    '${Platform.pathSeparator}$id',
+  );
+
   File _userSkillFile(Skill skill) {
     if (skill.source != SkillSource.user) {
       throw StateError('Skill "${skill.key}" is not a user skill.');
     }
-    final separator = Platform.pathSeparator;
-    final expected =
-        '${userSkillsDirectory.absolute.path}$separator${skill.scope}'
-        '$separator${skill.id}${separator}SKILL.md';
-    if (File(skill.location).absolute.path != expected) {
+    final expected = userSkillFile(skill.scope, skill.id);
+    if (File(skill.location).absolute.path != expected.absolute.path) {
       throw StateError(
         'Skill "${skill.key}" is outside the user skills directory.',
       );
     }
-    return File(expected);
+    return expected;
   }
 
   List<Skill> _skillsForAgent(String? agentKey) {

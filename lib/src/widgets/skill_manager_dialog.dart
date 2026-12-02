@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../ai/skills/skill.dart';
+import '../ai/skills/skill_template.dart';
 import '../ai/skills/skills_controller.dart';
+import 'new_user_skill_dialog.dart';
 import 'section_frame.dart';
 import 'skill_editor_dialog.dart';
 
@@ -67,6 +69,17 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
     return controller.scopes
         .where((scope) => controller.skillsForScope(scope).any(_matchesSource))
         .toList(growable: false);
+  }
+
+  Future<void> _createUserSkill() async {
+    final skill = await showNewUserSkillDialog(context, controller);
+    if (skill == null || !mounted) return;
+    await showSkillEditorDialog(
+      context,
+      controller,
+      skill,
+      initialContent: buildUserSkillTemplate(id: skill.id),
+    );
   }
 
   @override
@@ -176,16 +189,34 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
               children: [
                 const Icon(Icons.filter_list, color: Colors.white54, size: 16),
                 const SizedBox(width: 6),
-                _buildSourceFilter(),
-                const SizedBox(width: 10),
-                _buildScopeFilter(scopes, scopeFilter),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '$visibleCount of ${allSkills.length}',
-                    style: const TextStyle(color: Colors.white54, fontSize: 11),
-                  ),
+                const Text(
+                  'Source',
+                  style: TextStyle(color: Colors.white60, fontSize: 11),
                 ),
+                const SizedBox(width: 6),
+                Flexible(flex: 4, child: _buildSourceFilter()),
+                const SizedBox(width: 12),
+                const Text(
+                  'Scope',
+                  style: TextStyle(color: Colors.white60, fontSize: 11),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  flex: 6,
+                  child: _buildScopeFilter(scopes, scopeFilter),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '$visibleCount of ${allSkills.length}',
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+                const Spacer(),
+                _buildActionButton(
+                  icon: Icons.add,
+                  label: 'NEW USER SKILL',
+                  onPressed: () => unawaited(_createUserSkill()),
+                ),
+                const SizedBox(width: 8),
                 _buildActionButton(
                   icon: Icons.refresh,
                   label: 'RELOAD',
@@ -271,6 +302,7 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
         child: DropdownButton<_SkillSourceFilter>(
           key: const ValueKey('skills-source-filter'),
           value: _sourceFilter,
+          isExpanded: true,
           dropdownColor: _surface,
           borderRadius: BorderRadius.circular(6),
           iconEnabledColor: Colors.cyanAccent,
@@ -278,15 +310,30 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
           items: const [
             DropdownMenuItem<_SkillSourceFilter>(
               value: _SkillSourceFilter.all,
-              child: Text('All skills', key: ValueKey('skills-filter-all')),
+              child: Text(
+                'All skills',
+                key: ValueKey('skills-filter-all'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             DropdownMenuItem<_SkillSourceFilter>(
               value: _SkillSourceFilter.bundled,
-              child: Text('Bundled', key: ValueKey('skills-filter-bundled')),
+              child: Text(
+                'Bundled',
+                key: ValueKey('skills-filter-bundled'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             DropdownMenuItem<_SkillSourceFilter>(
               value: _SkillSourceFilter.user,
-              child: Text('User', key: ValueKey('skills-filter-user')),
+              child: Text(
+                'User',
+                key: ValueKey('skills-filter-user'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
           onChanged: (value) {
@@ -315,6 +362,7 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
         child: DropdownButton<String?>(
           key: const ValueKey('skills-scope-filter'),
           value: scopeFilter,
+          isExpanded: true,
           dropdownColor: _surface,
           borderRadius: BorderRadius.circular(6),
           iconEnabledColor: Colors.cyanAccent,
@@ -322,14 +370,21 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
           items: <DropdownMenuItem<String?>>[
             const DropdownMenuItem<String?>(
               value: null,
-              child: Text('All Skills', key: ValueKey('skills-scope-all')),
+              child: Text(
+                'All Skills',
+                key: ValueKey('skills-scope-all'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             for (final scope in scopes)
               DropdownMenuItem<String?>(
                 value: scope,
                 child: Text(
-                  _scopeLabel(scope),
+                  skillScopeLabel(scope),
                   key: ValueKey('skills-scope-$scope'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
           ],
@@ -362,7 +417,7 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
         .where((skill) => _matchesFilter(skill, scopeFilter))
         .toList(growable: false);
     return _section(
-      _scopeLabel(scope),
+      skillScopeLabel(scope),
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -545,17 +600,5 @@ class _SkillManagerDialogState extends State<SkillManagerDialog> {
         ],
       ),
     );
-  }
-
-  String _scopeLabel(String scope) {
-    if (scope == globalSkillScope) return 'Global';
-    return scope
-        .split('_')
-        .map(
-          (part) => part.isEmpty
-              ? part
-              : '${part[0].toUpperCase()}${part.substring(1)}',
-        )
-        .join(' ');
   }
 }

@@ -23,6 +23,22 @@ const List<String> skillAgentKeys = <String>[
   'scope_analyst_agent',
 ];
 
+/// Human-readable label of a skill scope.
+///
+/// `global` stays `Global`; agent keys such as `waveform_agent` become
+/// `Waveform Agent`.
+String skillScopeLabel(String scope) {
+  if (scope == globalSkillScope) return 'Global';
+  return scope
+      .split('_')
+      .map(
+        (part) => part.isEmpty
+            ? part
+            : '${part[0].toUpperCase()}${part.substring(1)}',
+      )
+      .join(' ');
+}
+
 /// Where a loaded skill came from.
 enum SkillSource {
   /// Shipped with the application under `assets/skills/`.

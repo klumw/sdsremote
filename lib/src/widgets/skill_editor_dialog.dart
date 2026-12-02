@@ -3,20 +3,28 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../ai/skills/skill.dart';
+import '../ai/skills/skill_linter.dart';
 import '../ai/skills/skill_parser.dart';
 import '../ai/skills/skills_controller.dart';
 import 'section_frame.dart';
 
 /// Opens the editor for the `SKILL.md` file of a user skill.
+///
+/// [initialContent] creates the skill on save instead of editing an existing
+/// file; pass the template of a new user skill there.
 Future<void> showSkillEditorDialog(
   BuildContext context,
   SkillsController controller,
-  Skill skill,
-) {
+  Skill skill, {
+  String? initialContent,
+}) {
   return showDialog<void>(
     context: context,
-    builder: (context) =>
-        SkillEditorDialog(controller: controller, skill: skill),
+    builder: (context) => SkillEditorDialog(
+      controller: controller,
+      skill: skill,
+      initialContent: initialContent,
+    ),
   );
 }
 
@@ -43,6 +51,7 @@ class SkillEditorDialog extends StatefulWidget {
     super.key,
     required this.controller,
     required this.skill,
+    this.initialContent,
   });
 
   /// Controller that owns the user skill.
@@ -50,6 +59,11 @@ class SkillEditorDialog extends StatefulWidget {
 
   /// The user skill being edited.
   final Skill skill;
+
+  /// Template shown instead of a file read when a new skill is created.
+  ///
+  /// When set, the skill does not exist yet and is written on save.
+  final String? initialContent;
 
   @override
   State<SkillEditorDialog> createState() => _SkillEditorDialogState();
@@ -61,15 +75,28 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
   static const Color _line = Colors.white24;
 
   TextEditingController? _content;
+  List<SkillLintIssue> _issues = const <SkillLintIssue>[];
   bool _loading = true;
   bool _saving = false;
   String? _readError;
   String? _saveError;
 
+  bool get _hasLintErrors =>
+      _issues.any((issue) => issue.severity == SkillLintSeverity.error);
+
+  bool get _isNew => widget.initialContent != null;
+
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    final initial = widget.initialContent;
+    if (initial != null) {
+      _content = TextEditingController(text: initial);
+      _issues = SkillLinter.lint(content: initial, id: widget.skill.id);
+      _loading = false;
+    } else {
+      unawaited(_load());
+    }
   }
 
   @override
@@ -84,6 +111,7 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
       if (!mounted) return;
       setState(() {
         _content = TextEditingController(text: text);
+        _issues = SkillLinter.lint(content: text, id: widget.skill.id);
         _loading = false;
       });
     } catch (error) {
@@ -95,6 +123,13 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
     }
   }
 
+  void _onContentChanged(String text) {
+    setState(() {
+      _issues = SkillLinter.lint(content: text, id: widget.skill.id);
+      _saveError = null;
+    });
+  }
+
   Future<void> _save() async {
     final content = _content?.text ?? '';
     setState(() {
@@ -102,7 +137,11 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
       _saveError = null;
     });
     try {
-      await widget.controller.saveUserSkill(widget.skill, content);
+      if (_isNew) {
+        await widget.controller.createUserSkill(widget.skill, content);
+      } else {
+        await widget.controller.saveUserSkill(widget.skill, content);
+      }
       if (!mounted) return;
       Navigator.of(context).pop();
     } on SkillFormatException catch (error) {
@@ -232,6 +271,7 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
                   maxLines: null,
                   minLines: null,
                   enabled: !_saving,
+                  onChanged: _onContentChanged,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
@@ -248,6 +288,8 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
               ),
             ),
           ),
+          const SizedBox(height: 8),
+          _buildLintPanel(),
           if (_saveError != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -257,6 +299,76 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildLintPanel() {
+    return Container(
+      key: const ValueKey('skill-editor-lint'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: _line),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 84),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_issues.isEmpty)
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline,
+                      color: Colors.greenAccent,
+                      size: 14,
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'No problems found.',
+                      style: TextStyle(color: Colors.greenAccent, fontSize: 11),
+                    ),
+                  ],
+                )
+              else
+                for (final issue in _issues)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          issue.severity == SkillLintSeverity.error
+                              ? Icons.error_outline
+                              : Icons.warning_amber_outlined,
+                          color: issue.severity == SkillLintSeverity.error
+                              ? Colors.redAccent
+                              : Colors.orangeAccent,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            issue.line == null
+                                ? issue.message
+                                : 'Line ${issue.line}: ${issue.message}',
+                            style: TextStyle(
+                              color: issue.severity == SkillLintSeverity.error
+                                  ? Colors.redAccent
+                                  : Colors.orangeAccent,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -271,8 +383,9 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
         children: [
           const Expanded(
             child: Text(
-              'The file holds YAML frontmatter with name and description '
-              'followed by the Markdown instructions.',
+              'YAML frontmatter with name and description, then the Markdown '
+              'instructions. SAVE stays disabled while the checker reports '
+              'errors.',
               style: TextStyle(color: Colors.white54, fontSize: 11),
             ),
           ),
@@ -285,7 +398,7 @@ class _SkillEditorDialogState extends State<SkillEditorDialog> {
           _DialogActionButton(
             key: const ValueKey('skill-editor-save'),
             label: _saving ? 'SAVING' : 'SAVE',
-            onPressed: _saving || _content == null
+            onPressed: _saving || _content == null || _hasLintErrors
                 ? null
                 : () => unawaited(_save()),
           ),

@@ -686,9 +686,11 @@ every loaded skill grouped by scope, including the [example skill](#example-skil
   The counter shows how many skills match the two filters.
 * Each skill has its own switch.
 * **RELOAD** re-reads the skill folders after you edit or add files.
+* **NEW USER SKILL** asks for the assistant and a folder name, then opens the editor with a template. The skill is created when
+  you save; an error appears when the name already exists for that assistant.
 * User skills have an edit and a delete icon next to their switch; bundled skills have no such icons.
-  The editor shows the whole `SKILL.md` file and checks the format on **SAVE**. The delete icon asks for confirmation and then
-  removes the skill folder with its resources from the user skills folder.
+  The editor shows the whole `SKILL.md` file, lists format problems while you type and keeps **SAVE** disabled until the file is
+  valid. The delete icon asks for confirmation and then removes the skill folder with its resources from the user skills folder.
 
 Skill settings are saved in `preferences/preferences.json`. Start a new chat after changing skills so previous
 tool results are not replayed without their skill tools. Loading a skill counts as a normal tool call and uses
