@@ -205,8 +205,10 @@ Tool<Map<String, dynamic>> _measureFrequencyResponse(
         'application performs the sweep through the connected signal '
         'generator and oscilloscope; this tool only interprets the measured '
         'points. Returns gain versus frequency plus peak gain, −3 dB '
-        'crossings, bandwidth, Q factor and unity crossover. Requires the '
-        'sweep provider and connected hardware.',
+        'crossings, bandwidth, Q factor and unity crossover. THD, THD+N, SNR '
+        'and SINAD are measured in frequency-analysis mode automatically; '
+        'other values use the time domain. Requires the sweep provider and '
+        'connected hardware.',
     properties: {
       'startFrequencyHz': audioNumberProperty(
         'Sweep start frequency.',
@@ -288,6 +290,9 @@ Tool<Map<String, dynamic>> _measureFrequencyResponse(
       return {
         'source': data.source,
         'configSummary': data.configSummary,
+        'analysisMode': data.frequencyAnalysis
+            ? 'frequencyAnalysis'
+            : 'timeDomain',
         'pointCount': data.points.length,
         'validPointCount': data.points.where((point) => point.valid).length,
         'points': [

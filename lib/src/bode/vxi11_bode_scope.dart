@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import '../core/logger.dart';
 import '../instrument/dart_vxi11.dart';
 import '../waveform/analysis/sweep_point_measurements.dart';
+import '../waveform/clock_detection.dart';
 import '../waveform/waveform_acquisition.dart';
 import 'bode_math.dart';
 import 'bode_models.dart';
@@ -52,6 +53,12 @@ class Vxi11BodeScope implements BodeScope {
   double? _vinVdiv;
   double? _voutVdiv;
 
+  /// Timebase applied for the current sweep point, in seconds per division.
+  double? _lastTimebaseSeconds;
+
+  /// Whether [_lastTimebaseSeconds] was chosen for frequency analysis.
+  bool? _lastFrequencyAnalysisTimebase;
+
   /// Last measured DC level of the input channel at the scope input.
   ///
   /// Used to keep predictive V/div changes inside the vertical position
@@ -93,6 +100,8 @@ class Vxi11BodeScope implements BodeScope {
     _measurePhase = measurePhase;
     _lastVinMean = null;
     _lastVoutMean = null;
+    _lastTimebaseSeconds = null;
+    _lastFrequencyAnalysisTimebase = null;
 
     _originalTriggerMode = _modeFromResponse(await _query('TRMD?'));
     _changedTriggerMode =
@@ -111,6 +120,43 @@ class Vxi11BodeScope implements BodeScope {
 
   /// Current input V/div in volts per division, or null until it is read.
   double? get inputVdiv => _vinVdiv;
+
+  @override
+  Future<void> preparePointTimebase(
+    double frequencyHz, {
+    required bool frequencyAnalysis,
+  }) async {
+    if (_instrument == null || !frequencyHz.isFinite || frequencyHz <= 0) {
+      return;
+    }
+    final period = 1 / frequencyHz;
+    final timebase = frequencyAnalysis
+        ? timebaseForFftPeriods(period)
+        : timebaseForPeriods(
+            period,
+            targetPeriods: timeDomainTargetPeriodsOnScreen,
+          );
+    final unchanged =
+        _lastTimebaseSeconds != null &&
+        _lastFrequencyAnalysisTimebase == frequencyAnalysis &&
+        (_lastTimebaseSeconds! - timebase).abs() <= timebase * 1e-9;
+    if (unchanged) return;
+    try {
+      await _write('TDIV ${formatScpiTimebase(timebase)}');
+      _lastTimebaseSeconds = timebase;
+      _lastFrequencyAnalysisTimebase = frequencyAnalysis;
+      AppLogger(agentName: 'Bode', toolName: 'timebase').log(
+        'TDIV -> ${formatScpiTimebase(timebase)} '
+        '(${frequencyAnalysis ? 'frequency analysis' : 'time domain'}, '
+        'f=${frequencyHz.toStringAsFixed(1)} Hz)',
+      );
+    } on Object catch (error) {
+      AppLogger(
+        agentName: 'Bode',
+        toolName: 'timebase',
+      ).warning('Timebase change failed: $error');
+    }
+  }
 
   /// Reads the probe attenuation and vertical scale without changing them.
   Future<void> _readScaleSettings() async {
@@ -511,6 +557,9 @@ class Vxi11BodeScope implements BodeScope {
     }
     await _readScaleSettings();
     _skipVinPrepare = true;
+    // ASET selects its own timebase; the next point applies the sweep mode.
+    _lastTimebaseSeconds = null;
+    _lastFrequencyAnalysisTimebase = null;
     // ASET can reset the measurement setup; restore phase measurement.
     if (_measurePhase) {
       await _configureMead();

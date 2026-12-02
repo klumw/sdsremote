@@ -195,6 +195,11 @@ extension _HomeAiAudio on _OsciHomePageState {
           .whereType<BodeMetric>()
           .toSet();
       if (request.measureThd) measurements.add(BodeMetric.thdPercent);
+      // THD, THD+N, SNR and SINAD are spectral values, so they always run in
+      // frequency-analysis mode; a gain/phase sweep uses the time domain.
+      final frequencyAnalysis =
+          request.measureThd ||
+          measurements.any((metric) => metric.requiresFrequencyAnalysis);
       AppLogger(agentName: 'AudioSweep', toolName: 'request').log(
         amplitudeSweep
             ? 'Amplitude sweep request: frequency=${request.sweepFrequencyHz} '
@@ -204,6 +209,7 @@ extension _HomeAiAudio on _OsciHomePageState {
                   'offset=$effectiveOffset V, '
                   'generatorChannel=$generatorChannel, '
                   'measureThd=${request.measureThd}, '
+                  'analysis=${frequencyAnalysis ? 'frequency' : 'time'}, '
                   'measurements=${measurements.map((metric) => metric.key).join('|')}'
             : 'Sweep request: start=${request.startFrequencyHz} Hz, '
                   'stop=${request.stopFrequencyHz} Hz, points=$points, '
@@ -213,6 +219,7 @@ extension _HomeAiAudio on _OsciHomePageState {
                   'offset=$effectiveOffset V, '
                   'generatorChannel=$generatorChannel, '
                   'measureThd=${request.measureThd}, '
+                  'analysis=${frequencyAnalysis ? 'frequency' : 'time'}, '
                   'measurements=${measurements.map((metric) => metric.key).join('|')}',
       );
       await service.start(
@@ -295,6 +302,7 @@ extension _HomeAiAudio on _OsciHomePageState {
             ),
         ],
         source: amplitudeSweep ? 'bode_amplitude_sweep' : 'bode_sweep',
+        frequencyAnalysis: frequencyAnalysis,
         configSummary: amplitudeSweep
             ? '${request.sweepFrequencyHz} Hz fixed, '
                   '${request.startAmplitudeVpp}…${request.stopAmplitudeVpp} '
@@ -303,14 +311,16 @@ extension _HomeAiAudio on _OsciHomePageState {
                   'waveform=${effectiveWaveform.name}, '
                   'offset $effectiveOffset V, '
                   'spacing=${request.amplitudeSpacing.name}, '
-                  'generator=configured'
+                  'generator=configured, '
+                  'analysis=${frequencyAnalysis ? 'frequency' : 'time'}'
             : '${request.startFrequencyHz}…${request.stopFrequencyHz} Hz, '
                   '$points points'
                   '${points != requestedPoints ? ' (clamped from $requestedPoints)' : ''}, '
                   'phase=${request.measurePhase}, '
                   'generator=${useCurrentSettings ? 'current' : 'configured'} '
                   '(${effectiveWaveform.name}, $frequencySweepAmplitude Vpp, '
-                  'offset $effectiveOffset V)',
+                  'offset $effectiveOffset V), '
+                  'analysis=${frequencyAnalysis ? 'frequency' : 'time'}',
       );
     } on AudioSweepException {
       rethrow;

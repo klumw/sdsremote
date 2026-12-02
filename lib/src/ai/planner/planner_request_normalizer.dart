@@ -163,7 +163,13 @@ MeasurementRequest applyStatedFrequencyRange(
       }
       final before = measurements.length;
       measurements.removeWhere(
-        (id) => id == 'audio.thdn_sinad' || id == 'audio.thd',
+        (id) =>
+            id == 'audio.thdn_sinad' ||
+            id == 'audio.thd' ||
+            // A stated range is measured by the sweep recipe. Keeping the
+            // per-frequency THD sequence would add one extra step per
+            // frequency and repeat the whole sweep for every point.
+            id == 'audio.thd_frequency_series',
       );
       if (measurements.length != before) changed = true;
     }
@@ -451,8 +457,14 @@ MeasurementRequest applyStatedThdFrequencySequence(
   final text = '$originalText ${request.goal}';
   if (!_thdHint.hasMatch(text)) return request;
   if (_parseAmplitudeList(text) != null) return request;
+  final statedFrequencies = _parseFrequencyList(text);
+  // A stated range is a sweep, not a sequence of single-frequency steps. Only
+  // an explicit frequency list keeps the sequence recipe.
+  if (statedFrequencies == null && _frequencyRangeHint.hasMatch(text)) {
+    return request;
+  }
   final frequencies =
-      _parseFrequencyList(text) ??
+      statedFrequencies ??
       _numberList(request.knownParameters[PlannerKeys.frequenciesHz]);
   if (frequencies == null || frequencies.length < 2) return request;
 

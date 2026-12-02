@@ -20,6 +20,18 @@ enum BodeMode {
   amplitudeSweep,
 }
 
+/// Analysis domain of a Bode sweep.
+enum BodeAnalysisMode {
+  /// Select the domain from the measurements requested for the sweep.
+  auto,
+
+  /// Acquire a short time-domain record at every point.
+  timeDomain,
+
+  /// Acquire an FFT-length record and derive the metrics from the spectrum.
+  frequencyAnalysis,
+}
+
 /// Predefined values that can be measured at every sweep point.
 ///
 /// The keys are stable identifiers used by the AI tools, the CSV report and
@@ -48,6 +60,19 @@ enum BodeMetric {
 
   /// Stable key used in measurement maps and tool arguments.
   final String key;
+
+  /// Whether this metric is derived from the frequency-domain spectrum.
+  ///
+  /// THD, THD+N, SNR and SINAD need a frequency-analysis record; the other
+  /// metrics can be measured in the time domain.
+  bool get requiresFrequencyAnalysis => switch (this) {
+    BodeMetric.thdPercent ||
+    BodeMetric.vinThdPercent ||
+    BodeMetric.thdPlusNoisePercent ||
+    BodeMetric.snrDb ||
+    BodeMetric.sinadDb => true,
+    _ => false,
+  };
 
   /// Parses [key], accepting the enum name as well.
   static BodeMetric? fromKey(String key) {
@@ -96,6 +121,7 @@ class BodeConfig {
     this.measurePhase = false,
     this.measureThd = false,
     this.measurements = const <BodeMetric>{},
+    this.analysisMode = BodeAnalysisMode.auto,
     this.vinChannel = 1,
     this.voutChannel = 2,
     this.generatorChannel = 1,
@@ -151,6 +177,24 @@ class BodeConfig {
     if (measureThd) BodeMetric.thdPercent,
   };
 
+  /// Selected analysis domain of the sweep.
+  final BodeAnalysisMode analysisMode;
+
+  /// Whether the sweep must acquire every point as a frequency-analysis
+  /// record.
+  ///
+  /// THD, THD+N, SNR and SINAD are derived from the spectrum, so they force
+  /// frequency analysis even when [analysisMode] is
+  /// [BodeAnalysisMode.timeDomain]. Without one of those metrics the time
+  /// domain is used unless frequency analysis was selected explicitly.
+  bool get usesFrequencyAnalysis =>
+      analysisMode == BodeAnalysisMode.frequencyAnalysis ||
+      effectiveMeasurements.any((metric) => metric.requiresFrequencyAnalysis);
+
+  /// Human-readable label of the resolved analysis domain.
+  String get analysisModeLabel =>
+      usesFrequencyAnalysis ? 'Frequency analysis' : 'Time domain';
+
   final int vinChannel;
   final int voutChannel;
   final int generatorChannel;
@@ -188,6 +232,7 @@ class BodeConfig {
     bool? measurePhase,
     bool? measureThd,
     Set<BodeMetric>? measurements,
+    BodeAnalysisMode? analysisMode,
     int? vinChannel,
     int? voutChannel,
     int? generatorChannel,
@@ -212,6 +257,7 @@ class BodeConfig {
       measurePhase: measurePhase ?? this.measurePhase,
       measureThd: measureThd ?? this.measureThd,
       measurements: measurements ?? this.measurements,
+      analysisMode: analysisMode ?? this.analysisMode,
       vinChannel: vinChannel ?? this.vinChannel,
       voutChannel: voutChannel ?? this.voutChannel,
       generatorChannel: generatorChannel ?? this.generatorChannel,
@@ -242,6 +288,7 @@ class BodeConfig {
         other.measurePhase == measurePhase &&
         other.measureThd == measureThd &&
         _metricSetsEqual(other.measurements, measurements) &&
+        other.analysisMode == analysisMode &&
         other.vinChannel == vinChannel &&
         other.voutChannel == voutChannel &&
         other.generatorChannel == generatorChannel &&
@@ -268,6 +315,7 @@ class BodeConfig {
     measurePhase,
     measureThd,
     Object.hashAll(measurements.map((metric) => metric.index).toList()..sort()),
+    analysisMode,
     vinChannel,
     voutChannel,
     generatorChannel,

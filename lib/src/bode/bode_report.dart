@@ -408,6 +408,10 @@ class BodeReport {
     final amplitudeSweep = config.mode == BodeMode.amplitudeSweep;
     final rows = <List<String>>[
       ['Sweep Type', amplitudeSweep ? 'Amplitude Sweep' : 'Frequency Sweep'],
+      [
+        'Analysis Mode',
+        config.usesFrequencyAnalysis ? 'Frequency Analysis' : 'Time Domain',
+      ],
     ];
     if (amplitudeSweep) {
       rows.addAll([

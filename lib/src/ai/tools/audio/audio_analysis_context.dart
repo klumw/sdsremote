@@ -115,6 +115,7 @@ class AudioSweepData {
     this.mode = AudioSweepMode.frequency,
     this.source = 'bode_sweep',
     this.configSummary,
+    this.frequencyAnalysis = false,
   });
 
   final List<AudioSweepPoint> points;
@@ -124,6 +125,12 @@ class AudioSweepData {
 
   final String source;
   final String? configSummary;
+
+  /// Whether the host measured the points in frequency-analysis mode.
+  ///
+  /// THD, THD+N, SNR and SINAD force this mode; a gain-only sweep normally
+  /// uses the time domain.
+  final bool frequencyAnalysis;
 }
 
 /// Parameters for requesting a new sweep from the host application.

@@ -649,6 +649,40 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
     );
   }
 
+  /// Analysis domain of the frequency sweep.
+  ///
+  /// Auto selects frequency analysis when the sweep measures THD, THD+N,
+  /// SNR or SINAD; otherwise the time domain is used.
+  Widget _buildAnalysisModeDropdown() {
+    return DropdownButtonFormField<BodeAnalysisMode>(
+      key: const ValueKey('bode-analysis-mode'),
+      initialValue: _draft.analysisMode,
+      isExpanded: true,
+      dropdownColor: const Color(0xFF1E1E1E),
+      decoration: _decoration(
+        'Analysis mode',
+        helper:
+            'Auto selects frequency analysis for THD, THD+N, SNR or SINAD; '
+            'otherwise time domain.',
+      ),
+      items: const [
+        DropdownMenuItem(value: BodeAnalysisMode.auto, child: Text('Auto')),
+        DropdownMenuItem(
+          value: BodeAnalysisMode.timeDomain,
+          child: Text('Time domain'),
+        ),
+        DropdownMenuItem(
+          value: BodeAnalysisMode.frequencyAnalysis,
+          child: Text('Frequency analysis'),
+        ),
+      ],
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() => _draft = _draft.copyWith(analysisMode: value));
+      },
+    );
+  }
+
   Widget _buildPointsField() {
     return TextField(
       controller: _pointsController,
@@ -1017,6 +1051,8 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            _buildAnalysisModeDropdown(),
             const SizedBox(height: 8),
             Row(
               children: [

@@ -434,4 +434,62 @@ void main() {
     expect(fyGenerator.outputs.ch1, isFalse);
     expect(fyGenerator.outputs.ch2, isFalse);
   });
+
+  test('frequency analysis is forced by THD metrics', () {
+    const config = BodeConfig(
+      analysisMode: BodeAnalysisMode.timeDomain,
+      measurements: <BodeMetric>{BodeMetric.thdPlusNoisePercent},
+    );
+
+    expect(config.usesFrequencyAnalysis, isTrue);
+    expect(config.analysisModeLabel, 'Frequency analysis');
+  });
+
+  test('a gain-only sweep uses the time domain', () async {
+    await service.start(
+      const BodeConfig(
+        startFrequencyHz: 100,
+        stopFrequencyHz: 1000,
+        pointCount: 3,
+      ),
+    );
+
+    expect(service.status, BodeStatus.completed);
+    expect(service.config?.usesFrequencyAnalysis, isFalse);
+    expect(scope.timebaseCalls, hasLength(3));
+    expect(scope.timebaseCalls.every((call) => !call.$2), isTrue);
+    expect(scope.timebaseCalls.first.$1, closeTo(100, 1e-6));
+    expect(scope.timebaseCalls.last.$1, closeTo(1000, 1e-6));
+  });
+
+  test('a THD sweep sets the frequency-analysis timebase per point', () async {
+    await service.start(
+      const BodeConfig(
+        startFrequencyHz: 100,
+        stopFrequencyHz: 1000,
+        pointCount: 3,
+        measureThd: true,
+      ),
+    );
+
+    expect(service.status, BodeStatus.completed);
+    expect(service.config?.usesFrequencyAnalysis, isTrue);
+    expect(scope.timebaseCalls, hasLength(3));
+    expect(scope.timebaseCalls.every((call) => call.$2), isTrue);
+  });
+
+  test('frequency analysis can be forced for a gain sweep', () async {
+    await service.start(
+      const BodeConfig(
+        startFrequencyHz: 100,
+        stopFrequencyHz: 1000,
+        pointCount: 2,
+        analysisMode: BodeAnalysisMode.frequencyAnalysis,
+      ),
+    );
+
+    expect(service.status, BodeStatus.completed);
+    expect(service.config?.usesFrequencyAnalysis, isTrue);
+    expect(scope.timebaseCalls.every((call) => call.$2), isTrue);
+  });
 }

@@ -540,9 +540,10 @@ Tool<Map<String, dynamic>> _analyzeFrequencySweep(
         'Runs one Bode/frequency sweep and returns the complete analysis: '
         'gain peak, −3 dB crossings, bandwidth, Q factor, unity crossover, '
         'phase range, group-delay statistics and a representative sample of '
-        'the measured points (at most 8 per series). Use it '
-        'when the user asks for the overall frequency response, phase '
-        'response and delay in one step.',
+        'the measured points (at most 8 per series). THD, THD+N, SNR and '
+        'SINAD are measured in frequency-analysis mode automatically; other '
+        'values use the time domain. Use it when the user asks for the '
+        'overall frequency response, phase response and delay in one step.',
     properties: {
       'startFrequencyHz': audioNumberProperty(
         'Sweep start frequency.',
@@ -624,6 +625,9 @@ Tool<Map<String, dynamic>> _analyzeFrequencySweep(
       return {
         'source': data.source,
         'configSummary': data.configSummary,
+        'analysisMode': data.frequencyAnalysis
+            ? 'frequencyAnalysis'
+            : 'timeDomain',
         'pointCount': data.points.length,
         'validPointCount': analysis.validPointCount,
         'gain': {

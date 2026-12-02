@@ -104,6 +104,17 @@ abstract class BodeScope {
     required bool measurePhase,
   });
 
+  /// Sets the oscilloscope timebase for one sweep point.
+  ///
+  /// [frequencyHz] is the generator frequency of the point. Frequency
+  /// analysis uses an FFT-optimized timebase with at least 80 visible
+  /// periods; the time domain uses about four periods. The default is a
+  /// no-op so lightweight test scopes keep working.
+  Future<void> preparePointTimebase(
+    double frequencyHz, {
+    required bool frequencyAnalysis,
+  }) async {}
+
   /// Measures one point. [frequencyHz] is used by the waveform fallback.
   ///
   /// Set [measureVpp] to also read the peak-to-peak voltages, which the

@@ -9,6 +9,9 @@ class FakeBodeScope implements BodeScope {
   int restoreCalls = 0;
   final List<double> frequencies = <double>[];
 
+  /// `(frequencyHz, frequencyAnalysis)` for every timebase preparation.
+  final List<(double, bool)> timebaseCalls = <(double, bool)>[];
+
   double vinRms = 1.0;
 
   /// Optional per-read Vin values; consumed before [vinRms].
@@ -34,6 +37,14 @@ class FakeBodeScope implements BodeScope {
     required bool measurePhase,
   }) async {
     prepareCalls++;
+  }
+
+  @override
+  Future<void> preparePointTimebase(
+    double frequencyHz, {
+    required bool frequencyAnalysis,
+  }) async {
+    timebaseCalls.add((frequencyHz, frequencyAnalysis));
   }
 
   @override

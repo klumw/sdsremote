@@ -1967,7 +1967,11 @@ THD+N, SINAD, harmonics, intermodulation, distortion, SNR, noise floor, crest fa
 rise/fall time, phase, delay, transients, dropout, stability, crosstalk, dynamic range, gain, frequency response, phase response,
 group delay, frequency and amplitude sweeps and coherence.
 
-A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects the sweep bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at every point: THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, phase, delay, gain and the fundamental frequency. The assistant reports every requested value for every frequency together with the gain values.
+A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects
+the sweep bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at
+every point: THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, phase, delay, gain and the fundamental frequency. The assistant reports every
+requested value for every frequency together with the gain values. THD, THD+N, SNR and SINAD are measured in frequency-analysis mode; a pure gain or
+phase sweep uses the time domain.
 
 A request that states an amplitude range at a fixed frequency (for example “0.1 Vpp to 10 Vpp at 1 kHz in 10 steps”) is planned as an amplitude sweep.
 The planner form collects the fixed frequency, the start and stop generator amplitude and the number of points. The assistant reports the gain and, when
@@ -2534,6 +2538,7 @@ The Bode panel is not available when no generator is configured or no generator 
 | Field | Description |
 |:------|:------------|
 | Report Name | Optional name (max. 150 characters) for the saved report. |
+| Analysis mode | **Auto** (default), **Time domain** or **Frequency analysis**. &#10;**Auto** selects frequency analysis when THD, THD+N, SNR or SINAD is measured; otherwise the time domain is used. &#10;Frequency analysis records at least 80 signal periods per point, like the Frequency-Analysis button in the Wave Tools panel; the time domain uses about four periods. |
 | Start / Stop | Frequency range; choose Hz, kHz or MHz per field. |
 | Points | Number of sweep points (2–50). |
 | Amplitude | Generator output in Vpp; limited by the model and frequency. |

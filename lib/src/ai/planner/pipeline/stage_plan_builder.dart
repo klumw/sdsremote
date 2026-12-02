@@ -194,10 +194,17 @@ PlanDraft buildPlanDraft({
 }
 
 /// Returns the single sequence key of a recipe group, or `null`.
+///
+/// The key only applies when every recipe in the group is sequenced by the
+/// same value list. A mixed group is not expanded: otherwise each value would
+/// repeat the non-sequence recipes as well, for example a full frequency
+/// sweep for every frequency of a THD series.
 String? _sequenceKey(RecipeGroup group) {
-  final keys = <String>{
-    for (final recipe in group.recipes)
-      if (recipe.sequenceKey != null) recipe.sequenceKey!,
-  };
-  return keys.length == 1 ? keys.single : null;
+  if (group.recipes.isEmpty) return null;
+  final key = group.recipes.first.sequenceKey;
+  if (key == null) return null;
+  for (final recipe in group.recipes) {
+    if (recipe.sequenceKey != key) return null;
+  }
+  return key;
 }

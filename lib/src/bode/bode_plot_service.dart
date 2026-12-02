@@ -237,9 +237,13 @@ class BodePlotService extends ChangeNotifier {
 
       if (index > 0) {
         await generator.setFrequency(channel, frequency);
-        await _settle(effectiveSettling(config, frequency));
-        _throwIfStopped();
       }
+      await scope.preparePointTimebase(
+        frequency,
+        frequencyAnalysis: config.usesFrequencyAnalysis,
+      );
+      await _settle(effectiveSettling(config, frequency));
+      _throwIfStopped();
 
       var reading = await _readStable(config, frequency, referenceVin);
 
@@ -250,6 +254,10 @@ class BodePlotService extends ChangeNotifier {
           'ASET retry $autoSetCount/2',
         );
         await scope.autoSet();
+        await scope.preparePointTimebase(
+          frequency,
+          frequencyAnalysis: config.usesFrequencyAnalysis,
+        );
         await _settle(effectiveSettling(config, frequency));
         _throwIfStopped();
         reading = await _readStable(config, frequency, referenceVin);
@@ -333,6 +341,10 @@ class BodePlotService extends ChangeNotifier {
     );
     _throwIfStopped();
     await scope.autoSet();
+    await scope.preparePointTimebase(
+      frequency,
+      frequencyAnalysis: config.usesFrequencyAnalysis,
+    );
     _throwIfStopped();
 
     // Fix the input scale once for the largest sweep amplitude and keep it
@@ -409,6 +421,10 @@ class BodePlotService extends ChangeNotifier {
           'ASET retry $autoSetCount/2',
         );
         await scope.autoSet();
+        await scope.preparePointTimebase(
+          frequency,
+          frequencyAnalysis: config.usesFrequencyAnalysis,
+        );
         await _settle(effectiveSettling(config, frequency));
         _throwIfStopped();
         final recovered = scope;
