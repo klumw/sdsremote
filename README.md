@@ -18,7 +18,7 @@ For a quick overview, watch the [introductory video](https://youtu.be/sbQIYpyg1p
 - **Device parameter monitoring:** Monitor parameters such as the timebase, sample rate, and voltage settings in real time. Cursor-based measurements and AI-assisted analysis are also supported.
 - **Data logging:** Record selected measurement values over time. Generate PDF measurement reports containing charts and key metrics, or export all recorded measurement points as CSV files.
 - **Signal generator and Bode plot support:** If you own a **JDS6600** or **FY6900** signal generator, you can create Bode plots using a range of parameters. You can also configure alarms and generate detailed reports.
-- **Macro recorder:** Record, edit, and replay SCPI command sequences. The macro recorder supports variables, conditional statements, loops, and both network and USB connections for automated test procedures.
+- **Macro recorder:** Record, edit, and replay SCPI command sequences. The macro recorder supports variables, arrays, conditional statements, `for` and `while` loops, waveform measurements such as THD and SINAD, and both network and USB connections for automated test procedures.
 - **Engineering calculator:** Perform unit-aware calculations with complex numbers, variables and a formula library in a separate window, including sensor calibration and an AI assistant.
 - **Timelapse capture:** Capture screenshot sequences at fixed intervals and play them back in the control panel.
 
@@ -96,7 +96,7 @@ Use non Siglent Signal Generators to create Bode Plots with optional report.
 
 ### Macro recorder
 
-Record, edit, and replay SCPI command sequences to automate repetitive measurement and configuration tasks. The macro recorder supports variables, conditional statements, loops and assertions.
+Record, edit, and replay SCPI command sequences to automate repetitive measurement and configuration tasks. The macro recorder supports variables, arrays, conditional statements, `for` and `while` loops, waveform measurements such as THD and SINAD, and assertions.
 
 ![Macro recorder](docs/sdsremote_mr.png)
 

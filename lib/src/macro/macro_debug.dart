@@ -83,6 +83,11 @@ String describeMacroStatement(Statement statement) {
           : 'loadProfile("$path")',
     IfStmt() => 'if (...) { ... }',
     WhileStmt() => 'while (...) { ... }',
+    ForStmt() => 'for (...) { ... }',
+    IndexAssignStmt(:final name) => '$name[...] = <expression>',
+    AppendStmt(:final name) => 'append($name, ...)',
+    FitVerticalScaleStmt(:final channel) => 'fitVerticalScale("$channel")',
+    SetTimebaseForStmt() => 'setTimebaseFor(...)',
     BreakStmt() => 'break',
     ContinueStmt() => 'continue',
     FailStmt(:final message, :final concatMessage) =>

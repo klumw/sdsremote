@@ -90,6 +90,27 @@ String formatMacroPlain(double value) {
   return _trimZeros(value.toStringAsFixed(decimals));
 }
 
+/// Formats [value] as a SCPI-compatible number without losing precision.
+///
+/// Numbers between 1e-4 and 1e12 use fixed notation with up to 12 significant
+/// digits and no trailing zeros. Other magnitudes fall back to Dart's shortest
+/// representation, which may be scientific notation; SCPI accepts both. This
+/// keeps command text such as `SOUR1:FREQ 1000HZ` free of the four-decimal
+/// variable display format.
+String formatMacroScpiNumber(double value) {
+  if (!value.isFinite) return value.toString();
+  if (value == 0) return '0';
+  final magnitude = value.abs();
+  if (magnitude >= 1e-4 && magnitude < 1e12) {
+    final exponent = (math.log(magnitude) / math.ln10).floor();
+    final decimals = math.max(0, 11 - exponent);
+    final text = _trimZeros(value.toStringAsFixed(decimals));
+    if (double.tryParse(text) != null) return text;
+  }
+  final text = value.toString();
+  return text.contains('e') ? text.replaceFirst('e', 'E') : _trimZeros(text);
+}
+
 /// Formats [value] with the given display unit.
 ///
 /// Supported units are `Hz` (Hz/kHz/MHz) and `V` (mV/V). Any other unit is

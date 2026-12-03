@@ -1282,12 +1282,16 @@ The path must be an absolute file path. This command is automatically recorded w
 print(myVar)
 ```
 
-Logs the current value of the variable `myVar` to the application log. If the variable is undefined, `<undefined>` is logged. Use this for debugging macro execution or recording measurement values.
+Logs the current value of the variable `myVar` to the application log. If the variable is undefined, playback stops with an error.  
+Use this for debugging macro execution or recording measurement values.
+
+Number variables keep their full value internally. Command text built with `+` uses this value, so a frequency of `1000` is sent as `1000`, not `1000.0000`.  
+The Variables panel still shows the four-decimal display form.
 
 ##### String Concatenation
 
 String arguments in `cmd()`, `connect()`, `query()`, `loadProfile()`, and `print()` can be built from multiple pieces joined by `+`.  
-Each piece can be a quoted string literal or a variable reference:
+Each piece can be a quoted string literal, a variable reference, or an array element:
 
 ```
 val = 1
@@ -1295,6 +1299,13 @@ cmd("C1:VDIV " + val + "V")
 ```
 
 This sends `C1:VDIV 1V` to the oscilloscope after resolving the variable `val`.
+
+```
+freqs = [1000, 2000]
+cmd("C1:VDIV " + freqs[0] + "V")
+```
+
+This sends `C1:VDIV 1000V`. An array as a whole cannot be concatenated; always name an element.
 
 ```
 ch = "1"
@@ -1391,11 +1402,31 @@ The `while` statement repeats its block as long as the condition is true. In thi
 
 **Loop control:**
 
-* `break` — Immediately exits the innermost `while` loop. Using `break` outside a loop is an error.
-* `continue` — Skips the remaining commands in the current iteration and re-evaluates the loop condition.  
+* `break` — Immediately exits the innermost `while` or `for` loop. Using `break` outside a loop is an error.
+* `continue` — Skips the remaining commands in the current iteration and continues with the next one. In a `for` loop the step still runs.  
   Using `continue` outside a loop is an error.
 
-#### 7.5.8 Exit with Error: fail
+#### 7.5.8 Arrays and for loops
+
+```
+freqs = [100, 200, 500, 1000]
+results = []
+for (i = 0; i < len(freqs); i = i + 1) {
+    append(results, freqs[i] * 2)
+}
+```
+
+An array collects several values. A literal is written with square brackets; elements may be numbers, text or truth values.  
+Read an element with `array[index]` and replace it with `array[index] = value`. Indices start at 0; an index outside the array stops playback with an error.
+
+`len(array)` returns the number of elements. `append(array, value)` adds a value at the end and grows the array. Nested arrays are not supported.
+
+The `for` statement repeats its block with an initializer, a condition and a step. In the example, `i` starts at 0, the loop runs while `i` is smaller than the array length, and `i` increases by one after each iteration.  
+The initializer and the step use `name = expression`; the condition may be any expression. A maximum of **10000 iterations** is enforced to prevent endless sweeps.
+
+`break` and `continue` work as in a `while` loop. After `continue`, the step still runs, so the loop counter keeps advancing. `break` skips the rest of the body and the step.
+
+#### 7.5.9 Exit with Error: fail
 
 ```
 fail("Channel 1 voltage out of range")
@@ -1422,7 +1453,7 @@ if(vpp > maxVpp) {
 
 The `fail` statement is useful inside `if` blocks and `else` branches for early termination when validation fails.
 
-#### 7.5.9 Assertions
+#### 7.5.10 Assertions
 
 ```
 ch1State = query("C1:TRA?")
@@ -1441,7 +1472,7 @@ assert("Channel 1 must be enabled", ch1State == "ON")
 
 > **Note:** SCPI responses are strings. Quote text values in comparisons: `ch1State == "ON"`, not `ch1State == ON`. An unquoted `ON` is parsed as a variable name and stops playback with `Variable "ON" is undefined`.
 
-#### 7.5.10 Macro Example
+#### 7.5.11 Macro Example
 ```
 # connect via network or usb
 connect(usb)
@@ -1465,6 +1496,81 @@ assert("C1 frequency must be > 990 Hz and < 1010 but was " + freq, !(freq <= 990
 
 Detailed macro playback messages are available in your log file.
 
+#### 7.5.12 Signal measurements: THD and SINAD
+
+```
+thd = measure("C1", "THD", 1000)
+sinad = measure("C1", "SINAD", 1000)
+print("THD=" + thd + " %, SINAD=" + sinad + " dB")
+```
+
+`measure(channel, metric, frequency)` acquires the channel waveform once and calculates waveform metrics in the application.  
+The oscilloscope itself has no native THD or SINAD measurement; both are computed from the same acquired record with an FFT.
+
+Available metrics:
+
+* `THD` — total harmonic distortion in percent.
+* `THD+N` — total harmonic distortion plus noise in percent.
+* `SINAD` — signal-to-noise and distortion ratio in dB.
+* `SNR` — signal-to-noise ratio in dB.
+
+The channel is `"C1"` to `"C4"` (or `"CH1"` to `"CH4"`). The third argument is the expected fundamental frequency in Hz, normally the generator frequency for this sweep point.  
+It improves the harmonic analysis and must be positive.
+
+THD and SINAD requests for the same channel and frequency share one acquisition. Any `cmd()`, `query()`, scope setting or generator change discards the cached values, so the next `measure()` acquires again.  
+A measurement stops playback when the waveform cannot be analysed, for example because the signal is too small or the timebase shows too few periods.
+
+#### 7.5.13 Vertical scale and timebase helpers
+
+```
+setTimebaseFor(1000)
+fitVerticalScale("C1")
+```
+
+`setTimebaseFor(frequency)` selects a timebase that shows enough periods for a reliable frequency analysis and sends it to the oscilloscope. It expects the signal frequency in Hz and does not round the value to the four-decimal display format.  
+Consecutive calls with the same timebase skip the redundant write.
+
+`fitVerticalScale(channel)` reads the current vertical scale, offset and peak values, then steps V/div and offset until the signal uses the ADC range well without clipping.  
+It replaces the manual "too big / too small" adjustment loop and never changes the timebase. Warnings such as a very small signal are written to the log. Use `"C1"` to `"C4"` or `"CH1"` to `"CH4"`.
+
+#### 7.5.14 Frequency sweep example
+
+```
+connect(usb)
+connect(SIG, usb)
+
+freqs = [100, 200, 500, 1000, 2000, 5000, 10000]
+thdResults = []
+sinadResults = []
+
+cmd(SIG, "OUTP1 ON")
+cmd(SIG, "SOUR1:VOLT 1V")
+cmd(SIG, "SOUR1:FUNC SIN")
+
+cmd("C1:TRA ON")
+cmd("ASET")
+wait(1)
+
+print("f [Hz], THD [%], SINAD [dB]")
+for (i = 0; i < len(freqs); i = i + 1) {
+    f = freqs[i]
+    cmd(SIG, "SOUR1:FREQ " + f + "HZ")
+    setTimebaseFor(f)
+    wait(1)
+    fitVerticalScale("C1")
+    thd = measure("C1", "THD", f)
+    sinad = measure("C1", "SINAD", f)
+    append(thdResults, thd)
+    append(sinadResults, sinad)
+    print("f=" + freqs[i] + " Hz, THD=" + thd + " %, SINAD=" + sinad + " dB")
+}
+
+cmd(SIG, "OUTP1 OFF")
+```
+
+The generator is switched on and configured once before the loop. `ASET` also runs once: repeating it inside the loop would undo the per-point vertical fit.  
+A short wait after `setTimebaseFor` gives the oscilloscope time to produce a frame before the fit reads its values.
+
 ### 7.6 Macro Templates
 
 The Macro Recorder panel offers ready-made templates through the **Templates** button in the file-list header. Choosing one loads its commands into the editor as an unsaved macro, which can be reviewed, adjusted and saved like any other macro:
@@ -1473,6 +1579,7 @@ The Macro Recorder panel offers ready-made templates through the **Templates** b
 * **UART baud rate** — measures the frequency and duty cycle of a UART line.
 * **PWM duty cycle** — measures frequency, duty cycle and pulse width.
 * **Clock signal present** — checks for a periodic clock with a 50 % duty cycle.
+* **THD/SINAD frequency sweep** — sweeps a generator through a frequency list and logs THD and SINAD for every point.
 
 Templates are a starting point, not a measurement guarantee: channel numbers, trigger settings and thresholds may need to be adapted to the actual setup.
 

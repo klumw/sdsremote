@@ -10,7 +10,7 @@ Use this reference before you write macro code, validate a construct or explain 
 ### File format
 - A macro is a plain-text .m file. One statement per line; blank lines are ignored.
 - Comments start with # and run to the end of the line. Put them on their own line.
-- Every { must have a matching }. Braces are required around if and while bodies.
+- Every { must have a matching }. Braces are required around if, while and for bodies.
 
 ### connect
 - connect("192.168.1.100") opens a VXI-11 connection to the oscilloscope.
@@ -68,13 +68,29 @@ Use this reference before you write macro code, validate a construct or explain 
 - Assignment syntax: name = expression.
 - Names start with a letter and continue with letters, digits, or underscores.
 - Variables live for the duration of one playback.
-- Values are stored as strings. Numbers assigned to a variable are formatted with four decimals (1 becomes "1.0000").
+- Values are stored as display strings. Numbers assigned to a variable are shown with four decimals (1 becomes "1.0000").
+- Internally the full numeric value is kept. String concatenation and command arguments use that raw value, so `f = 1000; cmd("FREQ " + f)` sends `FREQ 1000`, not `FREQ 1000.0000`.
 - Using a variable before it is assigned is an error.
+- Assigning an array variable to another variable copies the array.
+
+### Arrays
+- Array literal: freqs = [100, 200, 500]. The empty array is []. Elements may be numbers, strings or booleans.
+- Read an element with freqs[i]; indices start at 0 and must be integers inside the array.
+- Replace an element with freqs[i] = value. Index assignment does not grow the array.
+- len(freqs) returns the number of elements.
+- append(freqs, value) adds a value at the end and grows the array.
+- Nested arrays are not supported.
+- Use array elements in expressions and in concatenations:
+  f = freqs[i]
+  cmd(SIG, "SOUR1:FREQ " + freqs[i] + "HZ")
+- Printing an array as a whole is an error; print an element such as results[i] instead.
 
 ### String concatenation
 - In connect(), cmd(), query(), loadProfile(), print(), fail(), and the assert() text argument, strings are built with +:
   cmd("C1:VDIV " + level + "V")
   fail("Vpp " + vpp + " exceeds " + maxVpp)
+- A piece may be a string literal, a variable reference, or an array element such as freqs[i].
+- Numeric variables and array elements are written with their full value, without the four-decimal display format.
 - This concatenation syntax is only available in those string arguments. In ordinary expressions, + is numeric addition only; "a" + "b" is an error.
 
 ### if / else
@@ -94,9 +110,42 @@ Use this reference before you write macro code, validate a construct or explain 
 
 ### while
 - while (<expression>) { ... } repeats the block while the condition is true. The condition is re-evaluated before each iteration.
-- A loop is stopped with an error after 100 iterations.
-- break exits the innermost while loop; continue skips the rest of the current iteration and re-evaluates the condition.
+- A while loop is stopped with an error after 100 iterations.
+- break exits the innermost while or for loop; continue skips the rest of the current iteration and re-evaluates the condition.
 - break and continue outside a loop are errors.
+
+### for
+- for (i = 0; i < len(freqs); i = i + 1) { ... } repeats the block with an initializer, a condition and a step.
+- The initializer and step must be name = expression; the condition is any expression.
+- The step runs after every iteration, including after continue. break skips the remaining body and the step.
+- A for loop is stopped with an error after 10000 iterations. Use it for sweeps with many points.
+- Example:
+  for (i = 0; i < len(freqs); i = i + 1) {
+    f = freqs[i]
+    cmd(SIG, "SOUR1:FREQ " + f + "HZ")
+  }
+
+### measure
+- measure(channel, metric, expectedFrequencyHz) acquires the channel waveform once and returns an app-computed measurement.
+- Metrics (case-insensitive): "THD" and "THD+N" in percent, "SINAD" and "SNR" in dB.
+- channel is "C1" to "C4" (or "CH1" to "CH4"); the default oscilloscope connection is used.
+- expectedFrequencyHz is the generator frequency at this point and must be positive.
+- THD and SINAD for the same channel and frequency share one acquisition. Any cmd(), query(), scope setting or generator change discards the cached values.
+- Examples:
+  thd = measure("C1", "THD", f)
+  sinad = measure("C1", "SINAD", f)
+- The scope has no native THD/SINAD SCPI parameter; do not query it with query("...").
+
+### fitVerticalScale
+- fitVerticalScale("C1") reads vertical scale, offset and peak values, then adjusts V/div and offset until the signal fits the ADC range.
+- It replaces a manual loop that increases or decreases the vertical scale and re-checks the signal.
+- It never changes the timebase. Warnings, for example a very small signal, are written to the log.
+- Accepts "C1" to "C4" or "CH1" to "CH4".
+
+### setTimebaseFor
+- setTimebaseFor(frequencyHz) selects a 1-2-5 timebase that shows enough periods for a frequency analysis and sends TDIV.
+- The frequency is given in Hz; values are not rounded to the four-decimal display format.
+- Consecutive calls with the same timebase skip the redundant TDIV write.
 
 ### fail
 - fail("message") stops playback immediately and reports the message.
@@ -145,3 +194,33 @@ assert("C1 Vpp must be >= " + minVpp, query("C1:PAVA? PKPK") >= minVpp)
 # log the channel 1 frequency
 freq = query("C1:PAVA? FREQ")
 print("C1 frequency: " + freq)
+
+## Example: THD/SINAD frequency sweep
+connect(usb)
+connect(SIG, usb)
+
+freqs = [100, 200, 500, 1000, 2000, 5000, 10000]
+thdResults = []
+sinadResults = []
+
+cmd(SIG, "OUTP1 ON")
+cmd(SIG, "SOUR1:VOLT 1V")
+cmd(SIG, "SOUR1:FUNC SIN")
+cmd("C1:TRA ON")
+cmd("ASET")
+wait(1)
+
+print("f [Hz], THD [%], SINAD [dB]")
+for (i = 0; i < len(freqs); i = i + 1) {
+  f = freqs[i]
+  cmd(SIG, "SOUR1:FREQ " + f + "HZ")
+  setTimebaseFor(f)
+  wait(1)
+  fitVerticalScale("C1")
+  thd = measure("C1", "THD", f)
+  sinad = measure("C1", "SINAD", f)
+  append(thdResults, thd)
+  append(sinadResults, sinad)
+  print("f=" + freqs[i] + " Hz, THD=" + thd + " %, SINAD=" + sinad + " dB")
+}
+cmd(SIG, "OUTP1 OFF")

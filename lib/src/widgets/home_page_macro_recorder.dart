@@ -184,6 +184,7 @@ extension _HomeMacroRecorder on _OsciHomePageState {
       delay: (duration) => Future.delayed(duration),
       onPrint: _macroPrintController.add,
       siggenConnector: _connectMacroSignalGenerator,
+      measurementConnector: measureMacroWaveform,
     );
 
     final success = await evaluator.evaluateSource(source);

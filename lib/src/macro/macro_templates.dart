@@ -86,4 +86,43 @@ print("Clock frequency=" + freq + " Hz, Vpp=" + vpp + " V")
 assert("No clock signal detected", freq >= 1000 && vpp >= 0.5)
 ''',
   ),
+  MacroTemplate(
+    name: 'THD/SINAD frequency sweep',
+    description:
+        'Sweeps a generator through a frequency list and logs THD and SINAD '
+        'for every point.',
+    content: '''# THD/SINAD frequency sweep on CH1 with a SIG generator
+connect(usb)
+connect(SIG, usb)
+
+freqs = [100, 200, 500, 1000, 2000, 5000, 10000]
+thdResults = []
+sinadResults = []
+
+cmd(SIG, "OUTP1 ON")
+cmd(SIG, "SOUR1:VOLT 1V")
+cmd(SIG, "SOUR1:FUNC SIN")
+
+cmd("C1:TRA ON")
+cmd("ASET")
+wait(1)
+
+print("f [Hz], THD [%], SINAD [dB]")
+
+for (i = 0; i < len(freqs); i = i + 1) {
+  f = freqs[i]
+  cmd(SIG, "SOUR1:FREQ " + f + "HZ")
+  setTimebaseFor(f)
+  wait(1)
+  fitVerticalScale("C1")
+  thd = measure("C1", "THD", f)
+  sinad = measure("C1", "SINAD", f)
+  append(thdResults, thd)
+  append(sinadResults, sinad)
+  print("f=" + freqs[i] + " Hz, THD=" + thd + " %, SINAD=" + sinad + " dB")
+}
+
+cmd(SIG, "OUTP1 OFF")
+''',
+  ),
 ];

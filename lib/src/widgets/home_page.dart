@@ -158,6 +158,7 @@ import '../app/app_paths.dart';
 import '../macro/macro_recorder_models.dart';
 import '../macro/macro_print_controller.dart';
 import '../macro/macro_debug_controller.dart';
+import '../macro/macro_measurement_app.dart';
 import 'macro_recorder_panel.dart';
 import 'macro_editor_panel.dart';
 import '../macro/macro_evaluator.dart';
@@ -689,6 +690,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       onError: _showMacroError,
       onPrint: _macroPrintController.add,
       connectSignalGenerator: _connectMacroSignalGenerator,
+      measureWaveform: measureMacroWaveform,
       isMacroPlaying: () => _isMacroPlaying,
     );
     _macroDebugController.addListener(_onMacroDebugChanged);

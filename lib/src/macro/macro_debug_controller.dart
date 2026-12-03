@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'macro_ast.dart';
 import 'macro_debug.dart';
 import 'macro_evaluator.dart';
+import 'macro_measurement.dart';
 import 'macro_siggen.dart';
 
 /// Owns the Macro Editor's step-by-step debug session.
@@ -21,6 +22,7 @@ class MacroDebugController extends ChangeNotifier {
     required this.onError,
     required this.onPrint,
     required this.connectSignalGenerator,
+    required this.measureWaveform,
     required this.isMacroPlaying,
   });
 
@@ -44,6 +46,9 @@ class MacroDebugController extends ChangeNotifier {
 
   /// Opens the signal generator for `connect(SIG, usb)`.
   final Future<MacroSiggenSession> Function() connectSignalGenerator;
+
+  /// Acquires waveforms and computes THD/SINAD for `measure(...)`.
+  final MacroMeasurementConnector measureWaveform;
 
   /// Whether a macro playback is currently running.
   final bool Function() isMacroPlaying;
@@ -296,6 +301,7 @@ class MacroDebugController extends ChangeNotifier {
       onPrint: onPrint,
       onBeforeStatement: (statement) => _onBeforeStatement(session, statement),
       siggenConnector: connectSignalGenerator,
+      measurementConnector: measureWaveform,
     );
     session = _MacroDebugSession(evaluator);
 

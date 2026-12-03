@@ -91,6 +91,11 @@ class MacroGrammarDefinition extends GrammarDefinition {
       ref0(waitStmt),
       ref0(cmdStmt),
       ref0(queryStmt),
+      ref0(forStmt),
+      ref0(indexAssignStmt),
+      ref0(appendStmt),
+      ref0(fitVerticalScaleStmt),
+      ref0(setTimebaseForStmt),
       ref0(assignStmt),
       ref0(printStmt),
       ref0(assertStmt),
@@ -305,10 +310,21 @@ class MacroGrammarDefinition extends GrammarDefinition {
             return PrintStmt([first, ...rest]);
           });
 
-  Parser<PrintItem> printItem() =>
-      [ref0(_textItem), ref0(_queryItem), ref0(_variableItem)].toChoiceParser();
+  Parser<PrintItem> printItem() => [
+    ref0(_textItem),
+    ref0(_queryItem),
+    ref0(_indexItem),
+    ref0(_variableItem),
+  ].toChoiceParser();
 
   Parser<PrintItem> _textItem() => ref0(stringLiteral).map((s) => TextItem(s));
+
+  Parser<PrintItem> _indexItem() =>
+      (ref0(identifier) &
+              char('[').trim() &
+              ref0(expression) &
+              char(']').trim())
+          .map((r) => IndexItem(r[0] as String, r[2] as Expr));
 
   Parser<PrintItem> _queryItem() =>
       (string('query(').trim() & ref0(_textArgs) & char(')')).map((r) {
@@ -406,6 +422,72 @@ class MacroGrammarDefinition extends GrammarDefinition {
           .map((r) {
             return WhileStmt(r[2] as Expr, (r[5] as List).cast<Statement>());
           });
+
+  // ── for (<init>; <condition>; <step>) { ... } ──────────────────────
+
+  Parser<ForStmt> forStmt() =>
+      (string('for').trim() &
+              char('(').trim() &
+              ref0(_forAssignment) &
+              char(';').trim() &
+              ref0(expression) &
+              char(';').trim() &
+              ref0(_forAssignment) &
+              char(')').trim() &
+              char('{').trim() &
+              ref0(statement).star() &
+              char('}').trim())
+          .map((r) {
+            return ForStmt(
+              r[2] as AssignStmt,
+              r[4] as Expr,
+              r[6] as AssignStmt,
+              (r[9] as List).cast<Statement>(),
+            );
+          });
+
+  /// Initializer and step of a `for` loop: `name = expression`.
+  Parser<AssignStmt> _forAssignment() =>
+      (ref0(identifier) & char('=').trim() & ref0(expression)).map(
+        (r) => AssignStmt(r[0] as String, r[2] as Expr),
+      );
+
+  // ── arr[index] = <expr> ────────────────────────────────────────────
+
+  Parser<IndexAssignStmt> indexAssignStmt() =>
+      (ref0(identifier) &
+              char('[').trim() &
+              ref0(expression) &
+              char(']').trim() &
+              char('=').trim() &
+              ref0(expression))
+          .map(
+            (r) => IndexAssignStmt(r[0] as String, r[2] as Expr, r[5] as Expr),
+          );
+
+  // ── append(arr, <expr>) ────────────────────────────────────────────
+
+  Parser<AppendStmt> appendStmt() =>
+      (string('append(').trim() &
+              ref0(identifier) &
+              char(',').trim() &
+              ref0(expression) &
+              char(')').trim())
+          .map((r) => AppendStmt(r[1] as String, r[3] as Expr));
+
+  // ── fitVerticalScale("C1") ─────────────────────────────────────────
+
+  Parser<FitVerticalScaleStmt> fitVerticalScaleStmt() =>
+      (string('fitVerticalScale(').trim() &
+              ref0(stringLiteral) &
+              char(')').trim())
+          .map((r) => FitVerticalScaleStmt(r[1] as String));
+
+  // ── setTimebaseFor(<frequencyHz>) ──────────────────────────────────
+
+  Parser<SetTimebaseForStmt> setTimebaseForStmt() =>
+      (string('setTimebaseFor(').trim() & ref0(expression) & char(')').trim())
+          .map((r) => SetTimebaseForStmt(r[1] as Expr));
 
   // ── break / continue ───────────────────────────────────────────────
 
@@ -508,11 +590,56 @@ class MacroGrammarDefinition extends GrammarDefinition {
     ref0(_queryExpr),
     ref0(_cmdExpr),
     ref0(_connectExpr),
+    ref0(_lengthExpr),
+    ref0(_measureExpr),
+    ref0(arrayLiteral),
+    ref0(indexExpr),
     ref0(identifier).map((name) => Variable(name)),
     (char('(').trim() & ref0(expression) & char(')').trim()).map(
       (r) => r[1] as Expr,
     ),
   ].toChoiceParser();
+
+  /// `len(arr)` — element count of an array.
+  Parser<Expr> _lengthExpr() =>
+      (string('len(').trim() & ref0(identifier) & char(')').trim()).map(
+        (r) => LengthExpr(r[1] as String),
+      );
+
+  /// `measure("C1", "THD", <expectedHz>)` — app-computed waveform metric.
+  Parser<Expr> _measureExpr() =>
+      (string('measure(').trim() &
+              ref0(stringLiteral) &
+              char(',').trim() &
+              ref0(stringLiteral) &
+              char(',').trim() &
+              ref0(expression) &
+              char(')').trim())
+          .map(
+            (r) => MeasureExpr(r[1] as String, r[3] as String, r[5] as Expr),
+          );
+
+  /// `[<expr>, ...]` — array literal, including the empty array.
+  Parser<Expr> arrayLiteral() =>
+      (char('[').trim() &
+              (ref0(expression) & (char(',').trim() & ref0(expression)).star())
+                  .optional() &
+              char(']').trim())
+          .map((r) {
+            final elements = r[1] as List?;
+            if (elements == null) return const ArrayLiteral([]);
+            final first = elements[0] as Expr;
+            final rest = (elements[1] as List).map((e) => e[1] as Expr);
+            return ArrayLiteral([first, ...rest]);
+          });
+
+  /// `arr[index]` — array element reference.
+  Parser<Expr> indexExpr() =>
+      (ref0(identifier) &
+              char('[').trim() &
+              ref0(expression) &
+              char(']').trim())
+          .map((r) => IndexExpr(r[0] as String, r[2] as Expr));
 
   // ── Inline query(), cmd() and connect() in expression context ───────
 
@@ -620,6 +747,8 @@ class MacroGrammarDefinition extends GrammarDefinition {
 
   Parser<ConcatPiece> _concatPiece() => [
     ref0(stringLiteral).map((s) => ConcatTextPiece(s)),
+    (ref0(identifier) & char('[').trim() & ref0(expression) & char(']').trim())
+        .map((r) => ConcatIndexPiece(r[0] as String, r[2] as Expr)),
     ref0(identifier).map((s) => ConcatVarPiece(s)),
   ].toChoiceParser();
 

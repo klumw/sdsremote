@@ -45,7 +45,7 @@ List<MacroLintError> lintMacro(String source) {
 // ── Type tracking for linter ─────────────────────────────────────────────
 
 /// Tracks the statically-inferred type of a variable.
-enum _VarType { numeric, string, unknown, handle }
+enum _VarType { numeric, string, unknown, array, handle }
 
 /// Walks the AST statement-by-statement, tracking defined variables and their
 /// inferred types, and returns lint errors for:
@@ -92,9 +92,11 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
   void reportTypeMismatch(String name, String opName, {String? context}) {
     final pos = _nextPos(posMap, nextIdx, name);
     final ctx = context != null ? ' in $context' : '';
-    final target = typeOf(name) == _VarType.handle
-        ? 'a device handle'
-        : 'a string value';
+    final target = switch (typeOf(name)) {
+      _VarType.handle => 'a device handle',
+      _VarType.array => 'an array',
+      _ => 'a string value',
+    };
     if (pos != null) {
       errors.add(
         MacroLintError(
@@ -180,6 +182,38 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
     }
   }
 
+  /// Checks an array reference: the variable must be defined and hold an
+  /// array (or have an unknown type).
+  void checkArrayRef(String name) {
+    final idx = nextIdx[name] ?? 0;
+    final list = posMap[name];
+    final pos = (list != null && idx < list.length) ? list[idx] : null;
+    _nextPos(posMap, nextIdx, name);
+    if (pos == null) return;
+    if (!defined.contains(name)) {
+      errors.add(
+        MacroLintError(
+          message: 'Array "$name" is not defined',
+          start: pos.$1,
+          end: pos.$2,
+          line: pos.$3,
+        ),
+      );
+      return;
+    }
+    final type = typeOf(name);
+    if (type != _VarType.array && type != _VarType.unknown) {
+      errors.add(
+        MacroLintError(
+          message: 'Variable "$name" is not an array',
+          start: pos.$1,
+          end: pos.$2,
+          line: pos.$3,
+        ),
+      );
+    }
+  }
+
   /// Checks a `cmd(device, …)` / `query(device, …)` selector.
   ///
   /// `null` selects the default oscilloscope connection and
@@ -218,13 +252,7 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
     }
   }
 
-  // ── String concatenation walker ───────────────────────────────────
-
-  void walkConcat(ConcatString cs) {
-    for (final piece in cs.pieces) {
-      if (piece case ConcatVarPiece(:final name)) checkRef(name);
-    }
-  }
+  // ── String concatenation walker (declared late — uses walkExpr) ───
 
   // ── NOT operand check ─────────────────────────────────────────────
 
@@ -283,6 +311,10 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
       case UnaryMinusExpr():
       case NotExpr():
       case BinaryExpr():
+      case ArrayLiteral():
+      case IndexExpr():
+      case LengthExpr():
+      case MeasureExpr():
         break;
     }
   }
@@ -293,7 +325,9 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
     switch (lhs) {
       case Variable(:final name):
         final type = typeOf(name);
-        if (type == _VarType.string || type == _VarType.handle) {
+        if (type == _VarType.string ||
+            type == _VarType.handle ||
+            type == _VarType.array) {
           reportTypeMismatch(name, op);
         }
       case StringLiteral():
@@ -306,13 +340,19 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
       case UnaryMinusExpr():
       case NotExpr():
       case BinaryExpr():
+      case ArrayLiteral():
+      case IndexExpr():
+      case LengthExpr():
+      case MeasureExpr():
         break;
     }
 
     switch (rhs) {
       case Variable(:final name):
         final type = typeOf(name);
-        if (type == _VarType.string || type == _VarType.handle) {
+        if (type == _VarType.string ||
+            type == _VarType.handle ||
+            type == _VarType.array) {
           reportTypeMismatch(name, op);
         }
       case StringLiteral():
@@ -325,6 +365,10 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
       case UnaryMinusExpr():
       case NotExpr():
       case BinaryExpr():
+      case ArrayLiteral():
+      case IndexExpr():
+      case LengthExpr():
+      case MeasureExpr():
         break;
     }
   }
@@ -432,6 +476,7 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
   // ── Expression walker (declared late — uses helpers above) ─────────
 
   late final void Function(Expr, {required bool allowTruthy}) walkExpr;
+  late final void Function(ConcatString) walkConcat;
 
   walkExpr = (Expr expr, {required bool allowTruthy}) {
     switch (expr) {
@@ -439,6 +484,29 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
       case StringLiteral():
       case BoolLiteral():
         break;
+
+      case ArrayLiteral(:final elements):
+        for (final element in elements) {
+          walkExpr(element, allowTruthy: true);
+        }
+
+      case IndexExpr(:final name, :final index):
+        checkArrayRef(name);
+        walkExpr(index, allowTruthy: true);
+
+      case LengthExpr(:final name):
+        checkArrayRef(name);
+
+      case MeasureExpr(:final expectedFrequencyHz):
+        if (!allowTruthy) {
+          reportErrorAt(
+            'Bare expression "measure(...)" cannot be used as a boolean '
+                'condition in if/while — use a comparison like '
+                '"measure(...) > value"',
+            'measure',
+          );
+        }
+        walkExpr(expectedFrequencyHz, allowTruthy: true);
 
       case Variable(:final name):
         if (!allowTruthy) {
@@ -497,6 +565,20 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
     }
   };
 
+  walkConcat = (ConcatString cs) {
+    for (final piece in cs.pieces) {
+      switch (piece) {
+        case ConcatVarPiece(:final name):
+          checkRef(name);
+        case ConcatIndexPiece(:final name, :final index):
+          checkArrayRef(name);
+          walkExpr(index, allowTruthy: true);
+        case ConcatTextPiece():
+          break;
+      }
+    }
+  };
+
   // ── Statement walkers ──────────────────────────────────────────────
 
   late final void Function(List<Statement>) walkStmts;
@@ -514,6 +596,33 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
       case BreakStmt():
       case ContinueStmt():
         break;
+
+      case ForStmt(
+        :final initializer,
+        :final condition,
+        :final step,
+        :final body,
+      ):
+        // Match runtime order: initializer, condition, body, then step.
+        walkStmt(initializer);
+        walkExpr(condition, allowTruthy: false);
+        walkStmts(body);
+        walkStmt(step);
+
+      case IndexAssignStmt(:final name, :final index, :final value):
+        checkArrayRef(name);
+        walkExpr(index, allowTruthy: true);
+        walkExpr(value, allowTruthy: true);
+
+      case AppendStmt(:final name, :final value):
+        checkArrayRef(name);
+        walkExpr(value, allowTruthy: true);
+
+      case FitVerticalScaleStmt():
+        break;
+
+      case SetTimebaseForStmt(:final frequencyHz):
+        walkExpr(frequencyHz, allowTruthy: true);
 
       case FailStmt(:final concatMessage):
         if (concatMessage != null) walkConcat(concatMessage);
@@ -570,6 +679,12 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
           varTypes[varName] = _VarType.unknown;
         } else if (value is ConnectExpr) {
           varTypes[varName] = _VarType.handle;
+        } else if (value is ArrayLiteral) {
+          varTypes[varName] = _VarType.array;
+        } else if (value is IndexExpr) {
+          varTypes[varName] = _VarType.unknown;
+        } else if (value is LengthExpr || value is MeasureExpr) {
+          varTypes[varName] = _VarType.numeric;
         } else if (value is BinaryExpr) {
           // Arithmetic ops produce numbers; comparison/logical produce
           // boolean strings.
@@ -588,6 +703,9 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
           switch (item) {
             case VariableItem(:final name):
               checkRef(name);
+            case IndexItem(:final name, :final index):
+              checkArrayRef(name);
+              walkExpr(index, allowTruthy: true);
             case QueryItem(
               :final variableName,
               :final concatString,

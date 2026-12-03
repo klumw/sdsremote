@@ -4,8 +4,11 @@ import 'package:petitparser/petitparser.dart';
 
 import '../core/logger.dart';
 import '../instrument/dart_vxi11.dart';
+import '../instrument/vertical_scale.dart';
+import '../waveform/clock_detection.dart';
 import 'macro_ast.dart';
 import 'macro_grammar.dart';
+import 'macro_measurement.dart';
 import 'macro_print_formatter.dart';
 import 'macro_siggen.dart';
 
@@ -14,6 +17,17 @@ import 'macro_siggen.dart';
 ///
 /// The application keeps the default factory; tests inject a fake.
 typedef MacroInstrumentFactory = Vxi11Instrument Function(String host);
+
+/// Runs the vertical-scale fit used by `fitVerticalScale("C1")`.
+///
+/// The application keeps the default; tests inject a fake.
+typedef MacroVerticalScaleFit =
+    Future<VerticalScaleFitResult> Function({
+      required String channel,
+      required Future<String> Function(String command) query,
+      required Future<void> Function(String command) write,
+      Future<void> Function(Duration duration)? delay,
+    });
 
 /// Evaluates a macro [Program] by walking its AST and executing commands
 /// against a VXI-11 instrument.
@@ -46,6 +60,22 @@ class MacroEvaluator {
   /// Signal-generator session opened by `connect(SIG, usb)`.
   MacroSiggenSession? _siggen;
 
+  /// Acquires waveforms and computes THD/SINAD for `measure(...)`.
+  ///
+  /// The host application injects the connector; without one the `measure()`
+  /// builtin reports that waveform measurements are unavailable.
+  final MacroMeasurementConnector _measurementConnector;
+
+  /// Runs the vertical-scale fitting routine for `fitVerticalScale(...)`.
+  final MacroVerticalScaleFit _verticalScaleFit;
+
+  /// Waveform metrics cached per `channel:expectedFrequency` so that THD and
+  /// SINAD of the same sweep point share one acquisition.
+  final Map<String, SweepWaveformMetrics> _measurementCache = {};
+
+  /// Last timebase written by `setTimebaseFor(...)`.
+  double? _lastTimebaseSeconds;
+
   /// Called with the formatted output of each executed `print()` statement.
   ///
   /// Unlike [onLog], this receives only the print text, without the
@@ -63,6 +93,19 @@ class MacroEvaluator {
 
   final Map<String, String> _vars = {};
 
+  /// Array variables introduced by `name = [ ... ]`.
+  ///
+  /// A name exists in at most one of [_vars], [_arrays] and the device
+  /// handles. Array elements keep their raw values, so numeric precision is
+  /// not reduced to the four-decimal display format.
+  final Map<String, List<Object>> _arrays = {};
+
+  /// Raw numeric values behind numeric scalar variables.
+  ///
+  /// [_vars] keeps the four-decimal display strings for the Variables panel;
+  /// expressions, SCPI text and `print()` use this side-table when available.
+  final Map<String, double> _varNumeric = {};
+
   /// Display unit (`Hz` or `V`) of variables assigned from a recognized SCPI
   /// measurement query. Used by `print()` to show readable values.
   final Map<String, String> _varUnits = <String, String>{};
@@ -73,8 +116,15 @@ class MacroEvaluator {
 
   /// The variable values of the current (or most recent) evaluation.
   ///
-  /// The debugger shows this map after every step.
-  Map<String, String> get variables => Map<String, String>.unmodifiable(_vars);
+  /// The debugger shows this map after every step. Arrays are rendered as
+  /// `[element, element, …]`.
+  Map<String, String> get variables {
+    final merged = <String, String>{..._vars};
+    for (final entry in _arrays.entries) {
+      merged[entry.key] = _formatArrayForDisplay(entry.value);
+    }
+    return Map<String, String>.unmodifiable(merged);
+  }
 
   /// The 1-based source line of [statement], or null when it is unknown.
   int? lineForStatement(Statement statement) => _statementLines[statement];
@@ -92,9 +142,26 @@ class MacroEvaluator {
     this.onPrint,
     this.onBeforeStatement,
     MacroSiggenConnector? siggenConnector,
+    MacroMeasurementConnector? measurementConnector,
+    MacroVerticalScaleFit? verticalScaleFit,
     MacroInstrumentFactory? instrumentFactory,
   }) : _siggenConnector = siggenConnector ?? unavailableMacroSiggenConnector,
+       _measurementConnector =
+           measurementConnector ?? unavailableMacroMeasurementConnector,
+       _verticalScaleFit = verticalScaleFit ?? _defaultVerticalScaleFit,
        _createInstrument = instrumentFactory ?? _defaultInstrumentFactory;
+
+  static Future<VerticalScaleFitResult> _defaultVerticalScaleFit({
+    required String channel,
+    required Future<String> Function(String command) query,
+    required Future<void> Function(String command) write,
+    Future<void> Function(Duration duration)? delay,
+  }) => fitVerticalScaleToAdcRange(
+    channel: channel,
+    query: query,
+    write: write,
+    delay: delay,
+  );
 
   static Vxi11Instrument _defaultInstrumentFactory(String host) =>
       Vxi11Instrument(host, sourceLabel: 'macroPlay');
@@ -151,7 +218,11 @@ class MacroEvaluator {
   Future<bool> evaluate(Program program) async {
     await _closeHandles();
     _vars.clear();
+    _arrays.clear();
+    _varNumeric.clear();
     _varUnits.clear();
+    _measurementCache.clear();
+    _lastTimebaseSeconds = null;
     _echoesDrained = false;
     _breakRequested = false;
     _continueRequested = false;
@@ -239,7 +310,7 @@ class MacroEvaluator {
         _continueRequested = true;
       case FailStmt(:final message, :final concatMessage):
         final resolved = concatMessage != null
-            ? _resolveConcatString(concatMessage)
+            ? await _resolveConcatString(concatMessage)
             : message;
         _error(resolved);
       case ConnectStmt(
@@ -249,15 +320,19 @@ class MacroEvaluator {
         :final device,
       ):
         if (concatString != null) {
-          await _evalConnect(device, _resolveConcatString(concatString));
+          await _evalConnect(device, await _resolveConcatString(concatString));
         } else {
           await _evalConnect(device, ip, isVariable: isVariable);
         }
+        _invalidateAfterInstrumentCommand(device);
         await _doDelay();
       case WaitStmt(:final seconds, :final variableName):
         final duration = () {
           if (variableName case final name?) {
-            final resolved = _resolveVar(name);
+            final numeric = _varNumeric[name];
+            final resolved = numeric != null
+                ? numeric.toString()
+                : _resolveVar(name);
             final parsed = double.tryParse(resolved);
             if (parsed == null) {
               _error(
@@ -280,7 +355,7 @@ class MacroEvaluator {
       ):
         // Resolve first so a handle used as command text is reported as
         // such, even when no default device is connected.
-        final resolved = _resolveScpiText(
+        final resolved = await _resolveScpiText(
           command: command,
           variableName: variableName,
           concatString: concatString,
@@ -298,6 +373,7 @@ class MacroEvaluator {
           onLog('Macro playback: cmd(${_devicePrefix(device)}"$resolved")');
           await target.instrument.writeString(resolved);
         }
+        _invalidateAfterInstrumentCommand(device);
         await _doDelay();
       case QueryStmt(
         :final command,
@@ -305,7 +381,7 @@ class MacroEvaluator {
         :final concatString,
         :final device,
       ):
-        final resolved = _resolveScpiText(
+        final resolved = await _resolveScpiText(
           command: command,
           variableName: variableName,
           concatString: concatString,
@@ -328,51 +404,42 @@ class MacroEvaluator {
           final response = await _queryVxi(target, resolved);
           onLog('Macro query response: $response');
         }
+        _invalidateAfterInstrumentCommand(device);
         await _doDelay();
-      case AssignStmt(:final varName, :final value):
-        if (value is ConnectExpr) {
-          await _assignDeviceConnection(varName, value);
-        } else {
-          // Resolve the unit before the assignment overwrites the variable; a
-          // query may use the target variable as its command.
-          final unit = _unitForAssignment(value);
-          final result = await _evalExpr(value);
-          final stored = switch (result) {
-            double d => d.toStringAsFixed(4),
-            int i => i.toStringAsFixed(4),
-            _ => result.toString(),
-          };
-          // Reassigning a handle variable to a value closes its connection.
-          await _releaseHandle(varName);
-          _vars[varName] = stored;
-          if (unit != null) {
-            _varUnits[varName] = unit;
-          } else {
-            _varUnits.remove(varName);
-          }
-          onLog('Macro variable: $varName=$stored');
-        }
+      case AssignStmt():
+        await _evalAssignStmt(stmt);
         await _doDelay();
       case PrintStmt(:final items):
         await _evalPrint(items);
         await _doDelay();
       case AssertStmt(:final text, :final concatText, :final condition):
         final resolvedText = concatText != null
-            ? _resolveConcatString(concatText)
+            ? await _resolveConcatString(concatText)
             : text;
         await _evalAssert(resolvedText, condition);
         await _doDelay();
       case LoadProfileStmt(:final path, :final concatString):
         _ensureDevice();
         final resolved = concatString != null
-            ? _resolveConcatString(concatString)
+            ? await _resolveConcatString(concatString)
             : path;
         await _evalLoadProfile(resolved);
+        _invalidateAfterInstrumentCommand(null);
         await _doDelay();
       case IfStmt(:final condition, :final thenBody, :final elseBody):
         await _evalIf(condition, thenBody, elseBody, inLoop);
       case WhileStmt(:final condition, :final body):
         await _evalWhile(condition, body);
+      case ForStmt():
+        await _evalFor(stmt);
+      case IndexAssignStmt():
+        await _evalIndexAssign(stmt);
+      case AppendStmt():
+        await _evalAppend(stmt);
+      case FitVerticalScaleStmt():
+        await _evalFitVerticalScale(stmt);
+      case SetTimebaseForStmt():
+        await _evalSetTimebaseFor(stmt);
     }
   }
 
@@ -450,7 +517,7 @@ class MacroEvaluator {
     }
     final String host;
     if (expr.concatString != null) {
-      host = _resolveConcatString(expr.concatString!);
+      host = await _resolveConcatString(expr.concatString!);
     } else if (expr.isVariable) {
       host = _resolveVar(expr.address!);
     } else if (expr.address != null) {
@@ -490,7 +557,59 @@ class MacroEvaluator {
       instrument: device,
     );
     _vars[varName] = host;
+    _arrays.remove(varName);
+    _varNumeric.remove(varName);
     _varUnits.remove(varName);
+  }
+
+  /// Evaluates `name = <expr>` for scalars, arrays and device handles.
+  Future<void> _evalAssignStmt(AssignStmt stmt) async {
+    final varName = stmt.varName;
+    final value = stmt.value;
+    if (value is ConnectExpr) {
+      await _assignDeviceConnection(varName, value);
+      return;
+    }
+    // Resolve the unit before the assignment overwrites the variable; a
+    // query may use the target variable as its command.
+    final unit = await _unitForAssignment(value);
+    final result = await _evalExpr(value);
+    // Reassigning a handle variable to a value closes its connection.
+    await _releaseHandle(varName);
+    if (result is List) {
+      _assignArray(varName, result.cast<Object>());
+    } else {
+      _assignScalar(varName, result, unit);
+    }
+  }
+
+  void _assignScalar(String varName, Object result, String? unit) {
+    _arrays.remove(varName);
+    final stored = switch (result) {
+      double d => d.toStringAsFixed(4),
+      int i => i.toStringAsFixed(4),
+      _ => result.toString(),
+    };
+    _vars[varName] = stored;
+    if (result is num) {
+      _varNumeric[varName] = result.toDouble();
+    } else {
+      _varNumeric.remove(varName);
+    }
+    if (unit != null) {
+      _varUnits[varName] = unit;
+    } else {
+      _varUnits.remove(varName);
+    }
+    onLog('Macro variable: $varName=$stored');
+  }
+
+  void _assignArray(String varName, List<Object> values) {
+    _vars.remove(varName);
+    _varNumeric.remove(varName);
+    _varUnits.remove(varName);
+    _arrays[varName] = List<Object>.of(values);
+    onLog('Macro array: $varName=${_formatArrayForDisplay(values)}');
   }
 
   /// Resolves the device selector of `cmd()` / `query()`.
@@ -521,16 +640,7 @@ class MacroEvaluator {
   /// The first query on each connection drains the command echoes that the
   /// oscilloscope sends back for every received command.
   Future<String> _queryVxi(_MacroVxiTarget target, String command) async {
-    final handle = target.handle;
-    final drained = handle?.echoesDrained ?? _echoesDrained;
-    if (!drained) {
-      if (handle != null) {
-        handle.echoesDrained = true;
-      } else {
-        _echoesDrained = true;
-      }
-      await _drainEchoes(target.instrument);
-    }
+    await _ensureEchoesDrained(target);
     // One atomic transaction: another instrument instance (for example an AI
     // tool) must not send a command between the write and the read.
     final raw = await target.instrument.queryString(command);
@@ -559,14 +669,14 @@ class MacroEvaluator {
 
   /// Resolves a `cmd()` / `query()` argument and rejects numeric variables
   /// and device handles, which are never valid SCPI text.
-  String _resolveScpiText({
+  Future<String> _resolveScpiText({
     required String command,
     required String? variableName,
     required ConcatString? concatString,
     required String kind,
-  }) {
+  }) async {
     final resolved = concatString != null
-        ? _resolveConcatString(concatString)
+        ? await _resolveConcatString(concatString)
         : variableName != null
         ? _resolveVar(variableName)
         : command;
@@ -598,18 +708,41 @@ class MacroEvaluator {
   }
 
   /// Resolve a [ConcatString] into a single string by concatenating all
-  /// pieces — resolving variable references at evaluation time.
-  String _resolveConcatString(ConcatString cs) {
+  /// pieces — resolving variable and array-element references at evaluation
+  /// time.
+  Future<String> _resolveConcatString(ConcatString cs) async {
     final buf = StringBuffer();
     for (final piece in cs.pieces) {
       switch (piece) {
         case ConcatTextPiece(:final text):
           buf.write(text);
         case ConcatVarPiece(:final name):
-          buf.write(_resolveVar(name));
+          buf.write(_resolveConcatVar(name));
+        case ConcatIndexPiece(:final name, :final index):
+          final array = _requireArray(name);
+          final position = _requireIndex(
+            await _evalExpr(index),
+            name,
+            array.length,
+          );
+          buf.write(_formatArrayValue(array[position]));
       }
     }
     return buf.toString();
+  }
+
+  /// Resolves a scalar variable for concatenation, preferring the raw numeric
+  /// value so command text is not rounded to four decimals.
+  String _resolveConcatVar(String name) {
+    if (_arrays.containsKey(name)) {
+      _error(
+        'Array "$name" cannot be concatenated as a whole; '
+        'use $name[index]',
+      );
+    }
+    final numeric = _varNumeric[name];
+    if (numeric != null) return formatMacroScpiNumber(numeric);
+    return _resolveVar(name);
   }
 
   /// Evaluates a unified expression and returns the result.
@@ -618,7 +751,11 @@ class MacroEvaluator {
   /// - [NumberLiteral] → `double`
   /// - [StringLiteral] → `String`
   /// - [BoolLiteral] → `bool`
-  /// - [Variable] → resolved value (String, parsed double if arithmetic ctx)
+  /// - [Variable] → raw double, array copy, or resolved string
+  /// - [ArrayLiteral] → `List<Object>`
+  /// - [IndexExpr] → the element at the given position
+  /// - [LengthExpr] → `int`
+  /// - [MeasureExpr] → `double`
   /// - [QueryExpr] → query response string
   /// - [BinaryExpr] with arithmetic op → `double`
   /// - [BinaryExpr] with comparison/logical op → `bool`
@@ -641,9 +778,42 @@ class MacroEvaluator {
 
       // ── Variable ──────────────────────────────────────────────────
       case Variable(:final name):
+        final array = _arrays[name];
+        if (array != null) return List<Object>.of(array);
+        final numeric = _varNumeric[name];
+        if (numeric != null) return numeric;
         final varValue = _vars[name];
         if (varValue == null) _error('Variable "$name" is undefined');
         return varValue;
+
+      // ── Arrays ────────────────────────────────────────────────────
+      case ArrayLiteral(:final elements):
+        final values = <Object>[];
+        for (final element in elements) {
+          final value = await _evalExpr(element);
+          if (value is List) _error('Nested arrays are not supported');
+          values.add(value);
+        }
+        return values;
+
+      case IndexExpr(:final name, :final index):
+        final array = _requireArray(name);
+        final position = _requireIndex(
+          await _evalExpr(index),
+          name,
+          array.length,
+        );
+        return array[position];
+
+      case LengthExpr(:final name):
+        return _requireArray(name).length;
+
+      case MeasureExpr(
+        :final channel,
+        :final metric,
+        :final expectedFrequencyHz,
+      ):
+        return await _evalMeasure(channel, metric, expectedFrequencyHz);
 
       // ── Query ─────────────────────────────────────────────────────
       case QueryExpr(
@@ -652,7 +822,7 @@ class MacroEvaluator {
         :final concatString,
         :final device,
       ):
-        final cmd = _resolveScpiText(
+        final cmd = await _resolveScpiText(
           command: command,
           variableName: variableName,
           concatString: concatString,
@@ -670,7 +840,7 @@ class MacroEvaluator {
           return response;
         }
         final target = _requireVxiDevice(device);
-        return _queryVxi(target, cmd);
+        return await _queryVxi(target, cmd);
 
       // ── Scpi ──────────────────────────────────────────────────────
       case ScpiExpr():
@@ -796,6 +966,7 @@ class MacroEvaluator {
     if (value is String) return '"$value"';
     if (value is bool) return '$value';
     if (value is num) return '$value';
+    if (value is List) return 'an array';
     if (value is _MacroDeviceHandle) return 'the device handle "$value.name"';
     return '${value.runtimeType}';
   }
@@ -842,12 +1013,13 @@ class MacroEvaluator {
   /// executes without error.
   Future<void> _evalAssertScpi(String text, ScpiExpr scpi) async {
     final label = _devicePrefix(scpi.device);
-    final resolved = _resolveScpiText(
+    final resolved = await _resolveScpiText(
       command: scpi.command,
       variableName: scpi.variableName,
       concatString: null,
       kind: 'command',
     );
+    _invalidateAfterInstrumentCommand(scpi.device);
     if (_isSiggen(scpi.device)) {
       final session = _requireSiggen();
       onLog('Macro assert-cmd: "$text" cmd($label"$resolved")');
@@ -903,16 +1075,31 @@ class MacroEvaluator {
       case TextItem(:final text):
         return text;
       case VariableItem(:final name):
-        final value = _vars[name];
+        if (_arrays.containsKey(name)) {
+          _error(
+            'Cannot print the array "$name" as a whole; '
+            'print an element like $name[0]',
+          );
+        }
+        final numeric = _varNumeric[name];
+        final value = numeric != null ? numeric.toString() : _vars[name];
         if (value == null) _error('Variable "$name" is undefined in print()');
         return prettyPrintMacroValue(value, unit: _varUnits[name]);
+      case IndexItem(:final name, :final index):
+        final array = _requireArray(name);
+        final position = _requireIndex(
+          await _evalExpr(index),
+          name,
+          array.length,
+        );
+        return prettyPrintMacroValue(_formatArrayValue(array[position]));
       case QueryItem(
         :final command,
         :final variableName,
         :final concatString,
         :final device,
       ):
-        final resolved = _resolveScpiText(
+        final resolved = await _resolveScpiText(
           command: command,
           variableName: variableName,
           concatString: concatString,
@@ -940,13 +1127,13 @@ class MacroEvaluator {
 
   /// Returns the display unit of [expr] when it is a measurement query with a
   /// recognizable unit, or copies a variable that has one.
-  String? _unitForAssignment(Expr expr) {
+  Future<String?> _unitForAssignment(Expr expr) async {
     if (expr is Variable) return _varUnits[expr.name];
     if (expr is! QueryExpr) return null;
 
     final String command;
     if (expr.concatString != null) {
-      command = _resolveConcatString(expr.concatString!);
+      command = await _resolveConcatString(expr.concatString!);
     } else if (expr.variableName != null) {
       command = _resolveVar(expr.variableName!);
     } else {
@@ -997,7 +1184,297 @@ class MacroEvaluator {
     _continueRequested = false;
   }
 
+  Future<void> _evalFor(ForStmt stmt) async {
+    await _evalAssignStmt(stmt.initializer);
+    var iterations = 0;
+
+    while (true) {
+      if (isCancelled()) throw _MacroStopException();
+
+      final result = await _evalExpr(stmt.condition);
+      final cond = _asBool(result, 'for() condition');
+      if (!cond) break;
+
+      if (iterations >= 10000) {
+        _error('for loop exceeded maximum of 10000 iterations');
+      }
+
+      _breakRequested = false;
+      _continueRequested = false;
+      await _evalStatements(stmt.body, inLoop: true);
+
+      final broke = _breakRequested;
+      _breakRequested = false;
+      _continueRequested = false;
+      if (broke) break;
+
+      // C semantics: the step still runs after continue.
+      await _evalAssignStmt(stmt.step);
+      iterations++;
+    }
+    _breakRequested = false;
+    _continueRequested = false;
+  }
+
+  Future<void> _evalIndexAssign(IndexAssignStmt stmt) async {
+    final array = _requireArray(stmt.name);
+    final position = _requireIndex(
+      await _evalExpr(stmt.index),
+      stmt.name,
+      array.length,
+    );
+    final value = await _evalExpr(stmt.value);
+    if (value is List) _error('Nested arrays are not supported');
+    array[position] = value;
+    onLog('Macro array: ${stmt.name}[$position]=${_formatArrayValue(value)}');
+  }
+
+  Future<void> _evalAppend(AppendStmt stmt) async {
+    final array = _requireArray(stmt.name);
+    final value = await _evalExpr(stmt.value);
+    if (value is List) _error('Nested arrays are not supported');
+    array.add(value);
+    onLog('Macro array: append(${stmt.name}, ${_formatArrayValue(value)})');
+  }
+
+  Future<void> _evalFitVerticalScale(FitVerticalScaleStmt stmt) async {
+    final channel = _normalizeFitChannel(stmt.channel);
+    final target = _requireVxiDevice(null);
+    await _ensureEchoesDrained(target);
+    onLog('Macro playback: fitVerticalScale("${stmt.channel}")');
+
+    late final VerticalScaleFitResult result;
+    try {
+      result = await _verticalScaleFit(
+        channel: channel,
+        query: target.instrument.queryString,
+        write: target.instrument.writeString,
+        delay: delay,
+      );
+    } finally {
+      // The fit writes V/div and offset; their echoes stay unread.
+      _echoesDrained = false;
+    }
+    _measurementCache.clear();
+
+    if (result.error != null) {
+      _error('fitVerticalScale("${stmt.channel}") failed: ${result.error}');
+    }
+    onLog(
+      'Macro fitVerticalScale: ${result.channel} '
+      'V/div ${result.previousVdiv ?? '-'} -> ${result.vdiv ?? '-'}, '
+      'offset ${result.previousOffsetVolts ?? '-'} -> '
+      '${result.offsetVolts ?? '-'} V, ADC usage '
+      '${result.adcUsagePercent?.toStringAsFixed(1) ?? '-'} %',
+    );
+    for (final warning in result.warnings) {
+      onLog('Macro fitVerticalScale warning: $warning');
+    }
+  }
+
+  Future<void> _evalSetTimebaseFor(SetTimebaseForStmt stmt) async {
+    final frequency = _asNumber(
+      await _evalExpr(stmt.frequencyHz),
+      'setTimebaseFor()',
+    );
+    if (!frequency.isFinite || frequency <= 0) {
+      _error('setTimebaseFor() requires a positive frequency in Hz');
+    }
+    final timebase = timebaseForFftPeriods(1 / frequency);
+    final previous = _lastTimebaseSeconds;
+    if (previous != null &&
+        (previous - timebase).abs() <= previous.abs() * 1e-9) {
+      onLog(
+        'Macro playback: setTimebaseFor($frequency Hz) keeps '
+        '${formatScpiTimebase(timebase)}',
+      );
+      return;
+    }
+
+    final target = _requireVxiDevice(null);
+    final command = 'TDIV ${formatScpiTimebase(timebase)}';
+    onLog('Macro playback: setTimebaseFor($frequency Hz) -> cmd("$command")');
+    await target.instrument.writeString(command);
+    _lastTimebaseSeconds = timebase;
+    _echoesDrained = false;
+    _measurementCache.clear();
+  }
+
+  Future<double> _evalMeasure(
+    String channelName,
+    String metricName,
+    Expr expectedFrequencyHz,
+  ) async {
+    final channel = _normalizeMeasureChannel(channelName);
+    final metric = _normalizeMeasureMetric(metricName);
+    final frequency = _asNumber(
+      await _evalExpr(expectedFrequencyHz),
+      'measure() fundamental frequency',
+    );
+    if (!frequency.isFinite || frequency <= 0) {
+      _error(
+        'measure() requires a positive expected fundamental frequency in Hz',
+      );
+    }
+
+    final key = '$channel:${frequency.toString()}';
+    var metrics = _measurementCache[key];
+    if (metrics == null) {
+      metrics = await _acquireMeasurement(channel, frequency);
+      _measurementCache[key] = metrics;
+    }
+
+    final value = switch (metric) {
+      _MeasureMetric.thd => metrics.thdPercent,
+      _MeasureMetric.thdPlusNoise => metrics.thdPlusNoisePercent,
+      _MeasureMetric.sinad => metrics.sinadDb,
+      _MeasureMetric.snr => metrics.snrDb,
+    };
+    if (value == null || !value.isFinite) {
+      _error(
+        'measure("$channelName", "$metricName", $frequency Hz) could not '
+        'determine the metric; check the signal amplitude, timebase and '
+        'expected frequency',
+      );
+    }
+    onLog('Macro measure: CH$channel $metricName = $value');
+    return value;
+  }
+
+  Future<SweepWaveformMetrics> _acquireMeasurement(
+    int channel,
+    double frequency,
+  ) async {
+    final target = _requireVxiDevice(null);
+    await _ensureEchoesDrained(target);
+    try {
+      final metrics = await _measurementConnector(
+        instrument: target.instrument,
+        channel: channel,
+        expectedFundamentalHz: frequency,
+      );
+      if (metrics == null) {
+        _error(
+          'measure() could not analyse CH$channel at $frequency Hz; '
+          'the waveform record or fundamental frequency is unusable',
+        );
+      }
+      return metrics;
+    } on _MacroStopException {
+      rethrow;
+    } on MacroMeasurementException {
+      rethrow;
+    } catch (e) {
+      _error('measure() failed: $e');
+    } finally {
+      // WaveformAcquisition ends with a trigger-mode write without a read.
+      _echoesDrained = false;
+    }
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────
+
+  /// Returns the array bound to [name], or stops the macro.
+  List<Object> _requireArray(String name) {
+    final array = _arrays[name];
+    if (array != null) return array;
+    if (_vars.containsKey(name) || _varNumeric.containsKey(name)) {
+      _error('Variable "$name" is not an array');
+    }
+    _error('Array "$name" is undefined');
+  }
+
+  /// Resolves [value] to an integer array index within `0..length-1`.
+  int _requireIndex(Object value, String name, int length) {
+    final number = _asNumber(value, 'the index of "$name"');
+    if (number.isNaN || number.isInfinite || number != number.roundToDouble()) {
+      _error('Array index for "$name" must be an integer');
+    }
+    final index = number.toInt();
+    if (index < 0 || index >= length) {
+      _error(
+        'Array index $index is out of bounds for "$name" '
+        '(length $length)',
+      );
+    }
+    return index;
+  }
+
+  /// Normalizes `"C1"`/`"CH1"` to the `ch1` form of the vertical-scale fit.
+  String _normalizeFitChannel(String channel) {
+    final match = RegExp(
+      r'^c(?:h)?([1-4])$',
+      caseSensitive: false,
+    ).firstMatch(channel.trim());
+    if (match == null) {
+      _error(
+        'fitVerticalScale("$channel"): choose a channel between C1 and C4',
+      );
+    }
+    return 'ch${match.group(1)}';
+  }
+
+  /// Normalizes `"C1"`/`"CH1"` to the channel number used by the acquisition.
+  int _normalizeMeasureChannel(String channel) {
+    final match = RegExp(
+      r'^c(?:h)?([1-4])$',
+      caseSensitive: false,
+    ).firstMatch(channel.trim());
+    if (match == null) {
+      _error('measure(): channel "$channel" is not C1..C4 or CH1..CH4');
+    }
+    return int.parse(match.group(1)!);
+  }
+
+  _MeasureMetric _normalizeMeasureMetric(String metric) {
+    switch (metric.trim().toUpperCase()) {
+      case 'THD':
+        return _MeasureMetric.thd;
+      case 'THD+N':
+      case 'THD_N':
+        return _MeasureMetric.thdPlusNoise;
+      case 'SINAD':
+        return _MeasureMetric.sinad;
+      case 'SNR':
+        return _MeasureMetric.snr;
+      default:
+        _error(
+          'measure(): unsupported metric "$metric"; '
+          'use THD, THD+N, SINAD or SNR',
+        );
+    }
+  }
+
+  /// Invalidates cached waveform metrics after a command that may change the
+  /// signal or the scope settings. Scope commands also invalidate the cached
+  /// timebase written by `setTimebaseFor()`.
+  void _invalidateAfterInstrumentCommand(String? device) {
+    _measurementCache.clear();
+    if (device == null) _lastTimebaseSeconds = null;
+  }
+
+  /// Drains command echoes for [target] once per connection, so a query does
+  /// not consume an echo as its response.
+  Future<void> _ensureEchoesDrained(_MacroVxiTarget target) async {
+    final handle = target.handle;
+    final drained = handle?.echoesDrained ?? _echoesDrained;
+    if (drained) return;
+    if (handle != null) {
+      handle.echoesDrained = true;
+    } else {
+      _echoesDrained = true;
+    }
+    await _drainEchoes(target.instrument);
+  }
+
+  static String _formatArrayValue(Object value) =>
+      value is double ? formatMacroScpiNumber(value) : value.toString();
+
+  static String _formatArrayForDisplay(List<Object> values) {
+    const limit = 20;
+    final shown = values.take(limit).map(_formatArrayValue).join(', ');
+    return values.length > limit ? '[$shown, …]' : '[$shown]';
+  }
 
   void _ensureDevice() {
     if (instrument == null) {
@@ -1080,6 +1557,9 @@ class MacroEvaluator {
 }
 
 class _MacroStopException implements Exception {}
+
+/// Metrics exposed by the `measure(channel, metric, expectedHz)` builtin.
+enum _MeasureMetric { thd, thdPlusNoise, sinad, snr }
 
 /// A VXI-11 target resolved from a `cmd()` / `query()` device selector.
 ///

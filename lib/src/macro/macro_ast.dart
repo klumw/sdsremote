@@ -162,6 +162,13 @@ class ConcatVarPiece extends ConcatPiece {
   const ConcatVarPiece(this.name);
 }
 
+/// An array element reference in a concatenation, e.g. `freqs[i]`.
+class ConcatIndexPiece extends ConcatPiece {
+  final String name;
+  final Expr index;
+  const ConcatIndexPiece(this.name, this.index);
+}
+
 /// A concatenated string expression with 2+ pieces joined by `+`,
 /// e.g. `"C1:VDIV " + val + "V"`.
 class ConcatString {
@@ -188,6 +195,13 @@ class TextItem extends PrintItem {
 class VariableItem extends PrintItem {
   final String name;
   const VariableItem(this.name);
+}
+
+/// An array element reference in a print statement, e.g. `results[i]`.
+class IndexItem extends PrintItem {
+  final String name;
+  final Expr index;
+  const IndexItem(this.name, this.index);
 }
 
 /// An inline SCPI query in a print statement, e.g. `query("C1:TRA?")`,
@@ -276,6 +290,53 @@ class WhileStmt extends Statement {
   const WhileStmt(this.condition, this.body);
 }
 
+/// `for (<init>; <condition>; <step>) { ... }`
+///
+/// [initializer] and [step] are restricted to `name = expression` by the
+/// grammar; [condition] is any expression. The step runs after every
+/// iteration, including a `continue`.
+class ForStmt extends Statement {
+  final AssignStmt initializer;
+  final Expr condition;
+  final AssignStmt step;
+  final List<Statement> body;
+
+  const ForStmt(this.initializer, this.condition, this.step, this.body);
+}
+
+/// `arr[index] = <expr>` — store a value at an existing array position.
+class IndexAssignStmt extends Statement {
+  final String name;
+  final Expr index;
+  final Expr value;
+
+  const IndexAssignStmt(this.name, this.index, this.value);
+}
+
+/// `append(arr, <expr>)` — grow an array by one element.
+class AppendStmt extends Statement {
+  final String name;
+  final Expr value;
+
+  const AppendStmt(this.name, this.value);
+}
+
+/// `fitVerticalScale("C1")` — fit a channel to the ADC range using the
+/// existing vertical-scale fitting routine.
+class FitVerticalScaleStmt extends Statement {
+  final String channel;
+
+  const FitVerticalScaleStmt(this.channel);
+}
+
+/// `setTimebaseFor(<frequencyHz>)` — set `TDIV` for an effective FFT at the
+/// given frequency.
+class SetTimebaseForStmt extends Statement {
+  final Expr frequencyHz;
+
+  const SetTimebaseForStmt(this.frequencyHz);
+}
+
 /// `break` — exit the innermost while loop.
 class BreakStmt extends Statement {
   const BreakStmt();
@@ -355,6 +416,41 @@ class BoolLiteral extends Expr {
 class Variable extends Expr {
   final String name;
   const Variable(this.name);
+}
+
+/// An array literal, e.g. `[100, 200, 500]`.
+///
+/// Elements are full expressions; nested arrays are rejected at evaluation
+/// time.
+class ArrayLiteral extends Expr {
+  final List<Expr> elements;
+  const ArrayLiteral(this.elements);
+}
+
+/// An array element reference, e.g. `freqs[i]`.
+class IndexExpr extends Expr {
+  final String name;
+  final Expr index;
+  const IndexExpr(this.name, this.index);
+}
+
+/// The number of elements in an array, e.g. `len(freqs)`.
+class LengthExpr extends Expr {
+  final String name;
+  const LengthExpr(this.name);
+}
+
+/// An app-computed waveform measurement, e.g.
+/// `measure("C1", "THD", frequencyHz)`.
+///
+/// The metric name is case-insensitive. THD and THD+N return percent,
+/// SINAD and SNR return dB.
+class MeasureExpr extends Expr {
+  final String channel;
+  final String metric;
+  final Expr expectedFrequencyHz;
+
+  const MeasureExpr(this.channel, this.metric, this.expectedFrequencyHz);
 }
 
 // ── Inline SCPI operations ──────────────────────────────────────────────
