@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show VoidCallback;
 
 import '../devices/device_agent_context.dart';
+import '../instrument/scope_run_state.dart';
 import '../macro/macro_measurement_runner.dart';
 import 'ai_settings.dart';
 import 'tools/audio/audio_tools.dart';
@@ -56,6 +57,7 @@ class WaveformAiController {
     this.macroMeasurementRunner,
     this.readDeviceCommandReference,
     this.macroOscilloscopeStatus,
+    this.ensureScopeRunning,
     this.digitalMeasurement,
     this.digitalFrequencySeries,
     this.fitVerticalScale,
@@ -91,6 +93,7 @@ class WaveformAiController {
   final MacroMeasurementRunner? macroMeasurementRunner;
   final DeviceCommandReferenceReader? readDeviceCommandReference;
   final MacroOscilloscopeStatusReader? macroOscilloscopeStatus;
+  final ScopeRunStateProvider? ensureScopeRunning;
   final DigitalMeasurementProvider? digitalMeasurement;
   final DigitalFrequencySeriesProvider? digitalFrequencySeries;
   final VerticalScaleFitProvider? fitVerticalScale;
@@ -147,6 +150,7 @@ class WaveformAiController {
       macroMeasurementRunner: macroMeasurementRunner,
       readDeviceCommandReference: readDeviceCommandReference,
       macroOscilloscopeStatus: macroOscilloscopeStatus,
+      ensureScopeRunning: ensureScopeRunning,
       digitalMeasurement: digitalMeasurement,
       digitalFrequencySeries: digitalFrequencySeries,
       fitVerticalScale: fitVerticalScale,

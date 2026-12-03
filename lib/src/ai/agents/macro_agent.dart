@@ -36,13 +36,19 @@ import 'systemprompts.dart';
 /// returns the typed result arrays through [runMeasurementPlan].
 ///
 /// Tool calls are limited per user input by [maxToolCalls] (default: 12 for the
-/// editor, 8 for the measurement runner), enforced by the underlying [Agent].
+/// editor, 20 for the measurement runner), enforced by the underlying [Agent].
+///
+/// The measurement runner needs the larger budget because it loads the
+/// measurement-runner, macro-language-reference and scpi-command-reference
+/// skills and verifies the required device commands before it can call
+/// `run_measurement_macro`. A limit of 8 was exhausted by those lookups before
+/// the macro could execute.
 class MacroAgent {
   /// Default maximum number of tool calls per user input in editor mode.
   static const int defaultMaxToolCalls = 12;
 
   /// Default maximum number of tool calls in measurement-runner mode.
-  static const int defaultRunnerMaxToolCalls = 8;
+  static const int defaultRunnerMaxToolCalls = 20;
 
   /// Maximum number of history messages kept after the system prompt.
   ///
@@ -165,6 +171,7 @@ class MacroAgent {
         activeSpec: () => _activeSpec,
         onResult: _onRunResult,
         isCancelled: () => _activeCancelToken?.isCancelled == true,
+        cancelToken: () => _activeCancelToken,
         executionCount: () => _executionCount,
         onExecution: () => _executionCount++,
         agentName: 'MacroAgent',
@@ -290,7 +297,9 @@ class MacroAgent {
     } finally {
       cancelToken?.removeListener(cancelRun);
       _activeSpec = null;
-      _activeCancelToken = null;
+      // Keep _activeCancelToken until the next plan: the run tool may still be
+      // executing inside the dartantic tool loop after this stream is
+      // cancelled, and its evaluator must keep seeing the cancellation.
       _successfulRun = null;
       if (subscription != null) await subscription.cancel();
     }

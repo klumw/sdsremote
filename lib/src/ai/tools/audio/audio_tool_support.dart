@@ -38,10 +38,13 @@ Tool<Map<String, dynamic>> createAudioTool({
       try {
         result = audioResult(await handler(args));
       } on AudioSweepException catch (error) {
+        logger.warning('$name failed: ${error.code}: ${error.message}');
         result = audioResult(audioSweepFailure(error));
       } on AudioFrequencySeriesException catch (error) {
+        logger.warning('$name failed: ${error.code}: ${error.message}');
         result = audioResult(audioSeriesFailure(error));
       } on Object catch (error) {
+        logger.warning('$name failed: $error');
         result = audioResult({'error': '$name failed: $error'});
       }
       await logger.logToolCall(input: args, output: result);

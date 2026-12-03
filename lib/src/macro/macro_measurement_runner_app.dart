@@ -91,19 +91,40 @@ class AppMacroMeasurementRunner {
     String? error;
     var cancelled = false;
     var complete = false;
+
+    bool cancelledNow() {
+      if (request.isCancelled?.call() != true) return false;
+      cancelled = true;
+      return true;
+    }
+
+    // A wait() or a vertical-scale fitting step must not delay a user cancel
+    // until the next statement. Check the token in short slices.
+    Future<void> cancellableDelay(Duration duration) async {
+      final end = DateTime.now().add(duration);
+      while (true) {
+        if (cancelledNow()) {
+          throw const MacroMeasurementException(
+            'The measurement macro was cancelled.',
+          );
+        }
+        final remaining = end.difference(DateTime.now());
+        if (remaining <= Duration.zero) return;
+        await Future<void>.delayed(
+          remaining < const Duration(milliseconds: 100)
+              ? remaining
+              : const Duration(milliseconds: 100),
+        );
+      }
+    }
+
     final evaluator = MacroEvaluator(
       instrument: null,
       onError: (message) {
         error ??= message;
       },
-      isCancelled: () {
-        if (request.isCancelled?.call() == true) {
-          cancelled = true;
-          return true;
-        }
-        return false;
-      },
-      delay: delay ?? (duration) => Future<void>.delayed(duration),
+      isCancelled: cancelledNow,
+      delay: delay ?? cancellableDelay,
       onLog: onLog ?? AppLogger().log,
       onPrint: printOutput.add,
       siggenConnector: siggenConnector,
@@ -209,18 +230,70 @@ class AppMacroMeasurementRunner {
     String host,
     bool usb,
   ) {
+    final triggerChannel = spec.inputChannel ?? spec.outputChannel;
+    final generatorChannel = spec.generatorChannel ?? 1;
     return <Statement>[
       ConnectStmt(usb ? null : host),
       for (final channel in spec.traceChannels) ScpiStmt('C$channel:TRA ON'),
+      ScpiStmt('TRSE EDGE,SR,C$triggerChannel,HT,OFF'),
+      const ScpiStmt('TRMD AUTO'),
+      const AssignStmt('macroTriggerMode', QueryExpr('TRMD?')),
+      AssertStmt(
+        'Oscilloscope is running',
+        BinaryExpr(
+          BinaryExpr(Variable('macroTriggerMode'), '!=', StringLiteral('STOP')),
+          '&&',
+          BinaryExpr(
+            Variable('macroTriggerMode'),
+            '!=',
+            StringLiteral('SINGLE'),
+          ),
+        ),
+      ),
+      if (spec.usesGenerator) ...<Statement>[
+        const ConnectStmt(null, device: macroSignalGeneratorDevice),
+        ScpiStmt(
+          'OUTP$generatorChannel ON',
+          device: macroSignalGeneratorDevice,
+        ),
+        AssignStmt(
+          'macroOutpState',
+          QueryExpr(
+            'OUTP$generatorChannel?',
+            device: macroSignalGeneratorDevice,
+          ),
+        ),
+        const AssertStmt(
+          'Generator output is on',
+          BinaryExpr(Variable('macroOutpState'), '==', StringLiteral('1')),
+        ),
+      ],
       const WaitStmt(0.2),
     ];
   }
 
   String _preludeText(MacroMeasurementRunSpec spec, String host, bool usb) {
+    final triggerChannel = spec.inputChannel ?? spec.outputChannel;
+    final generatorChannel = spec.generatorChannel ?? 1;
     final buffer = StringBuffer()
       ..writeln(usb ? 'connect(usb)' : 'connect("$host")');
     for (final channel in spec.traceChannels) {
       buffer.writeln('cmd("C$channel:TRA ON")');
+    }
+    buffer
+      ..writeln('cmd("TRSE EDGE,SR,C$triggerChannel,HT,OFF")')
+      ..writeln('cmd("TRMD AUTO")')
+      ..writeln('macroTriggerMode = query("TRMD?")')
+      ..writeln(
+        'assert("Oscilloscope is running", macroTriggerMode != "STOP" && '
+        'macroTriggerMode != "SINGLE")',
+      );
+    if (spec.usesGenerator) {
+      buffer
+        ..writeln('connect(SIG, usb)')
+        ..writeln('cmd(SIG, "OUTP$generatorChannel ON")')
+        ..writeln('macroOutpState = query(SIG, "OUTP$generatorChannel?")')
+        ..writeln('assert("Generator output is on", macroOutpState == "1")');
     }
     buffer.write('wait(0.2)');
     return buffer.toString();

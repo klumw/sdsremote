@@ -1541,8 +1541,12 @@ fitVerticalScale("C1")
 `setTimebaseFor(frequency)` selects a timebase that shows enough periods for a reliable frequency analysis and sends it to the oscilloscope. It expects the signal frequency in Hz and does not round the value to the four-decimal display format.  
 Consecutive calls with the same timebase skip the redundant write.
 
-`fitVerticalScale(channel)` reads the current vertical scale, offset and peak values, then steps V/div and offset until the signal uses the ADC range well without clipping.  
-It replaces the manual "too big / too small" adjustment loop and never changes the timebase. Warnings such as a very small signal are written to the log. Use `"C1"` to `"C4"` or `"CH1"` to `"CH4"`.
+`fitVerticalScale(channel)` reads the current vertical scale, offset and several peak values,  
+then adjusts V/div and offset until the signal fills 50–90 % of the screen height.  
+A coarse step first moves to a safe scale; a fine step then tries the exact value for the wanted height.  
+If the scale grid cannot reach 50 %, the lower height is reported as a warning instead of overdriving the input.  
+It replaces the manual "too big / too small" adjustment loop and never changes the timebase.  
+Warnings such as a very small signal are written to the log. Use `"C1"` to `"C4"` or `"CH1"` to `"CH4"`.
 
 #### 7.5.14 Frequency sweep example
 
@@ -2088,7 +2092,9 @@ group delay, frequency and amplitude sweeps and coherence.
 A request that names a frequency or amplitude list and asks for two or more values at every point (for example “100 Hz to 10 kHz in 10 steps,
 gain and THD for each frequency”) is handled by the extended Macro Agent. The Audio Signal Agent computes the complete list of frequencies or amplitudes,
 asks for missing gain channels or generator settings, and the Macro Agent composes and runs a macro script for the sequence. The result contains one row
-per measured point with the requested values. Single-value measurements keep the direct audio tools.
+per measured point with the requested values. Before the sequence the application connects the oscilloscope, enables the needed channels, sets the trigger
+source to the measured channel, switches the oscilloscope to its running mode and turns the selected generator output on; the output is switched off afterwards.
+Single-value measurements keep the direct audio tools.
 
 A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects
 the sweep bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at

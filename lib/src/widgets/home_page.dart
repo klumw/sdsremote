@@ -40,6 +40,7 @@ import 'unsaved_changes_dialog.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../instrument/dart_vxi11.dart';
+import '../instrument/scope_run_state.dart';
 import '../instrument/screen_report.dart';
 import '../instrument/scpi_parser.dart';
 import '../instrument/live_screen_controller.dart';
@@ -833,6 +834,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       macroMeasurementRunner: _runMacroMeasurement,
       readDeviceCommandReference: _readDeviceCommandReferenceForAi,
       macroOscilloscopeStatus: _readOscilloscopeStatus,
+      ensureScopeRunning: _ensureScopeRunningForAi,
       digitalMeasurement: _digitalMeasurementForAi,
       digitalFrequencySeries: _digitalFrequencySeriesForAi,
       fitVerticalScale: _fitVerticalScaleForAi,

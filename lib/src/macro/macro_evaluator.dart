@@ -218,7 +218,7 @@ class MacroEvaluator {
     required Future<String> Function(String command) query,
     required Future<void> Function(String command) write,
     Future<void> Function(Duration duration)? delay,
-  }) => fitVerticalScaleToAdcRange(
+  }) => fitVerticalScale(
     channel: channel,
     query: query,
     write: write,
@@ -1349,8 +1349,9 @@ class MacroEvaluator {
       'Macro fitVerticalScale: ${result.channel} '
       'V/div ${result.previousVdiv ?? '-'} -> ${result.vdiv ?? '-'}, '
       'offset ${result.previousOffsetVolts ?? '-'} -> '
-      '${result.offsetVolts ?? '-'} V, ADC usage '
-      '${result.adcUsagePercent?.toStringAsFixed(1) ?? '-'} %',
+      '${result.offsetVolts ?? '-'} V, display usage '
+      '${result.verticalUsagePercent?.toStringAsFixed(1) ?? '-'} %, '
+      'ADC usage ${result.adcUsagePercent?.toStringAsFixed(1) ?? '-'} %',
     );
     for (final warning in result.warnings) {
       onLog('Macro fitVerticalScale warning: $warning');

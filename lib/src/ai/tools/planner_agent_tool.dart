@@ -6,6 +6,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../core/logger.dart';
 import '../planner/models/action_plan.dart';
 import '../planner/pipeline/equipment_probe.dart';
+import '../cancellation.dart';
 import '../planner/plan_executor.dart';
 import '../planner/planner_agent.dart';
 import '../planner/planner_session.dart';
@@ -43,6 +44,7 @@ Tool<Map<String, dynamic>> createPlannerAgentTool({
   PlanSessionStore? planSessions,
   PlannerInvocationBudget? budget,
   EquipmentProbe? probe,
+  CancellationToken? Function()? cancelToken,
   String agentName = 'unknown',
   void Function()? onLongRunningStart,
   void Function()? onLongRunningEnd,
@@ -150,7 +152,11 @@ Tool<Map<String, dynamic>> createPlannerAgentTool({
             await logger.logToolCall(input: args, output: missing);
             return missing;
           }
-          result = await planner.plan(request, probe: probe);
+          result = await planner.plan(
+            request,
+            probe: probe,
+            cancelToken: cancelToken?.call(),
+          );
         }
 
         if (result['status'] == 'plan_ready') {

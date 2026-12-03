@@ -9,6 +9,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../core/logger.dart';
 import '../../macro/macro_linter.dart';
 import '../../macro/macro_measurement_runner.dart';
+import '../cancellation.dart';
 
 /// Creates the `run_measurement_macro` tool.
 ///
@@ -20,6 +21,7 @@ Tool<Map<String, dynamic>> createRunMeasurementMacroTool({
   required MacroMeasurementRunSpec? Function() activeSpec,
   required void Function(MacroMeasurementRunResult result) onResult,
   bool Function()? isCancelled,
+  CancellationToken? Function()? cancelToken,
   int Function()? executionCount,
   void Function()? onExecution,
   int maxExecutions = 2,
@@ -30,10 +32,11 @@ Tool<Map<String, dynamic>> createRunMeasurementMacroTool({
     name: 'run_measurement_macro',
     description:
         'Lint and execute one COMPLETE measurement macro. Pass the whole script '
-        'as "content", one statement per line. Do not add a connect(...) line '
-        'for the oscilloscope and do not enable traces: the host injects the '
-        'configured transport, the channel trace commands and a short settle '
-        'wait. The script must append exactly one value per measured point to '
+        'as "content", one statement per line. Do not add any baseline setup: '
+        'the host injects the configured scope transport, the channel trace '
+        'commands, the trigger source, TRMD AUTO (scope running), the '
+        'signal-generator connect and OUTP<n> ON. The script must append '
+        'exactly one value per measured point to '
         'the result arrays named by the measurement plan. Returns a compact '
         'summary with array lengths, missing arrays, lint/runtime errors and a '
         'short print tail; the host keeps the complete arrays. If the run '
@@ -66,6 +69,12 @@ Tool<Map<String, dynamic>> createRunMeasurementMacroTool({
           'error': 'No measurement plan is active for this run.',
         };
       }
+      // Capture the token for this execution. The agent may start another
+      // plan while this script is still finishing, so reading a mutable field
+      // later could lose the cancellation.
+      final runToken = cancelToken?.call();
+      bool runCancelled() =>
+          isCancelled?.call() == true || runToken?.isCancelled == true;
 
       final lintErrors = <String>[
         for (final error in lintMacro(content))
@@ -86,7 +95,7 @@ Tool<Map<String, dynamic>> createRunMeasurementMacroTool({
         return result.toToolSummary();
       }
 
-      if (isCancelled?.call() == true) {
+      if (runCancelled()) {
         final result = MacroMeasurementRunResult.failure(
           error: 'The measurement macro was cancelled.',
           expectedPoints: spec.expectedPoints,
@@ -121,7 +130,7 @@ Tool<Map<String, dynamic>> createRunMeasurementMacroTool({
           MacroMeasurementRunRequest(
             script: content,
             spec: spec,
-            isCancelled: isCancelled,
+            isCancelled: runCancelled,
           ),
         );
       } on Object catch (e) {

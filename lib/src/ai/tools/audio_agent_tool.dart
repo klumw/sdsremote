@@ -22,6 +22,7 @@ Tool<Map<String, dynamic>> createAudioAnalysisAgentTool({
   AudioAnalysisProvider? analyze,
   void Function()? onLongRunningStart,
   void Function()? onLongRunningEnd,
+  bool plannerEnabled = true,
   String agentName = 'unknown',
 }) {
   final provider = analyze;
@@ -64,7 +65,8 @@ Tool<Map<String, dynamic>> createAudioAnalysisAgentTool({
         '`needsInput` is present, relay it to the user and call the tool '
         'again after the answer. If the result contains `error`, relay it '
         'and do not invent a measurement. Call it at most twice per user '
-        'request.',
+        'request.'
+        '${plannerEnabled ? '' : ' The Planner Agent is disabled in this build: call this tool directly for every audio measurement with autonomous true and never call planner_agent.'}',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

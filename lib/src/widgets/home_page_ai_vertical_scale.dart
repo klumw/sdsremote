@@ -43,10 +43,18 @@ extension _HomeAiVerticalScale on _OsciHomePageState {
       };
     }
 
-    final result = await fitVerticalScaleToAdcRange(
+    // The AI waveform tool still fits against the full ADC range so the
+    // waveform uses most of the 8-bit resolution for shape conclusions. The
+    // macro helper uses the same routine with the display-range defaults.
+    final result = await fitVerticalScale(
       channel: target,
       query: instrument.queryString,
       write: instrument.writeString,
+      verticalDivisions: adcFullScaleDivisions,
+      targetUtilization: maximumFitAdcUsage,
+      lowerThreshold: minimumShapeAdcUsage,
+      minimumUtilization: minimumFitAdcUsage,
+      upperThreshold: 1,
     );
     final map = result.toMap();
     if (!result.succeeded || !result.changed) return map;

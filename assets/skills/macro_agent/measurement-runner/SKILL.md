@@ -16,23 +16,29 @@ The user message contains a MEASUREMENT PLAN JSON block. Use its values verbatim
 - `generator`: `mode` is `current` or `configure`; `waveform`, `amplitudeVpp`, `offsetV`, `channel`.
 - `settleSeconds`.
 
-The host injects the oscilloscope `connect(...)` line, enables the output and input traces and waits briefly. Do not add a scope `connect(...)` yourself. Add `connect(SIG, usb)` when the plan uses the generator.
+## HOST BASELINE
+
+Before the script, the runner injects the complete measurement baseline:
+
+- the oscilloscope `connect(...)` line,
+- `C<output>:TRA ON` and `C<input>:TRA ON`,
+- `TRSE EDGE,SR,C<channel>,HT,OFF` for the trigger source,
+- `TRMD AUTO` so the scope is running,
+- `connect(SIG, usb)` and `OUTP<generator channel> ON` for a generator-driven plan.
+
+Never repeat any of these commands in the script: no scope connect, no `connect(SIG, usb)`, no `OUTP... ON`, no `TRMD` or `TRSE`. The script only configures the generator waveform, amplitude, offset and frequency and takes the measurements.
 
 ## FREQUENCY SWEEP — GAIN AND THD
 
 Use channel numbers from the plan. This example uses output C2, input C1 and generator channel 1:
 
 ```none
-connect(SIG, usb)
-
-# Keep the original generator frequency and output state for the restore.
+# Keep the original generator frequency for the restore.
 origFreq = query(SIG, "SOUR1:FREQ?")
-origOut = query(SIG, "OUTP1?")
 
 cmd(SIG, "SOUR1:FUNC SIN")
 cmd(SIG, "SOUR1:VOLT 1V")
 cmd(SIG, "SOUR1:OFFS 0V")
-cmd(SIG, "OUTP1 ON")
 
 frequenciesHz = [100, 1200, 2300, 3400, 4500, 5600, 6700, 7800, 8900, 10000]
 gainDb = []
@@ -58,9 +64,6 @@ for (i = 0; i < len(frequenciesHz); i = i + 1) {
 }
 
 cmd(SIG, "SOUR1:FREQ " + origFreq + "HZ")
-if (origOut != "ON") {
-  cmd(SIG, "OUTP1 OFF")
-}
 ```
 
 Rules:
@@ -70,17 +73,13 @@ Rules:
 - `VPP` returns Vpp; `VRMS` returns AC RMS (DC removed). The gain is AC-RMS gain in dB.
 - For THD, THD+N, SINAD and SNR the timebase must show enough periods; `setTimebaseFor(f)` already targets 80 periods.
 - The reference/input channel is mandatory for gain and must differ from the output channel.
-- Restore the original generator frequency and output state at the end. The runner also switches the output off in its cleanup path.
+- Restore the original generator frequency at the end. The runner switches the output off in its cleanup path.
 
 ## AMPLITUDE SWEEP
 
 Fixed frequency, explicit amplitudes, and the same metric order:
 
 ```none
-connect(SIG, usb)
-origOut = query(SIG, "OUTP1?")
-cmd(SIG, "OUTP1 ON")
-
 amplitudesVpp = [0.1, 0.2, 0.5, 1.0, 2.0]
 gainDb = []
 thdPercent = []
@@ -96,10 +95,6 @@ for (i = 0; i < len(amplitudesVpp); i = i + 1) {
   t = measure("C2", "THD", 1000)
   append(gainDb, g)
   append(thdPercent, t)
-}
-
-if (origOut != "ON") {
-  cmd(SIG, "OUTP1 OFF")
 }
 ```
 

@@ -59,6 +59,21 @@ extension _HomeAiAudio on _OsciHomePageState {
     );
   }
 
+  /// Puts the oscilloscope into a running trigger mode before an AudioAgent
+  /// measurement.
+  Future<void> _ensureScopeRunningForAi({int? triggerChannel}) async {
+    final instrument = await _getInstrument();
+    if (instrument == null) {
+      throw const ScopeRunStateException('The oscilloscope is not connected.');
+    }
+    await ensureScopeRunning(
+      query: instrument.queryString,
+      write: instrument.writeString,
+      triggerChannel: triggerChannel,
+      source: 'AudioAgent',
+    );
+  }
+
   /// Runs a Bode sweep for the AudioAgent's sweep-based tools.
   ///
   /// The sweep uses a dedicated service so the Bode panel keeps its own
@@ -433,7 +448,10 @@ extension _HomeAiAudio on _OsciHomePageState {
         quantity: result.quantity,
         configSummary: result.configSummary,
       );
-    } on AudioFrequencySeriesException {
+    } on AudioFrequencySeriesException catch (error) {
+      AppLogger().warning(
+        'Frequency series for AI failed: ${error.code}: ${error.message}',
+      );
       rethrow;
     } on Object catch (error) {
       AppLogger().warning('Frequency series for AI failed: $error');

@@ -2,6 +2,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../core/logger.dart';
 import '../../devices/device_agent_context.dart';
+import '../../instrument/scope_run_state.dart';
 import '../../macro/macro_measurement_runner.dart';
 import '../cancellation.dart';
 import '../measurement_form.dart';
@@ -79,6 +80,7 @@ class WaveformAgent {
   late final EquipmentProbe _equipmentProbe;
   late final List<Tool> _tools;
   CancellationToken? _activeCancelToken;
+  String _currentUserRequest = '';
   final SignalGeneratorApplyProvider? _applySignalGenerator;
   final SignalGeneratorStatusProvider? _readSignalGeneratorStatus;
 
@@ -140,6 +142,7 @@ class WaveformAgent {
     MacroMeasurementRunner? macroMeasurementRunner,
     DeviceCommandReferenceReader? readDeviceCommandReference,
     MacroOscilloscopeStatusReader? macroOscilloscopeStatus,
+    ScopeRunStateProvider? ensureScopeRunning,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
     VerticalScaleFitProvider? fitVerticalScale,
@@ -156,9 +159,14 @@ class WaveformAgent {
     PlannerConfig plannerConfig = PlannerConfig.defaults,
     void Function()? suspendResponseTimeout,
     void Function()? resumeResponseTimeout,
+    bool plannerEnabled = true,
     int instrumentToolCalls = defaultInstrumentToolCalls,
     int maxToolCalls = defaultMaxToolCalls,
-  }) : _history = [ChatMessage.system(waveformAgentSystemPrompt)],
+  }) : _history = [
+         ChatMessage.system(
+           buildWaveformAgentSystemPrompt(plannerEnabled: plannerEnabled),
+         ),
+       ],
        _applySignalGenerator = applySignalGenerator,
        _readSignalGeneratorStatus = readSignalGeneratorStatus,
        _generatorConsentBypass = generatorConsentBypass {
@@ -193,6 +201,7 @@ class WaveformAgent {
       acquireWaveform: acquireWaveform,
       instrumentAgent: instrumentAgent,
       fitVerticalScale: fitVerticalScale,
+      ensureScopeRunning: ensureScopeRunning,
       macroMeasurementPlan: macroMeasurementAgent == null
           ? null
           : ({
@@ -316,10 +325,12 @@ class WaveformAgent {
               autonomous: autonomous,
               channel: channel,
               focus: focus,
+              originalRequest: _currentUserRequest,
               cancelToken: _activeCancelToken,
             ),
         onLongRunningStart: suspendResponseTimeout,
         onLongRunningEnd: resumeResponseTimeout,
+        plannerEnabled: plannerEnabled,
         agentName: 'WaveformAgent',
       ),
       createDigitalAnalysisAgentTool(
@@ -340,29 +351,34 @@ class WaveformAgent {
         onLongRunningEnd: resumeResponseTimeout,
         agentName: 'WaveformAgent',
       ),
-      createPlannerAgentTool(
-        planner: _plannerAgent,
-        sessions: _plannerSessions,
-        planSessions: _planSessions,
-        budget: _plannerBudget,
-        probe: _equipmentProbe,
-        agentName: 'WaveformAgent',
-        onLongRunningStart: suspendResponseTimeout,
-        onLongRunningEnd: resumeResponseTimeout,
-      ),
-      createPresentInputFormTool(
-        requestForm: requestInputForm,
-        sessions: _plannerSessions,
-        agentName: 'WaveformAgent',
-        onLongRunningStart: suspendResponseTimeout,
-        onLongRunningEnd: resumeResponseTimeout,
-      ),
-      createExecutePlanTool(
-        executor: _planExecutor,
-        agentName: 'WaveformAgent',
-        onLongRunningStart: suspendResponseTimeout,
-        onLongRunningEnd: resumeResponseTimeout,
-      ),
+      if (plannerEnabled)
+        createPlannerAgentTool(
+          planner: _plannerAgent,
+          sessions: _plannerSessions,
+          planSessions: _planSessions,
+          budget: _plannerBudget,
+          probe: _equipmentProbe,
+          cancelToken: () => _activeCancelToken,
+          agentName: 'WaveformAgent',
+          onLongRunningStart: suspendResponseTimeout,
+          onLongRunningEnd: resumeResponseTimeout,
+        ),
+      if (plannerEnabled)
+        createPresentInputFormTool(
+          requestForm: requestInputForm,
+          sessions: _plannerSessions,
+          agentName: 'WaveformAgent',
+          onLongRunningStart: suspendResponseTimeout,
+          onLongRunningEnd: resumeResponseTimeout,
+        ),
+      if (plannerEnabled)
+        createExecutePlanTool(
+          executor: _planExecutor,
+          cancelToken: () => _activeCancelToken,
+          agentName: 'WaveformAgent',
+          onLongRunningStart: suspendResponseTimeout,
+          onLongRunningEnd: resumeResponseTimeout,
+        ),
       createChatChoiceTool(
         requestChoice: requestUserChoice,
         onCorrection: _handlePlanCorrection,
@@ -457,6 +473,7 @@ class WaveformAgent {
   }) async* {
     _plannerBudget.reset();
     _audioAgent.clearSweepCache();
+    _currentUserRequest = prompt;
     _activeCancelToken = cancelToken;
     try {
       // Buffer the text until the turn ends. Text that precedes a tool call is
@@ -544,6 +561,7 @@ class WaveformAgent {
             request: subAgentRequest,
             autonomous: true,
             focus: step.focus,
+            originalRequest: _currentUserRequest,
             cancelToken: cancelToken,
           );
         case PlanAgent.digitalAnalysis:

@@ -4,11 +4,13 @@ library;
 import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../core/logger.dart';
+import '../cancellation.dart';
 import '../planner/plan_executor.dart';
 
 /// Registers `execute_plan` for the Waveform Agent.
 Tool<Map<String, dynamic>> createExecutePlanTool({
   PlanExecutor? executor,
+  CancellationToken? Function()? cancelToken,
   String agentName = 'unknown',
   void Function()? onLongRunningStart,
   void Function()? onLongRunningEnd,
@@ -76,6 +78,7 @@ Tool<Map<String, dynamic>> createExecutePlanTool({
           approve: args['approve'] == true,
           additionalInstructions: _stringArg(args, 'additionalInstructions'),
           cancel: args['cancel'] == true,
+          cancelToken: cancelToken?.call(),
         );
         await logger.logToolCall(
           input: <String, dynamic>{

@@ -1,12 +1,17 @@
 /// Vertical-scale fitting for the SDS1000X-E analog channels.
 ///
-/// The 8-bit acquisition stores 25 ADC codes per vertical division and 256
-/// codes in total, so the ADC spans 10.24 divisions. This library contains the
-/// pure scale arithmetic and the stepwise fit routine that moves a channel's
-/// V/div (and, when necessary, its offset) until the captured waveform uses
-/// most of that range without touching both ADC rails. The oscilloscope is
-/// accessed through injected query and write callbacks, so the routine is
-/// testable without a device.
+/// The 8-bit acquisition stores 25 ADC codes per vertical division and spans
+/// 10.24 divisions, while the display shows eight divisions. The fit combines
+/// a coarse 1-2-5 step with a fine exact-value step. The default fit accepts
+/// 50-90 % of the visible eight-division range and targets 90 %; the ADC range
+/// is always used for clipping detection. The AI waveform tool fits against the
+/// full ADC range instead by passing [adcFullScaleDivisions] as
+/// `verticalDivisions`.
+///
+/// Every phase measures several times and uses the median, so noise and single
+/// outliers do not change the scale. The oscilloscope is accessed through
+/// injected query and write callbacks, so the routine is testable without a
+/// device.
 library;
 
 import 'dart:math' as math;
@@ -28,12 +33,51 @@ const double adcFullScaleDivisions =
 /// wave.
 const double minimumShapeAdcUsage = 0.5;
 
-/// Default upper limit for the fitted ADC usage.
+/// Default upper limit for a fit against the full ADC range.
 ///
-/// The stepwise fit chooses the finest 1-2-5 V/div step whose expected usage
-/// stays at or below this value, so the waveform uses as much of the ADC range
-/// as the scale grid allows while keeping a small headroom to both rails.
+/// The AI waveform tool uses this as its target so the waveform uses most of
+/// the ADC range while keeping a small headroom to both rails.
 const double maximumFitAdcUsage = 0.98;
+
+/// Lower utilization bound for a fit against the full ADC range.
+///
+/// The AI waveform tool refines signals that use less than this share of the
+/// ADC range; a waveform at 90 % or more already uses the 8-bit resolution
+/// well.
+const double minimumFitAdcUsage = 0.90;
+
+/// Number of vertical divisions on the SDS1000X-E display.
+///
+/// The ADC range (10.24 divisions) is larger than the visible range; clipping
+/// is therefore checked against the ADC range, not against this value.
+const double fitVerticalDivisions = 8;
+
+/// Share of the display range a fitted waveform should use.
+const double fitTargetUtilization = 0.90;
+
+/// Lower edge of the accepted utilization band.
+const double fitLowerThreshold = 0.50;
+
+/// Utilization below which the fit moves to a finer vertical scale.
+const double fitMinimumUtilization = 0.50;
+
+/// Utilization above which the fit moves to a coarser vertical scale.
+const double fitUpperThreshold = 0.90;
+
+/// Tolerance above [fitUpperThreshold] that absorbs measurement noise.
+///
+/// The fine step targets the upper edge of the accepted band, so a strict
+/// comparison would coarsen a correctly fitted 90 % signal after tiny noise.
+const double fitUtilizationTolerance = 0.005;
+
+/// Measurement repetitions per fitting phase; the median rejects outliers.
+const int fitMeasurementCount = 5;
+
+/// Maximum number of scale changes in one fit run.
+const int fitMaxScaleChanges = 3;
+
+/// Maximum peak voltage at the 1 MΩ input of the SDS1000X-E.
+const double maximumScopeInputVolts = 400;
 
 /// Smallest allowed vertical scale in volts per division.
 const double minimumVdiv = 0.0005;
@@ -52,6 +96,23 @@ double adcPeakToPeakVolts(double vdiv) => 2 * adcPeakVolts(vdiv);
 double adcUsageFraction({required double vpp, required double vdiv}) {
   if (!vpp.isFinite || !vdiv.isFinite || vpp <= 0 || vdiv <= 0) return 0;
   return vpp / adcPeakToPeakVolts(vdiv);
+}
+
+/// Fraction of the vertical display range used by [vpp] at [vdiv].
+double verticalUsageFraction({
+  required double vpp,
+  required double vdiv,
+  double verticalDivisions = fitVerticalDivisions,
+}) {
+  if (!vpp.isFinite ||
+      !vdiv.isFinite ||
+      vpp <= 0 ||
+      vdiv <= 0 ||
+      !verticalDivisions.isFinite ||
+      verticalDivisions <= 0) {
+    return 0;
+  }
+  return vpp / (verticalDivisions * vdiv);
 }
 
 /// ADC range assessment for one captured channel.
@@ -136,6 +197,15 @@ double? nextCoarserVdiv(double current) {
   return null;
 }
 
+/// Smallest 1-2-5 V/div value that is coarser than [current] and at least
+/// [minimum], or null at the upper limit.
+double? coarserVdivAtLeast(double current, double minimum) {
+  for (final step in verticalScaleGrid) {
+    if (step > current * (1 + 1e-9) && step >= minimum - 1e-12) return step;
+  }
+  return null;
+}
+
 /// 1-2-5 V/div values from [from] (exclusive) to [to] (inclusive).
 ///
 /// The returned steps are ordered in the direction of the move, so a coarser
@@ -175,6 +245,13 @@ double minimumVdivForOffset(double offsetVolts) {
   return maximumVdiv;
 }
 
+/// Largest vertical-position offset the SDS1000X-E accepts for [vdiv].
+double maximumOffsetForVdiv(double vdiv) {
+  if (!vdiv.isFinite || vdiv <= 0.1) return 2.0;
+  if (vdiv <= 1.0) return 20.0;
+  return 200.0;
+}
+
 /// One applied vertical-scale or offset correction.
 class VerticalScaleFitStep {
   const VerticalScaleFitStep({
@@ -190,8 +267,8 @@ class VerticalScaleFitStep {
   final double? from;
   final double? to;
 
-  /// Why the step was applied: `finer`, `coarser`, `adc_clipping`,
-  /// `offset_range` or `center_offset`.
+  /// Why the step was applied: `finer`, `coarser`, `fine_target`,
+  /// `fine_target_grid`, `adc_clipping`, `offset_range` or `center_offset`.
   final String reason;
 
   Map<String, dynamic> toMap() => <String, dynamic>{
@@ -215,6 +292,11 @@ class VerticalScaleFitResult {
     this.offsetVolts,
     this.vppVolts,
     this.adcUsagePercent,
+    this.verticalUsagePercent,
+    this.targetUtilizationPercent,
+    this.utilizationOptimal = false,
+    this.clipped = false,
+    this.scaleChanges = 0,
     this.atFinestSafeScale = false,
     this.steps = const <VerticalScaleFitStep>[],
     this.warnings = const <String>[],
@@ -232,7 +314,22 @@ class VerticalScaleFitResult {
   final double? vppVolts;
   final double? adcUsagePercent;
 
-  /// Whether no finer 1-2-5 V/div step keeps the signal inside the ADC range.
+  /// Share of the configured vertical range used by the fitted waveform.
+  final double? verticalUsagePercent;
+
+  /// Target share of the configured vertical range (90 % by default).
+  final double? targetUtilizationPercent;
+
+  /// Whether the fitted utilization is inside the optimal band.
+  final bool utilizationOptimal;
+
+  /// Whether the final capture still touches an ADC rail.
+  final bool clipped;
+
+  /// Number of V/div writes performed by the fit.
+  final int scaleChanges;
+
+  /// Whether no finer 1-2-5 V/div step keeps the signal inside the target.
   final bool atFinestSafeScale;
 
   final List<VerticalScaleFitStep> steps;
@@ -257,6 +354,11 @@ class VerticalScaleFitResult {
     'offsetVolts': offsetVolts,
     'vppVolts': vppVolts,
     'adcUsagePercent': adcUsagePercent,
+    'verticalUsagePercent': verticalUsagePercent,
+    'targetUtilizationPercent': targetUtilizationPercent,
+    'utilizationOptimal': utilizationOptimal,
+    'clipped': clipped,
+    'scaleChanges': scaleChanges,
     if (steps.isNotEmpty) 'steps': [for (final step in steps) step.toMap()],
     if (warnings.isNotEmpty) 'warnings': warnings,
     if (error != null) 'error': error,
@@ -266,27 +368,73 @@ class VerticalScaleFitResult {
 /// Settle time after a V/div or offset write before the next measurement.
 const Duration _scaleSettle = Duration(milliseconds: 400);
 
-/// Stepwise fit of the channel's vertical scale to the ADC range.
+/// Largest number of clipping/centering rounds in one stabilization pass.
+const int _stabilizeRounds = 8;
+
+/// Internal controlled failure; converted to a [VerticalScaleFitResult.error].
+class _FitFailure implements Exception {
+  const _FitFailure(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// One multi-sample measurement of the fitted channel.
+class _FitMeasurement {
+  const _FitMeasurement({
+    required this.vpp,
+    required this.maxVolts,
+    required this.minVolts,
+  });
+
+  /// Median of the valid peak-to-peak samples, or null without a signal.
+  final double? vpp;
+
+  final double? maxVolts;
+  final double? minVolts;
+
+  double? get center =>
+      maxVolts != null && minVolts != null ? (maxVolts! + minVolts!) / 2 : null;
+}
+
+/// Whether [usage] exceeds the accepted band, allowing for measurement noise.
+bool _aboveUpperThreshold(double usage, double upperThreshold) =>
+    usage > upperThreshold + fitUtilizationTolerance;
+
+/// Fits one channel's vertical scale to the configured vertical range.
 ///
 /// The routine:
-/// 1. reads the current V/div, offset and the channel's MAX, MIN and PKPK,
-/// 2. centers the signal with the channel offset when the offset limits the
-///    usable range,
-/// 3. steps the V/div one 1-2-5 step at a time; a finer step is applied while
-///    the expected ADC usage would stay at or below [maximumUsage], and a
-///    coarser step is applied when the signal touches both ADC rails.
+/// 1. reads the current V/div, offset and several MAX, MIN and PKPK
+///    measurements,
+/// 2. centralizes the signal with the channel offset and clears ADC clipping,
+/// 3. if the utilization is outside the hysteresis band, applies the next
+///    larger 1-2-5 step of `measuredVpp / (verticalDivisions * target)`,
+/// 4. re-measures and tries to set the exact computed value; the read-back
+///    decides whether the firmware accepted it, otherwise the next larger valid
+///    1-2-5 step is used,
+/// 5. validates the result and immediately coarsens a still-clipped signal.
 ///
-/// It never writes TDIV, so the timebase stays unchanged. A signal that uses
-/// less than [minimumUsage] of the ADC range at the finest reachable scale is
-/// reported in [VerticalScaleFitResult.warnings].
-Future<VerticalScaleFitResult> fitVerticalScaleToAdcRange({
+/// The routine never writes TDIV. A signal without a usable measurement is
+/// left unchanged; SCPI failures produce a controlled [error] result.
+///
+/// The default configuration accepts 50-90 % of the eight visible divisions
+/// and targets 90 %. Pass [adcFullScaleDivisions] and [maximumFitAdcUsage] to
+/// fit against the complete ADC range instead (used by the AI waveform tool).
+Future<VerticalScaleFitResult> fitVerticalScale({
   required String channel,
   required Future<String> Function(String command) query,
   required Future<void> Function(String command) write,
   Future<void> Function(Duration duration)? delay,
-  double maximumUsage = maximumFitAdcUsage,
-  double minimumUsage = minimumShapeAdcUsage,
-  int maxAdjustments = 20,
+  double verticalDivisions = fitVerticalDivisions,
+  double targetUtilization = fitTargetUtilization,
+  double lowerThreshold = fitLowerThreshold,
+  double minimumUtilization = fitMinimumUtilization,
+  double upperThreshold = fitUpperThreshold,
+  int measurementCount = fitMeasurementCount,
+  int maxScaleChanges = fitMaxScaleChanges,
+  double maximumInputVolts = maximumScopeInputVolts,
 }) async {
   final normalized = _normalizeChannel(channel);
   if (normalized == null) {
@@ -298,6 +446,26 @@ Future<VerticalScaleFitResult> fitVerticalScaleToAdcRange({
       error: 'Choose a channel between ch1 and ch4.',
     );
   }
+  final parameterError = _validateParameters(
+    verticalDivisions: verticalDivisions,
+    targetUtilization: targetUtilization,
+    lowerThreshold: lowerThreshold,
+    minimumUtilization: minimumUtilization,
+    upperThreshold: upperThreshold,
+    measurementCount: measurementCount,
+    maxScaleChanges: maxScaleChanges,
+    maximumInputVolts: maximumInputVolts,
+  );
+  if (parameterError != null) {
+    return VerticalScaleFitResult(
+      channel: normalized,
+      changed: false,
+      signalDetected: false,
+      adcUsageReliable: false,
+      error: parameterError,
+    );
+  }
+
   final number = int.parse(normalized.substring(2));
   final wait = delay ?? (Duration duration) => Future<void>.delayed(duration);
   final steps = <VerticalScaleFitStep>[];
@@ -305,295 +473,567 @@ Future<VerticalScaleFitResult> fitVerticalScaleToAdcRange({
 
   Future<void> pause() => wait(_scaleSettle);
 
-  Future<_PavaSnapshot?> readPava() async {
-    try {
-      final maxRaw = await query('C$number:PAVA? MAX');
-      final minRaw = await query('C$number:PAVA? MIN');
-      final ppRaw = await query('C$number:PAVA? PKPK');
-      final max = _lastNumber(maxRaw);
-      final min = _lastNumber(minRaw);
-      final pkpk = _lastNumber(ppRaw);
-      if (max == null && min == null && pkpk == null) return null;
-      return _PavaSnapshot(max: max, min: min, pkpk: pkpk);
-    } on Object {
-      return null;
-    }
-  }
-
   double? previousVdiv;
   double? previousOffset;
-  try {
-    previousVdiv = _lastNumber(await query('C$number:VDIV?'));
-    previousOffset = _lastNumber(await query('C$number:OFST?'));
-  } on Object catch (error) {
-    return VerticalScaleFitResult(
-      channel: normalized,
-      changed: false,
-      signalDetected: false,
-      adcUsageReliable: false,
-      error:
-          'The vertical settings of $normalized could not be read '
-          '($error).',
-    );
-  }
-  if (previousVdiv == null || !previousVdiv.isFinite || previousVdiv <= 0) {
-    return VerticalScaleFitResult(
-      channel: normalized,
-      changed: false,
-      signalDetected: false,
-      adcUsageReliable: false,
-      error:
-          'The oscilloscope did not report a valid vertical scale for '
-          '$normalized.',
-    );
-  }
-
-  var vdiv = previousVdiv.clamp(minimumVdiv, maximumVdiv).toDouble();
-  var offset = previousOffset != null && previousOffset.isFinite
-      ? previousOffset
-      : 0.0;
+  var vdiv = 0.0;
+  var offset = 0.0;
   var changed = false;
   var signalDetected = false;
+  var scaleChanges = 0;
+  var adjustments = 0;
 
-  var snapshot = await readPava();
-  if (snapshot == null) {
-    return VerticalScaleFitResult(
-      channel: normalized,
-      changed: false,
-      signalDetected: false,
-      adcUsageReliable: false,
-      previousVdiv: previousVdiv,
-      vdiv: vdiv,
-      previousOffsetVolts: previousOffset,
-      offsetVolts: offset,
-      error:
-          'The oscilloscope did not return a measurement for $normalized. '
-          'Check that the channel is displayed and the acquisition is '
-          'running.',
-    );
+  Future<double> readVdiv() async {
+    double? value;
+    try {
+      value = _lastNumber(await query('C$number:VDIV?'));
+    } on Object catch (error) {
+      throw _FitFailure(
+        'The vertical scale of $normalized could not be read ($error).',
+      );
+    }
+    if (value == null || !value.isFinite || value <= 0) {
+      throw _FitFailure(
+        'The oscilloscope did not report a valid vertical scale for '
+        '$normalized.',
+      );
+    }
+    return value;
   }
 
-  for (var adjustment = 0; adjustment < maxAdjustments; adjustment++) {
-    snapshot = await readPava();
-    if (snapshot == null) {
-      warnings.add(
-        'The oscilloscope stopped returning measurements for $normalized.',
-      );
-      break;
+  Future<void> writeCommand(String command, String action) async {
+    try {
+      await write(command);
+    } on Object catch (error) {
+      throw _FitFailure('$action failed ($error).');
     }
-    final maxVolts = snapshot.max;
-    final minVolts = snapshot.min;
-    final vpp = snapshot.pkpk;
-    signalDetected = vpp != null && vpp > 0;
+  }
 
-    final touchesBothRails = _touchesBothAdcRails(
-      maxVolts,
-      minVolts,
-      vdiv,
-      offset,
+  Future<void> applyVdiv(double value, String reason) async {
+    final requested = value.clamp(minimumVdiv, maximumVdiv).toDouble();
+    final from = vdiv;
+    await writeCommand(
+      'C$number:VDIV ${_formatScpiNumber(requested)}V',
+      'Setting the vertical scale of $normalized',
     );
-    if (touchesBothRails) {
-      final coarser = nextCoarserVdiv(vdiv);
-      if (coarser == null) {
-        warnings.add(
-          'The signal still touches both ADC rails at the coarsest '
-          'vertical scale.',
+    await pause();
+    final actual = await readVdiv();
+    steps.add(
+      VerticalScaleFitStep(
+        kind: 'vdiv',
+        from: from,
+        to: actual,
+        reason: reason,
+      ),
+    );
+    vdiv = actual;
+    changed = true;
+    scaleChanges++;
+  }
+
+  /// Writes an intermediate V/div and verifies that the firmware accepted it.
+  ///
+  /// When the read-back differs, the next larger 1-2-5 step is applied so the
+  /// result never becomes finer than the requested safe value.
+  Future<void> applyExactVdiv(double value, String reason) async {
+    final requested = value.clamp(minimumVdiv, maximumVdiv).toDouble();
+    final from = vdiv;
+    await writeCommand(
+      'C$number:VDIV ${_formatScpiNumber(requested)}V',
+      'Setting the vertical scale of $normalized',
+    );
+    await pause();
+    var actual = await readVdiv();
+    final accepted =
+        (actual - requested).abs() <= math.max(1e-12, requested.abs() * 0.01);
+    var stepReason = reason;
+    if (!accepted) {
+      final fallback = niceVdivStep(requested);
+      if (fallback > actual * (1 + 1e-9)) {
+        await writeCommand(
+          'C$number:VDIV ${_formatScpiNumber(fallback)}V',
+          'Setting the vertical scale of $normalized',
         );
-        break;
+        await pause();
+        actual = await readVdiv();
       }
-      await write('C$number:VDIV ${_formatScpiNumber(coarser)}V');
+      stepReason = '${reason}_grid';
+    }
+    final moved = (actual - from).abs() > from * 1e-9;
+    if (moved) {
       steps.add(
         VerticalScaleFitStep(
           kind: 'vdiv',
-          from: vdiv,
-          to: coarser,
-          reason: 'adc_clipping',
+          from: from,
+          to: actual,
+          reason: stepReason,
         ),
       );
-      vdiv = coarser;
       changed = true;
-      await pause();
-      continue;
     }
+    vdiv = actual;
+    scaleChanges++;
+  }
 
-    // Center the signal when the DC offset would push one side near a rail.
-    double center = 0;
-    if (maxVolts != null && minVolts != null && maxVolts >= minVolts) {
-      center = (maxVolts + minVolts) / 2;
-      final desiredOffset = -center;
-      final allowedVdiv = minimumVdivForOffset(center);
-      if (vdiv < allowedVdiv) {
+  Future<void> applyOffset(double value, String reason) async {
+    final from = offset;
+    await writeCommand(
+      'C$number:OFST ${_formatScpiNumber(value)}V',
+      'Setting the vertical position of $normalized',
+    );
+    await pause();
+    double actual;
+    try {
+      actual = _lastNumber(await query('C$number:OFST?')) ?? value;
+    } on Object catch (error) {
+      throw _FitFailure(
+        'The vertical position of $normalized could not be read back '
+        '($error).',
+      );
+    }
+    steps.add(
+      VerticalScaleFitStep(
+        kind: 'offset',
+        from: from,
+        to: actual,
+        reason: reason,
+      ),
+    );
+    offset = actual;
+    changed = true;
+  }
+
+  Future<_FitMeasurement> measure() async {
+    final vppValues = <double>[];
+    var queryFailures = 0;
+    for (var sample = 0; sample < measurementCount; sample++) {
+      try {
+        final raw = await query('C$number:PAVA? PKPK');
+        final value = _lastNumber(raw);
+        if (value != null && value.isFinite && value > 0) {
+          vppValues.add(value);
+        }
+      } on Object {
+        queryFailures++;
+      }
+    }
+    double? maxVolts;
+    double? minVolts;
+    try {
+      maxVolts = _lastNumber(await query('C$number:PAVA? MAX'));
+    } on Object {
+      queryFailures++;
+    }
+    try {
+      minVolts = _lastNumber(await query('C$number:PAVA? MIN'));
+    } on Object {
+      queryFailures++;
+    }
+    if (vppValues.isEmpty && queryFailures > 0) {
+      throw _FitFailure(
+        'The oscilloscope did not answer the measurement queries for '
+        '$normalized.',
+      );
+    }
+    return _FitMeasurement(
+      vpp: vppValues.isEmpty ? null : _median(vppValues),
+      maxVolts: maxVolts,
+      minVolts: minVolts,
+    );
+  }
+
+  bool atUpperRail(_FitMeasurement measurement) {
+    if (measurement.maxVolts == null) return false;
+    final codeVolts = vdiv / adcCodesPerDivision;
+    final upperRail = adcFullScaleCodes * codeVolts - offset;
+    return measurement.maxVolts! >= upperRail - 1.5 * codeVolts;
+  }
+
+  bool atLowerRail(_FitMeasurement measurement) {
+    if (measurement.minVolts == null) return false;
+    final codeVolts = vdiv / adcCodesPerDivision;
+    final lowerRail = -adcFullScaleCodes * codeVolts - offset;
+    return measurement.minVolts! <= lowerRail + 1.5 * codeVolts;
+  }
+
+  bool isClipped(_FitMeasurement measurement) =>
+      atUpperRail(measurement) || atLowerRail(measurement);
+
+  double? utilizationOf(_FitMeasurement measurement) => measurement.vpp == null
+      ? null
+      : verticalUsageFraction(
+          vpp: measurement.vpp!,
+          vdiv: vdiv,
+          verticalDivisions: verticalDivisions,
+        );
+
+  /// Target V/div from the representative amplitude and the offset limit.
+  double targetVdivFor(_FitMeasurement measurement) {
+    final target = measurement.vpp! / (verticalDivisions * targetUtilization);
+    final offsetLimit = minimumVdivForOffset(measurement.center ?? 0);
+    return math
+        .max(target, offsetLimit)
+        .clamp(minimumVdiv, maximumVdiv)
+        .toDouble();
+  }
+
+  void ensurePlausible(_FitMeasurement measurement) {
+    final vpp = measurement.vpp;
+    if (vpp == null) return;
+    final maxVolts = measurement.maxVolts?.abs();
+    final minVolts = measurement.minVolts?.abs();
+    if (vpp > maximumInputVolts ||
+        (maxVolts != null && maxVolts > maximumInputVolts) ||
+        (minVolts != null && minVolts > maximumInputVolts)) {
+      throw _FitFailure(
+        'The measurement of $normalized is outside the plausible range; the '
+        'vertical scale was not changed.',
+      );
+    }
+  }
+
+  /// Clears clipping and centers the signal without ever choosing a finer
+  /// scale while a rail is touched.
+  Future<_FitMeasurement> stabilize(_FitMeasurement current) async {
+    var measurement = current;
+    for (var round = 0; round < _stabilizeRounds; round++) {
+      if (measurement.vpp == null) return measurement;
+      final upper = atUpperRail(measurement);
+      final lower = atLowerRail(measurement);
+      if (upper || lower) {
+        final center = measurement.center;
+        final canCenter =
+            center != null &&
+            !(upper && lower) &&
+            vdiv >= minimumVdivForOffset(center) &&
+            ((-center - offset).abs() > 0.2 * vdiv);
+        if (canCenter) {
+          await applyOffset(-center, 'center_offset');
+          measurement = await measure();
+          continue;
+        }
         final coarser = nextCoarserVdiv(vdiv);
         if (coarser == null) {
           warnings.add(
-            'The DC offset of ${_formatVolts(center)} limits the vertical '
-            'scale to ${_formatVdiv(allowedVdiv)} V/div.',
+            'The signal still touches an ADC rail at the coarsest vertical '
+            'scale.',
           );
-        } else {
-          await write('C$number:VDIV ${_formatScpiNumber(coarser)}V');
-          steps.add(
-            VerticalScaleFitStep(
-              kind: 'vdiv',
-              from: vdiv,
-              to: coarser,
-              reason: 'offset_range',
-            ),
-          );
-          vdiv = coarser;
-          changed = true;
-          await pause();
-          continue;
+          return measurement;
         }
-      } else if ((desiredOffset - offset).abs() > 0.2 * vdiv) {
-        await write('C$number:OFST ${_formatScpiNumber(desiredOffset)}V');
-        steps.add(
-          VerticalScaleFitStep(
-            kind: 'offset',
-            from: offset,
-            to: desiredOffset,
-            reason: 'center_offset',
-          ),
-        );
-        offset = desiredOffset;
-        changed = true;
-        await pause();
+        await applyVdiv(coarser, 'adc_clipping');
+        measurement = await measure();
         continue;
       }
-    }
 
-    if (vpp == null || vpp <= 0) {
-      // The signal may be too small for the current scale. Step down until it
-      // becomes measurable or the finest scale is reached.
-      final finer = nextFinerVdiv(vdiv);
-      if (finer == null) {
-        warnings.add(
-          'No measurable signal was found on $normalized, even at the finest '
-          'vertical scale.',
-        );
-        break;
-      }
-      await write('C$number:VDIV ${_formatScpiNumber(finer)}V');
-      steps.add(
-        VerticalScaleFitStep(
-          kind: 'vdiv',
-          from: vdiv,
-          to: finer,
-          reason: 'finer',
-        ),
-      );
-      vdiv = finer;
-      changed = true;
-      await pause();
-      continue;
-    }
-
-    final usage = adcUsageFraction(vpp: vpp, vdiv: vdiv);
-    if (usage > maximumUsage) {
-      final coarser = nextCoarserVdiv(vdiv);
-      if (coarser == null) {
-        warnings.add(
-          'The signal uses ${(usage * 100).toStringAsFixed(1)} % of the ADC '
-          'range even at the coarsest vertical scale.',
-        );
-        break;
-      }
-      await write('C$number:VDIV ${_formatScpiNumber(coarser)}V');
-      steps.add(
-        VerticalScaleFitStep(
-          kind: 'vdiv',
-          from: vdiv,
-          to: coarser,
-          reason: 'coarser',
-        ),
-      );
-      vdiv = coarser;
-      changed = true;
-      await pause();
-      continue;
-    }
-
-    final finer = nextFinerVdiv(vdiv);
-    if (finer != null) {
-      final predictedUsage = adcUsageFraction(vpp: vpp, vdiv: finer);
-      final allowedFiner = finer >= minimumVdivForOffset(center);
-      if (predictedUsage <= maximumUsage && allowedFiner) {
-        await write('C$number:VDIV ${_formatScpiNumber(finer)}V');
-        steps.add(
-          VerticalScaleFitStep(
-            kind: 'vdiv',
-            from: vdiv,
-            to: finer,
-            reason: 'finer',
-          ),
-        );
-        vdiv = finer;
-        changed = true;
-        await pause();
+      final center = measurement.center;
+      if (center == null) return measurement;
+      final offsetLimit = minimumVdivForOffset(center);
+      if (vdiv < offsetLimit) {
+        final coarser = coarserVdivAtLeast(vdiv, offsetLimit);
+        if (coarser == null) {
+          warnings.add(
+            'The DC offset of ${_formatVolts(center)} limits the vertical '
+            'scale to ${_formatVdiv(offsetLimit)} V/div.',
+          );
+          return measurement;
+        }
+        await applyVdiv(coarser, 'offset_range');
+        measurement = await measure();
         continue;
       }
-      if (!allowedFiner) {
-        warnings.add(
-          'The DC offset limits the vertical scale to '
-          '${_formatVdiv(minimumVdivForOffset(center))} V/div.',
-        );
+      final desiredOffset = -center;
+      if ((desiredOffset - offset).abs() > 0.2 * vdiv &&
+          desiredOffset.abs() <= maximumOffsetForVdiv(vdiv) + 1e-9) {
+        await applyOffset(desiredOffset, 'center_offset');
+        measurement = await measure();
+        continue;
       }
+      return measurement;
     }
-    break;
+    return measurement;
   }
 
-  // Read back the actual settings; the scope may round a written value.
   try {
-    vdiv = _lastNumber(await query('C$number:VDIV?')) ?? vdiv;
-    offset = _lastNumber(await query('C$number:OFST?')) ?? offset;
-  } on Object {
-    // Keep the values the routine last set.
-  }
-  final finalSnapshot = await readPava();
-  final finalVpp = finalSnapshot?.pkpk;
-  final finalUsage = finalVpp != null && finalVpp > 0
-      ? adcUsageFraction(vpp: finalVpp, vdiv: vdiv)
-      : 0.0;
-  final reliable = finalUsage >= minimumUsage;
+    previousVdiv = await readVdiv();
+    try {
+      previousOffset = _lastNumber(await query('C$number:OFST?'));
+    } on Object catch (error) {
+      throw _FitFailure(
+        'The vertical position of $normalized could not be read ($error).',
+      );
+    }
+    if (previousOffset == null ||
+        !previousOffset.isFinite ||
+        previousOffset.abs() > maximumScopeInputVolts) {
+      throw _FitFailure(
+        'The oscilloscope did not report a valid vertical position for '
+        '$normalized.',
+      );
+    }
 
-  final finerAfter = nextFinerVdiv(vdiv);
-  final nextFinerUsage = finalVpp != null && finalVpp > 0 && finerAfter != null
-      ? adcUsageFraction(vpp: finalVpp, vdiv: finerAfter)
+    vdiv = previousVdiv.clamp(minimumVdiv, maximumVdiv).toDouble();
+    offset = previousOffset;
+
+    var measurement = await measure();
+    signalDetected = measurement.vpp != null && measurement.vpp! > 0;
+    if (!signalDetected) {
+      warnings.add(
+        'No measurable signal was found on $normalized; the vertical scale '
+        'was not changed.',
+      );
+      return _buildResult(
+        channel: normalized,
+        changed: changed,
+        signalDetected: signalDetected,
+        previousVdiv: previousVdiv,
+        previousOffset: previousOffset,
+        vdiv: vdiv,
+        offset: offset,
+        measurement: measurement,
+        verticalDivisions: verticalDivisions,
+        targetUtilization: targetUtilization,
+        lowerThreshold: lowerThreshold,
+        minimumUtilization: minimumUtilization,
+        upperThreshold: upperThreshold,
+        steps: steps,
+        warnings: warnings,
+        scaleChanges: scaleChanges,
+        reportMissingMeasurement: false,
+      );
+    }
+    ensurePlausible(measurement);
+
+    // Phase 1: clear clipping and center the signal.
+    measurement = await stabilize(measurement);
+    ensurePlausible(measurement);
+
+    // Phases 2 and 3: coarse 1-2-5 step plus verified fine step, but only
+    // when the utilization leaves the hysteresis band.
+    final initialUsage = utilizationOf(measurement);
+    if (!isClipped(measurement) &&
+        initialUsage != null &&
+        (initialUsage < minimumUtilization ||
+            _aboveUpperThreshold(initialUsage, upperThreshold))) {
+      final target = targetVdivFor(measurement);
+      var coarse = niceVdivStep(target);
+      if (_aboveUpperThreshold(initialUsage, upperThreshold) &&
+          coarse <= vdiv * (1 + 1e-9)) {
+        coarse = nextCoarserVdiv(vdiv) ?? coarse;
+      }
+      final differs = (coarse - vdiv).abs() > vdiv * 1e-9;
+      if (differs && adjustments < maxScaleChanges) {
+        await applyVdiv(coarse, coarse < vdiv ? 'finer' : 'coarser');
+        adjustments++;
+        measurement = await stabilize(await measure());
+        ensurePlausible(measurement);
+      }
+
+      final freshUsage = utilizationOf(measurement);
+      if (!isClipped(measurement) &&
+          freshUsage != null &&
+          freshUsage < targetUtilization &&
+          adjustments < maxScaleChanges) {
+        final fineTarget = targetVdivFor(measurement);
+        final center = measurement.center ?? 0;
+        final allowed = fineTarget >= minimumVdivForOffset(center) - 1e-12;
+        if (fineTarget < vdiv * (1 - 1e-6) && allowed) {
+          await applyExactVdiv(fineTarget, 'fine_target');
+          adjustments++;
+          measurement = await stabilize(await measure());
+          ensurePlausible(measurement);
+        }
+      }
+    }
+
+    // Phase 4: validate. A still overdriven signal is coarsened immediately.
+    final validationUsage = utilizationOf(measurement);
+    if (!isClipped(measurement) &&
+        validationUsage != null &&
+        _aboveUpperThreshold(validationUsage, upperThreshold) &&
+        adjustments < maxScaleChanges) {
+      final target = targetVdivFor(measurement);
+      var coarse = nextCoarserVdiv(vdiv) ?? target;
+      final gridTarget = niceVdivStep(target);
+      if (gridTarget > coarse) coarse = gridTarget;
+      if (coarse > vdiv * (1 + 1e-9)) {
+        await applyVdiv(coarse, 'coarser');
+        adjustments++;
+        measurement = await stabilize(await measure());
+        ensurePlausible(measurement);
+      }
+    }
+
+    return _buildResult(
+      channel: normalized,
+      changed: changed,
+      signalDetected: signalDetected,
+      previousVdiv: previousVdiv,
+      previousOffset: previousOffset,
+      vdiv: vdiv,
+      offset: offset,
+      measurement: measurement,
+      verticalDivisions: verticalDivisions,
+      targetUtilization: targetUtilization,
+      lowerThreshold: lowerThreshold,
+      minimumUtilization: minimumUtilization,
+      upperThreshold: upperThreshold,
+      steps: steps,
+      warnings: warnings,
+      scaleChanges: scaleChanges,
+    );
+  } on _FitFailure catch (failure) {
+    return VerticalScaleFitResult(
+      channel: normalized,
+      changed: changed,
+      signalDetected: signalDetected,
+      adcUsageReliable: false,
+      previousVdiv: previousVdiv,
+      vdiv: vdiv > 0 ? vdiv : previousVdiv,
+      previousOffsetVolts: previousOffset,
+      offsetVolts: offset,
+      scaleChanges: scaleChanges,
+      steps: List<VerticalScaleFitStep>.unmodifiable(steps),
+      warnings: List<String>.unmodifiable(warnings),
+      error: failure.message,
+    );
+  } on Object catch (error) {
+    return VerticalScaleFitResult(
+      channel: normalized,
+      changed: changed,
+      signalDetected: signalDetected,
+      adcUsageReliable: false,
+      previousVdiv: previousVdiv,
+      vdiv: vdiv > 0 ? vdiv : previousVdiv,
+      previousOffsetVolts: previousOffset,
+      offsetVolts: offset,
+      scaleChanges: scaleChanges,
+      steps: List<VerticalScaleFitStep>.unmodifiable(steps),
+      warnings: List<String>.unmodifiable(warnings),
+      error: 'The vertical-scale fit for $normalized failed ($error).',
+    );
+  }
+}
+
+VerticalScaleFitResult _buildResult({
+  required String channel,
+  required bool changed,
+  required bool signalDetected,
+  required double? previousVdiv,
+  required double? previousOffset,
+  required double vdiv,
+  required double offset,
+  required _FitMeasurement measurement,
+  required double verticalDivisions,
+  required double targetUtilization,
+  required double lowerThreshold,
+  required double minimumUtilization,
+  required double upperThreshold,
+  required List<VerticalScaleFitStep> steps,
+  required List<String> warnings,
+  required int scaleChanges,
+  bool reportMissingMeasurement = true,
+}) {
+  final usage = measurement.vpp == null
+      ? null
+      : verticalUsageFraction(
+          vpp: measurement.vpp!,
+          vdiv: vdiv,
+          verticalDivisions: verticalDivisions,
+        );
+  final adcUsage = measurement.vpp == null
+      ? null
+      : adcUsageFraction(vpp: measurement.vpp!, vdiv: vdiv);
+  final reliable = adcUsage != null && adcUsage >= minimumShapeAdcUsage;
+  final optimal =
+      usage != null &&
+      usage >= lowerThreshold &&
+      !_aboveUpperThreshold(usage, upperThreshold);
+
+  final codeVolts = vdiv.isFinite && vdiv > 0
+      ? vdiv / adcCodesPerDivision
       : null;
-  final finalCenter = finalSnapshot?.max != null && finalSnapshot?.min != null
-      ? (finalSnapshot!.max! + finalSnapshot.min!) / 2
-      : 0.0;
-  final offsetBlocked =
-      finerAfter != null && finerAfter < minimumVdivForOffset(finalCenter);
+  final upperRail = codeVolts == null
+      ? null
+      : adcFullScaleCodes * codeVolts - offset;
+  final lowerRail = codeVolts == null
+      ? null
+      : -adcFullScaleCodes * codeVolts - offset;
+  final clipped =
+      (measurement.maxVolts != null &&
+          upperRail != null &&
+          measurement.maxVolts! >= upperRail - 1.5 * codeVolts!) ||
+      (measurement.minVolts != null &&
+          lowerRail != null &&
+          measurement.minVolts! <= lowerRail + 1.5 * codeVolts!);
+
+  final finer = nextFinerVdiv(vdiv);
+  final nextUsage = finer != null && measurement.vpp != null
+      ? verticalUsageFraction(
+          vpp: measurement.vpp!,
+          vdiv: finer,
+          verticalDivisions: verticalDivisions,
+        )
+      : null;
+  final center = measurement.center ?? 0;
+  final offsetBlocked = finer != null && finer < minimumVdivForOffset(center);
   final atFinestSafeScale =
-      finerAfter == null ||
-      nextFinerUsage == null ||
-      nextFinerUsage > maximumUsage ||
+      finer == null ||
+      nextUsage == null ||
+      _aboveUpperThreshold(nextUsage, upperThreshold) ||
       offsetBlocked;
 
-  if (reliable && atFinestSafeScale) {
-    warnings.add(
-      'The fitted V/div is the finest 1-2-5 step that keeps the signal inside '
-      'the ADC range; a finer step would exceed the range or the offset '
-      'limit.',
-    );
-  }
-
-  if (!reliable && finalVpp != null && finalVpp > 0) {
-    final message =
-        'The waveform uses only ${(finalUsage * 100).toStringAsFixed(1)} % of '
-        'the ADC range at ${_formatVdiv(vdiv)} V/div; a shape conclusion is '
-        'not reliable.';
-    if (!warnings.contains(message)) warnings.add(message);
-  }
-  if (changed && !reliable) {
-    warnings.add(
-      'The vertical scale was adjusted but the ADC usage is still below the '
-      'reliable threshold.',
-    );
+  if (usage == null) {
+    if (reportMissingMeasurement) {
+      warnings.add(
+        'The oscilloscope did not return a usable measurement for $channel.',
+      );
+    }
+  } else {
+    if (measurement.maxVolts == null || measurement.minVolts == null) {
+      warnings.add(
+        'The peak values of $channel could not be read; clipping detection '
+        'was limited.',
+      );
+    }
+    if (clipped) {
+      warnings.add(
+        'The signal still touches an ADC rail at ${_formatVdiv(vdiv)} V/div.',
+      );
+    }
+    if (usage < minimumUtilization) {
+      warnings.add(
+        'The waveform uses only ${(usage * 100).toStringAsFixed(1)} % of the '
+        'vertical display range at ${_formatVdiv(vdiv)} V/div; no finer safe '
+        '1-2-5 step was available.',
+      );
+    } else if (_aboveUpperThreshold(usage, upperThreshold)) {
+      warnings.add(
+        'The waveform uses ${(usage * 100).toStringAsFixed(1)} % of the '
+        'vertical display range at ${_formatVdiv(vdiv)} V/div, above the '
+        'target; the vertical scale was not changed further.',
+      );
+    }
+    if (offsetBlocked && usage < targetUtilization) {
+      warnings.add(
+        'The DC offset of ${_formatVolts(center)} V limits the vertical scale '
+        'to ${_formatVdiv(minimumVdivForOffset(center))} V/div.',
+      );
+    }
+    if (!reliable) {
+      warnings.add(
+        'The waveform uses only ${(adcUsage! * 100).toStringAsFixed(1)} % of '
+        'the ADC range; a shape conclusion is not reliable.',
+      );
+    } else if (atFinestSafeScale) {
+      warnings.add(
+        'The fitted V/div is the finest 1-2-5 step that keeps the signal '
+        'inside the target range; a finer step would exceed the range or the '
+        'offset limit.',
+      );
+    }
   }
 
   return VerticalScaleFitResult(
-    channel: normalized,
+    channel: channel,
     changed: changed,
     signalDetected: signalDetected,
     adcUsageReliable: reliable,
@@ -601,44 +1041,77 @@ Future<VerticalScaleFitResult> fitVerticalScaleToAdcRange({
     vdiv: vdiv,
     previousOffsetVolts: previousOffset,
     offsetVolts: offset,
-    vppVolts: finalVpp,
-    adcUsagePercent: finalVpp != null ? finalUsage * 100 : null,
+    vppVolts: measurement.vpp,
+    adcUsagePercent: adcUsage == null ? null : adcUsage * 100,
+    verticalUsagePercent: usage == null ? null : usage * 100,
+    targetUtilizationPercent: targetUtilization * 100,
+    utilizationOptimal: optimal,
+    clipped: clipped,
+    scaleChanges: scaleChanges,
     atFinestSafeScale: atFinestSafeScale,
     steps: List<VerticalScaleFitStep>.unmodifiable(steps),
     warnings: List<String>.unmodifiable(warnings),
   );
 }
 
-class _PavaSnapshot {
-  const _PavaSnapshot({this.max, this.min, this.pkpk});
-
-  final double? max;
-  final double? min;
-  final double? pkpk;
-}
-
-/// Whether the waveform touches the upper and the lower ADC rail.
-///
-/// A real capture cannot exceed the rails; the one-code tolerance accounts for
-/// the code-to-volt conversion at the upper rail (code 127 versus the nominal
-/// 128-code full scale).
-bool _touchesBothAdcRails(
-  double? maxVolts,
-  double? minVolts,
-  double vdiv,
-  double offset,
-) {
-  if (maxVolts == null || minVolts == null) return false;
-  final codeVolts = vdiv / adcCodesPerDivision;
-  final upperRail = adcFullScaleCodes * codeVolts - offset;
-  final lowerRail = -adcFullScaleCodes * codeVolts - offset;
-  return maxVolts >= upperRail - 1.5 * codeVolts &&
-      minVolts <= lowerRail + 1.5 * codeVolts;
+String? _validateParameters({
+  required double verticalDivisions,
+  required double targetUtilization,
+  required double lowerThreshold,
+  required double minimumUtilization,
+  required double upperThreshold,
+  required int measurementCount,
+  required int maxScaleChanges,
+  required double maximumInputVolts,
+}) {
+  if (!verticalDivisions.isFinite || verticalDivisions <= 0) {
+    return 'The vertical range for the fit must be positive.';
+  }
+  if (!targetUtilization.isFinite ||
+      targetUtilization <= 0 ||
+      targetUtilization > 1) {
+    return 'The target utilization must be between 0 and 1.';
+  }
+  if (!upperThreshold.isFinite ||
+      upperThreshold <= 0 ||
+      upperThreshold > 1 ||
+      targetUtilization > upperThreshold) {
+    return 'The upper utilization threshold must be at least the target.';
+  }
+  if (!minimumUtilization.isFinite ||
+      minimumUtilization < 0 ||
+      minimumUtilization > targetUtilization) {
+    return 'The minimum utilization must not exceed the target.';
+  }
+  if (!lowerThreshold.isFinite ||
+      lowerThreshold < 0 ||
+      lowerThreshold > targetUtilization) {
+    return 'The lower threshold must not exceed the target.';
+  }
+  if (measurementCount < 1) {
+    return 'At least one measurement is required.';
+  }
+  if (maxScaleChanges < 0) {
+    return 'The number of scale changes must not be negative.';
+  }
+  if (!maximumInputVolts.isFinite || maximumInputVolts <= 0) {
+    return 'The maximum input voltage must be positive.';
+  }
+  return null;
 }
 
 String? _normalizeChannel(String channel) {
   final value = channel.trim().toLowerCase();
   return const {'ch1', 'ch2', 'ch3', 'ch4'}.contains(value) ? value : null;
+}
+
+/// Median of [values]; rejects single outliers when samples are repeated.
+double _median(List<double> values) {
+  final sorted = List<double>.of(values)..sort();
+  final middle = sorted.length ~/ 2;
+  return sorted.length.isOdd
+      ? sorted[middle]
+      : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 /// Extracts the last finite number from a scope response.

@@ -26,11 +26,13 @@ Tool<Map<String, dynamic>> createFitVerticalScaleTool({
     name: 'fit_vertical_scale',
     description:
         'Fits the vertical scale of one acquired channel to the ADC range '
-        'before a waveform-shape conclusion. It steps the channel V/div one '
-        '1-2-5 step at a time (and, when needed, the offset) until the '
-        'waveform uses most of the ADC range without touching both ADC rails, '
-        'then re-acquires and returns the fresh measurements. It never '
-        'changes the timebase, trigger or acquisition mode. Use it whenever '
+        'before a waveform-shape conclusion. It measures the channel several '
+        'times, applies a coarse 1-2-5 step (and, when needed, the offset), '
+        'then tries the exact intermediate V/div and verifies the read-back '
+        'until the waveform uses most of the ADC range without touching the '
+        'ADC rails. It then re-acquires and returns the fresh measurements. '
+        'It never changes the timebase, trigger or acquisition mode. Use it '
+        'whenever '
         'the current capture uses too little of the ADC range (a quantised '
         'sine can look like a square wave) and for every measurement that '
         'must keep the current timebase. Use Auto Setup (ASET) instead only '

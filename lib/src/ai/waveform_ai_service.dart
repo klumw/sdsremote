@@ -4,6 +4,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
+import '../instrument/scope_run_state.dart';
 import '../macro/macro_measurement_runner.dart';
 import 'agents/waveform_agent.dart';
 import 'cancellation.dart';
@@ -30,6 +31,12 @@ import 'tools/waveform_fault_tool.dart';
 import 'tools/waveform_history_tool.dart';
 import 'tools/waveform_report_tool.dart';
 import 'tools/waveform_summary_tool.dart';
+
+/// PlannerAgent routing switch for the Waveform Agent.
+///
+/// The normal planner-first routing is enabled. Set this to `false` only to
+/// test the macro-backed audio measurement path without the PlannerAgent.
+const bool plannerEnabledForAudioMacroTest = true;
 
 /// Streaming service for the Waveform AI assistant.
 ///
@@ -84,6 +91,7 @@ class WaveformAiService {
     MacroMeasurementRunner? macroMeasurementRunner,
     DeviceCommandReferenceReader? readDeviceCommandReference,
     MacroOscilloscopeStatusReader? macroOscilloscopeStatus,
+    ScopeRunStateProvider? ensureScopeRunning,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
     VerticalScaleFitProvider? fitVerticalScale,
@@ -127,6 +135,7 @@ class WaveformAiService {
         macroMeasurementRunner: macroMeasurementRunner,
         readDeviceCommandReference: readDeviceCommandReference,
         macroOscilloscopeStatus: macroOscilloscopeStatus,
+        ensureScopeRunning: ensureScopeRunning,
         digitalMeasurement: digitalMeasurement,
         digitalFrequencySeries: digitalFrequencySeries,
         fitVerticalScale: fitVerticalScale,
@@ -134,14 +143,15 @@ class WaveformAiService {
         requestUserChoice: requestUserChoice,
         proposeSuggestions: proposeSuggestions,
         plannerModelRunner: plannerModelRunner,
+        plannerEnabled: plannerEnabledForAudioMacroTest,
         suspendResponseTimeout: suspendResponseTimeout,
         resumeResponseTimeout: resumeResponseTimeout,
         maxToolCalls: maxToolCalls,
       );
-      AppLogger(
-        agentName: 'WaveformAiService',
-        toolName: 'configure',
-      ).log('WaveformAgent created: model=$model');
+      AppLogger(agentName: 'WaveformAiService', toolName: 'configure').log(
+        'WaveformAgent created: model=$model, '
+        'planner=${plannerEnabledForAudioMacroTest ? 'enabled' : 'disabled'}',
+      );
     } on Object catch (error) {
       AppLogger(
         agentName: 'WaveformAiService',

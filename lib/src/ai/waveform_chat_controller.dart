@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
 import '../devices/device_agent_context.dart';
+import '../instrument/scope_run_state.dart';
 import '../macro/macro_measurement_runner.dart';
 import 'ai_settings.dart';
 import 'cancellation.dart';
@@ -139,6 +140,7 @@ class WaveformChatController extends ChangeNotifier {
   MacroMeasurementRunner? _macroMeasurementRunner;
   DeviceCommandReferenceReader? _readDeviceCommandReference;
   MacroOscilloscopeStatusReader? _macroOscilloscopeStatus;
+  ScopeRunStateProvider? _ensureScopeRunning;
 
   /// Whether the agent has handled at least one request in the current
   /// session.
@@ -220,6 +222,7 @@ class WaveformChatController extends ChangeNotifier {
     MacroMeasurementRunner? macroMeasurementRunner,
     DeviceCommandReferenceReader? readDeviceCommandReference,
     MacroOscilloscopeStatusReader? macroOscilloscopeStatus,
+    ScopeRunStateProvider? ensureScopeRunning,
   }) {
     if (_disposed) return;
     _acquireWaveform = acquireWaveform;
@@ -237,6 +240,7 @@ class WaveformChatController extends ChangeNotifier {
     _macroMeasurementRunner = macroMeasurementRunner;
     _readDeviceCommandReference = readDeviceCommandReference;
     _macroOscilloscopeStatus = macroOscilloscopeStatus;
+    _ensureScopeRunning = ensureScopeRunning;
     _instrumentDeviceContext = instrumentDeviceContext;
     final configured = settings != null && settings.isConfigured;
     if (!configured) {
@@ -306,6 +310,7 @@ class WaveformChatController extends ChangeNotifier {
       macroMeasurementRunner: _macroMeasurementRunner,
       readDeviceCommandReference: _readDeviceCommandReference,
       macroOscilloscopeStatus: _macroOscilloscopeStatus,
+      ensureScopeRunning: _ensureScopeRunning,
       requestInputForm: _requestMeasurementForm,
       requestUserChoice: requestUserChoice,
       generatorConsentBypass: _generatorConsentBypass,

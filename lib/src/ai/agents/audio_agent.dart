@@ -4,7 +4,9 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import 'package:meta/meta.dart';
 
 import '../../core/logger.dart';
+import '../../instrument/scope_run_state.dart';
 import '../../instrument/vertical_scale.dart';
+import '../audio_macro_sequence_detection.dart';
 import '../cancellation.dart';
 import '../sweep_measurement_detection.dart';
 import '../tools/acquire_waveform_tool.dart';
@@ -39,6 +41,7 @@ class AudioAgent {
   final AudioSweepProvider? _sweepProvider;
   final AudioFrequencySeriesProvider? _seriesProvider;
   final MacroMeasurementPlanProvider? _macroMeasurementPlan;
+  final ScopeRunStateProvider? _ensureScopeRunning;
   final bool _sweepAvailable;
   final bool _instrumentAvailable;
   final bool _acquireAvailable;
@@ -56,6 +59,12 @@ class AudioAgent {
   bool _autonomous = false;
   int _macroMeasurementCalls = 0;
   Map<String, dynamic>? _lastMacroMeasurement;
+  String _originalRequest = '';
+  bool _isForcedMacroSequence = false;
+
+  /// Original user text plus the delegated request, used for deterministic
+  /// routing and guard decisions.
+  String get _detectionText => '$_originalRequest\n$_currentRequest';
 
   bool _isThdRequested() => _requestedMeasurements().contains('thdPercent');
 
@@ -77,7 +86,7 @@ class AudioAgent {
   /// extras deterministic even when the model omits the `measurements`
   /// argument.
   Set<String> _requestedMeasurements() =>
-      detectSweepMeasurements(_currentRequest);
+      detectSweepMeasurements(_detectionText);
 
   /// Tools registered with the agent, exposed for diagnostics and tests.
   List<String> get toolNames => _tools.map((tool) => tool.name).toList();
@@ -91,11 +100,13 @@ class AudioAgent {
     InstrumentAgent? instrumentAgent,
     VerticalScaleFitProvider? fitVerticalScale,
     MacroMeasurementPlanProvider? macroMeasurementPlan,
+    ScopeRunStateProvider? ensureScopeRunning,
     int maxToolCalls = defaultMaxToolCalls,
   }) : _contextProvider = contextProvider,
        _sweepProvider = sweepProvider,
        _seriesProvider = seriesProvider,
        _macroMeasurementPlan = macroMeasurementPlan,
+       _ensureScopeRunning = ensureScopeRunning,
        _sweepAvailable = sweepProvider != null,
        _instrumentAvailable = instrumentAgent != null,
        _acquireAvailable = acquireWaveform != null {
@@ -162,6 +173,7 @@ class AudioAgent {
     bool autonomous = false,
     String? channel,
     String? focus,
+    String? originalRequest,
     CancellationToken? cancelToken,
   }) async {
     _analysisCancelled = cancelToken?.isCancelled == true;
@@ -176,9 +188,13 @@ class AudioAgent {
       return <String, dynamic>{'error': 'The audio request is empty.'};
     }
     _currentRequest = trimmed;
+    _originalRequest = originalRequest?.trim() ?? '';
     _autonomous = autonomous;
     _macroMeasurementCalls = 0;
     _lastMacroMeasurement = null;
+    _isForcedMacroSequence =
+        _macroMeasurementPlan != null &&
+        shouldForceMacroSequence(_detectionText);
 
     final context = _contextProvider();
     final contextAvailable =
@@ -192,7 +208,37 @@ class AudioAgent {
     }
 
     final requestedChannel = channel?.trim();
-    final prompt = StringBuffer()
+    if (autonomous && _ensureScopeRunning != null) {
+      try {
+        await _ensureScopeRunning(
+          triggerChannel: _channelNumber(requestedChannel),
+        );
+      } on Object catch (error) {
+        AppLogger(
+          agentName: 'AudioAgent',
+          toolName: 'ensureScopeRunning',
+        ).error('Scope run state failed: $error');
+        return <String, dynamic>{
+          'ok': false,
+          'error_code': 'SCOPE_NOT_RUNNING',
+          'error':
+              'The oscilloscope could not be put into a running trigger '
+              'mode: $error',
+          'needsInput':
+              'Start the oscilloscope acquisition (or check the connection) '
+              'and retry the measurement.',
+        };
+      }
+    }
+
+    final prompt = StringBuffer();
+    if (_originalRequest.isNotEmpty) {
+      prompt
+        ..writeln('ORIGINAL USER REQUEST:')
+        ..writeln(_originalRequest)
+        ..writeln();
+    }
+    prompt
       ..writeln('AUDIO REQUEST FROM THE WAVEFORM AGENT:')
       ..writeln(trimmed)
       ..writeln()
@@ -241,8 +287,9 @@ class AudioAgent {
     logger.log(
       'Audio analysis started '
       '(autonomous=$autonomous, channel=${requestedChannel ?? 'auto'}, '
-      'chars=${trimmed.length})',
+      'chars=${trimmed.length}, forcedMacro=$_isForcedMacroSequence)',
     );
+    logger.debug('Audio detection text: $_detectionText');
 
     String response = '';
     StreamSubscription<ChatResult<String>>? subscription;
@@ -543,6 +590,24 @@ class AudioAgent {
     return buffer.toString();
   }
 
+  /// Returns the numeric channel of `ch1`/`C1`/`1`, or null.
+  int? _channelNumber(String? channel) {
+    if (channel == null) return null;
+    final match = RegExp(r'([1-4])').firstMatch(channel);
+    return match == null ? null : int.parse(match.group(1)!);
+  }
+
+  Map<String, dynamic> _macroSequenceRequired(String toolName) =>
+      <String, dynamic>{
+        'error_code': 'USE_MACRO_SEQUENCE',
+        'error':
+            'This request asks for multiple metrics at every point of an '
+            'explicit frequency or amplitude sequence. Call macro_agent once '
+            'with the complete explicit value list, metrics, output/input '
+            'channels and generator settings. Other measurement and '
+            'instrument tools are disabled for this sequence.',
+      };
+
   Tool<Map<String, dynamic>> _recordingTool(Tool<Map<String, dynamic>> tool) {
     return Tool<Map<String, dynamic>>(
       name: tool.name,
@@ -550,6 +615,11 @@ class AudioAgent {
       inputSchema: tool.inputSchema,
       onCall: (args) async {
         if (_analysisCancelled) return _cancelledToolResult();
+        if (_isForcedMacroSequence) {
+          final blocked = _macroSequenceRequired(tool.name);
+          _partialResults.add({'tool': tool.name, 'result': blocked});
+          return blocked;
+        }
         // The host-managed level series switches the generator output off when
         // it finishes. It cannot measure THD, and calling it in a THD-only
         // request leaves the following measure_thd running with the output off.
@@ -583,6 +653,11 @@ class AudioAgent {
       inputSchema: tool.inputSchema,
       onCall: (args) async {
         if (_analysisCancelled) return _cancelledToolResult();
+        if (_isForcedMacroSequence &&
+            tool.name != 'macro_agent' &&
+            tool.name != 'submit_audio_analysis') {
+          return _macroSequenceRequired(tool.name);
+        }
         return tool.onCall(args);
       },
     );
