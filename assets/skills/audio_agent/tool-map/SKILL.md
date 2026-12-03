@@ -24,6 +24,10 @@ Use this map to choose the smallest set of tools for an audio request.
 - scpi_instrument_agent: live SCPI queries and authorized scope/generator changes through the InstrumentAgent. It validates every command against the active device profile. Use it only when the measurement needs a live value or a change.
 - acquire_waveform: acquires a fresh waveform and updates the context for the following audio tools. A successful scope setting change through scpi_instrument_agent refreshes the acquisition automatically; call acquire_waveform only after a generator-only change or for an explicit fresh capture. It is a measurement action and needs no confirmation.
 
+### Macro sequence
+
+- macro_agent: delegates an explicit multi-point sequence to the Macro Agent. Use it for a frequency or amplitude list with one or more metrics at every point, especially several metrics per point (for example gain and THD). Pass the complete explicit value list, the metrics, the output channel, the input channel for gain and explicit generator settings. Do not use it for a single-value measurement or a Bode response that needs phase, group delay, bandwidth or Q. It returns `points` rows that the host also attaches as `sweepPoints`. At most twice per analysis. Load the `macro-sequences` skill before the call.
+
 ### Submission
 
 - submit_audio_analysis: call exactly once at the end.

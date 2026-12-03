@@ -62,6 +62,7 @@ flutter:
     - assets/skills/global/oscilloscope-safety/
     - assets/skills/audio_agent/instrument-and-generator/
     - assets/skills/audio_agent/limits/
+    - assets/skills/audio_agent/macro-sequences/
     - assets/skills/audio_agent/measurement-rules/
     - assets/skills/audio_agent/measurement-workflow/
     - assets/skills/audio_agent/tool-map/
@@ -89,6 +90,7 @@ flutter:
     - assets/skills/instrument_agent/signal-generator/
     - assets/skills/macro_agent/calculation-tools/
     - assets/skills/macro_agent/macro-language-reference/
+    - assets/skills/macro_agent/measurement-runner/
     - assets/skills/macro_agent/scpi-command-reference/
     - assets/skills/scope_analyst_agent/acquisition-and-history/
     - assets/skills/scope_analyst_agent/classification-rules/

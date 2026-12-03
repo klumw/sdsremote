@@ -169,34 +169,63 @@ Tool<Map<String, dynamic>> createReadOscilloscopeStatusTool({
 
 /// Creates the tool that lints macro source without changing the editor.
 ///
-/// With no `content` argument it validates the macro currently open in the
-/// editor; with `content` it validates a candidate version before writing it.
+/// With [readMacro] and no `content` argument it validates the macro currently
+/// open in the editor; with `content` it validates a candidate version before
+/// writing it. Without [readMacro] (the headless measurement-runner mode)
+/// `content` is required.
 Tool<Map<String, dynamic>> createValidateMacroTool({
-  required MacroReader readMacro,
+  MacroReader? readMacro,
   String agentName = 'unknown',
 }) {
+  final reader = readMacro;
   return Tool<Map<String, dynamic>>(
     name: 'validate_macro',
-    description:
-        'Parse and lint macro source and return syntax or semantic errors with '
-        '1-based line numbers. Omit "content" to validate the macro currently '
-        'open in the editor, or pass "content" to check a candidate version '
-        'before writing it.',
+    description: reader == null
+        ? 'Parse and lint macro source and return syntax or semantic errors '
+              'with 1-based line numbers. Pass the COMPLETE candidate script '
+              'as "content"; this mode has no editor buffer.'
+        : 'Parse and lint macro source and return syntax or semantic errors '
+              'with 1-based line numbers. Omit "content" to validate the macro '
+              'currently open in the editor, or pass "content" to check a '
+              'candidate version before writing it.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
         'content': {
           'type': 'string',
-          'description':
-              'Optional macro source to validate. When omitted, the macro '
-              'currently open in the editor is validated.',
+          'description': reader == null
+              ? 'The complete macro source to validate.'
+              : 'Optional macro source to validate. When omitted, the macro '
+                    'currently open in the editor is validated.',
         },
       },
+      if (reader == null) 'required': <String>['content'],
     }),
     onCall: (args) async {
       final supplied = args['content'];
-      final checksCurrentContent = supplied is! String;
-      final content = checksCurrentContent ? readMacro() : supplied;
+      final String content;
+      final bool checksCurrentContent;
+      if (supplied is String) {
+        content = supplied;
+        checksCurrentContent = false;
+      } else if (reader != null) {
+        content = reader();
+        checksCurrentContent = true;
+      } else {
+        final result = <String, dynamic>{
+          'valid': false,
+          'errors': [
+            {'line': 0, 'message': 'content is required in this mode'},
+          ],
+          'checked_current_content': false,
+          'line_count': 0,
+        };
+        AppLogger(agentName: agentName, toolName: 'validate_macro').logToolCall(
+          input: const {'content_length': 0},
+          output: const {'valid': false, 'error_count': 1},
+        );
+        return result;
+      }
       final errors = _lintErrors(content);
       final result = <String, dynamic>{
         'valid': errors.isEmpty,

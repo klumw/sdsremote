@@ -159,6 +159,8 @@ import '../macro/macro_recorder_models.dart';
 import '../macro/macro_print_controller.dart';
 import '../macro/macro_debug_controller.dart';
 import '../macro/macro_measurement_app.dart';
+import '../macro/macro_measurement_runner.dart';
+import '../macro/macro_measurement_runner_app.dart';
 import 'macro_recorder_panel.dart';
 import 'macro_editor_panel.dart';
 import '../macro/macro_evaluator.dart';
@@ -184,6 +186,7 @@ part 'home_page_chrome.dart';
 part 'home_page_chat.dart';
 part 'home_page_profiles.dart';
 part 'home_page_macro_recorder.dart';
+part 'home_page_macro_measurement.dart';
 part 'home_page_data_logger.dart';
 part 'home_page_settings.dart';
 part 'home_page_connection.dart';
@@ -827,6 +830,9 @@ class _OsciHomePageState extends State<OsciHomePage>
       audioAnalysisContext: _audioAnalysisContextForAi,
       audioSweep: _audioSweepForAi,
       audioFrequencySeries: _audioFrequencySeriesForAi,
+      macroMeasurementRunner: _runMacroMeasurement,
+      readDeviceCommandReference: _readDeviceCommandReferenceForAi,
+      macroOscilloscopeStatus: _readOscilloscopeStatus,
       digitalMeasurement: _digitalMeasurementForAi,
       digitalFrequencySeries: _digitalFrequencySeriesForAi,
       fitVerticalScale: _fitVerticalScaleForAi,

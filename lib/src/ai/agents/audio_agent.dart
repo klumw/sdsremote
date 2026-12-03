@@ -9,6 +9,7 @@ import '../cancellation.dart';
 import '../sweep_measurement_detection.dart';
 import '../tools/acquire_waveform_tool.dart';
 import '../tools/audio/audio_tools.dart';
+import '../tools/audio/macro_measurement_tool.dart';
 import '../tools/fit_vertical_scale_tool.dart';
 import '../tools/scpi_agent_tool.dart';
 import 'instrument_agent.dart';
@@ -37,6 +38,7 @@ class AudioAgent {
   final AudioAnalysisContextProvider _contextProvider;
   final AudioSweepProvider? _sweepProvider;
   final AudioFrequencySeriesProvider? _seriesProvider;
+  final MacroMeasurementPlanProvider? _macroMeasurementPlan;
   final bool _sweepAvailable;
   final bool _instrumentAvailable;
   final bool _acquireAvailable;
@@ -51,6 +53,9 @@ class AudioAgent {
   void Function()? _onSubmissionReceived;
   bool _analysisCancelled = false;
   String _currentRequest = '';
+  bool _autonomous = false;
+  int _macroMeasurementCalls = 0;
+  Map<String, dynamic>? _lastMacroMeasurement;
 
   bool _isThdRequested() => _requestedMeasurements().contains('thdPercent');
 
@@ -85,10 +90,12 @@ class AudioAgent {
     WaveformAcquisitionProvider? acquireWaveform,
     InstrumentAgent? instrumentAgent,
     VerticalScaleFitProvider? fitVerticalScale,
+    MacroMeasurementPlanProvider? macroMeasurementPlan,
     int maxToolCalls = defaultMaxToolCalls,
   }) : _contextProvider = contextProvider,
        _sweepProvider = sweepProvider,
        _seriesProvider = seriesProvider,
+       _macroMeasurementPlan = macroMeasurementPlan,
        _sweepAvailable = sweepProvider != null,
        _instrumentAvailable = instrumentAgent != null,
        _acquireAvailable = acquireWaveform != null {
@@ -117,6 +124,22 @@ class AudioAgent {
       if (instrumentAgent != null)
         _guardedTool(
           createScpiAgentTool(instrumentAgent, agentName: 'AudioAgent'),
+        ),
+      if (macroMeasurementPlan != null)
+        _guardedTool(
+          createMacroMeasurementAgentTool(
+            runPlan: macroMeasurementPlan,
+            autonomous: () => _autonomous,
+            isCancelled: () =>
+                _analysisCancelled || (_activeCancelToken?.isCancelled == true),
+            cancelToken: () => _activeCancelToken,
+            onResult: (result) {
+              _lastMacroMeasurement = result;
+            },
+            canCall: () => _macroMeasurementCalls < 2,
+            countCall: () => _macroMeasurementCalls++,
+            agentName: 'AudioAgent',
+          ),
         ),
       _guardedTool(_submissionTool()),
     ];
@@ -153,9 +176,14 @@ class AudioAgent {
       return <String, dynamic>{'error': 'The audio request is empty.'};
     }
     _currentRequest = trimmed;
+    _autonomous = autonomous;
+    _macroMeasurementCalls = 0;
+    _lastMacroMeasurement = null;
 
     final context = _contextProvider();
-    if (context == null || context.availableChannels.isEmpty) {
+    final contextAvailable =
+        context != null && context.availableChannels.isNotEmpty;
+    if (!contextAvailable && _macroMeasurementPlan == null) {
       return <String, dynamic>{
         'error':
             'No usable audio acquisition is available. Acquire a waveform '
@@ -179,17 +207,31 @@ class AudioAgent {
       ..writeln(
         'FOCUS: ${focus?.trim().isNotEmpty == true ? focus!.trim() : 'full'}',
       )
-      ..writeln()
-      ..writeln('CURRENT ACQUISITION CONTEXT:')
-      ..writeln(_contextSummary(context))
       ..writeln(
-        'Run all measurements needed for this request. If autonomous '
-        'permission is granted, you may change the oscilloscope or signal '
-        'generator through scpi_instrument_agent and run a Bode sweep when '
-        'the measurement requires it. Call acquire_waveform once after a '
-        'change. Call submit_audio_analysis exactly once with the structured '
-        'result. Write the summary in the language of the request.',
+        'MACRO_SEQUENCE_RUNNER: '
+        '${_macroMeasurementPlan != null ? 'available' : 'not available'}',
+      )
+      ..writeln()
+      ..writeln('CURRENT ACQUISITION CONTEXT:');
+    if (contextAvailable) {
+      prompt.writeln(_contextSummary(context));
+    } else {
+      prompt.writeln(
+        'None. The macro sequence runner manages its own acquisitions. '
+        'Single-value audio tools are unavailable until a waveform is '
+        'acquired.',
       );
+    }
+    prompt.writeln(
+      'Run all measurements needed for this request. If autonomous '
+      'permission is granted, you may change the oscilloscope or signal '
+      'generator through scpi_instrument_agent and run a Bode sweep when '
+      'the measurement requires it. For an explicit multi-point sequence, '
+      'call macro_agent once with the complete explicit value list instead '
+      'of a sweep tool. Call acquire_waveform once after a change. Call '
+      'submit_audio_analysis exactly once with the structured result. Write '
+      'the summary in the language of the request.',
+    );
 
     _lastSubmission = null;
     _partialResults.clear();
@@ -263,6 +305,7 @@ class AudioAgent {
         if (partial.isEmpty) {
           return <String, dynamic>{
             'error': 'The AudioAgent request failed ($error).',
+            ..._macroResultFields(),
           };
         }
         // A malformed structured submission (for example an unescaped quote in
@@ -274,6 +317,7 @@ class AudioAgent {
           'error':
               'The AudioAgent could not encode its structured result ($error).',
           'partialResults': partial,
+          ..._macroResultFields(),
           'limitations': const [
             'The structured submission failed; the values below come from the '
                 'completed tool calls and were not re-measured.',
@@ -307,6 +351,7 @@ class AudioAgent {
         'error': 'The AudioAgent did not submit a structured result.',
         if (response.isNotEmpty) 'detail': response,
         if (partial.isNotEmpty) 'partialResults': partial,
+        ..._macroResultFields(),
         'needsInput': partial.isEmpty
             ? 'The audio analysis could not be completed. Should I split it '
                   'into focused blocks?'
@@ -328,19 +373,30 @@ class AudioAgent {
     );
     final hasError = submissionHasError(submission);
     final cleaned = normalizedSubmission(submission);
+    final availableChannels =
+        context?.availableChannels ??
+        ((_lastMacroMeasurement?['availableChannels'] as List?)
+                ?.cast<String>() ??
+            const <String>[]);
     return <String, dynamic>{
       'ok': !hasError,
       ...cleaned,
-      // The host attaches the complete sweep so the Waveform Agent can show
+      // The host attaches the complete sequence so the Waveform Agent can show
       // every measured point, independent of how compact the model's
-      // submission is.
-      if (_sweepUsedInAnalysis && _cachedSweep != null)
+      // submission is. Macro rows take precedence over a cached Bode sweep.
+      if (_lastMacroMeasurement != null) ..._macroResultFields(),
+      if (_lastMacroMeasurement == null &&
+          _sweepUsedInAnalysis &&
+          _cachedSweep != null)
         'sweepMode': _cachedSweep!.mode.name,
-      if (_sweepUsedInAnalysis &&
+      if (_lastMacroMeasurement == null &&
+          _sweepUsedInAnalysis &&
           _cachedSweep != null &&
           _cachedSweep!.configSummary != null)
         'sweepConfig': _cachedSweep!.configSummary,
-      if (_sweepUsedInAnalysis && _cachedSweep != null)
+      if (_lastMacroMeasurement == null &&
+          _sweepUsedInAnalysis &&
+          _cachedSweep != null)
         'sweepPoints': [
           for (final point in _cachedSweep!.points)
             {
@@ -361,9 +417,30 @@ class AudioAgent {
             },
         ],
       'autonomous': autonomous,
-      'availableChannels': context.availableChannels,
+      'availableChannels': availableChannels,
       if (requestedChannel != null && requestedChannel.isNotEmpty)
         'requestedChannel': requestedChannel,
+    };
+  }
+
+  /// Fields that attach the latest macro sequence to an analysis result.
+  Map<String, dynamic> _macroResultFields() {
+    final macro = _lastMacroMeasurement;
+    if (macro == null) return const <String, dynamic>{};
+    final points = macro['points'];
+    if (points is! List) return const <String, dynamic>{};
+    return <String, dynamic>{
+      'sweepMode': macro['mode'] == 'amplitude_sweep'
+          ? 'macro_amplitude'
+          : 'macro_frequency',
+      'sweepConfig': <String, dynamic>{
+        'source': 'macro',
+        'pointCount': macro['pointCount'],
+        'requestedMetrics': macro['requestedMetrics'],
+      },
+      'sweepPoints': points,
+      'macroSummary': macro['summary'],
+      'macroWarnings': macro['warnings'],
     };
   }
 
@@ -375,6 +452,7 @@ class AudioAgent {
   void clearSweepCache() {
     _cachedSweep = null;
     _cachedSweepKey = null;
+    _lastMacroMeasurement = null;
   }
 
   /// Returns the sweep provider with a one-analysis cache.

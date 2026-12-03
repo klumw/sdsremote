@@ -450,7 +450,18 @@ class MeasureExpr extends Expr {
   final String metric;
   final Expr expectedFrequencyHz;
 
-  const MeasureExpr(this.channel, this.metric, this.expectedFrequencyHz);
+  /// The input/reference channel of a `GAIN` measurement, expressed as
+  /// `measure(<output>, "GAIN", <expectedHz>, <reference>)`.
+  ///
+  /// Null for every other metric.
+  final String? referenceChannel;
+
+  const MeasureExpr(
+    this.channel,
+    this.metric,
+    this.expectedFrequencyHz, {
+    this.referenceChannel,
+  });
 }
 
 // ── Inline SCPI operations ──────────────────────────────────────────────

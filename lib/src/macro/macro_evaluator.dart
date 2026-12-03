@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:petitparser/petitparser.dart';
 
+import '../bode/bode_math.dart';
 import '../core/logger.dart';
 import '../instrument/dart_vxi11.dart';
 import '../instrument/vertical_scale.dart';
@@ -66,12 +68,35 @@ class MacroEvaluator {
   /// builtin reports that waveform measurements are unavailable.
   final MacroMeasurementConnector _measurementConnector;
 
+  /// Acquires both channels once for a `measure(..., "GAIN", ..., ...)` call.
+  final MacroGainMeasurementConnector _gainMeasurementConnector;
+
   /// Runs the vertical-scale fitting routine for `fitVerticalScale(...)`.
   final MacroVerticalScaleFit _verticalScaleFit;
 
   /// Waveform metrics cached per `channel:expectedFrequency` so that THD and
   /// SINAD of the same sweep point share one acquisition.
   final Map<String, SweepWaveformMetrics> _measurementCache = {};
+
+  /// Gain values cached per `output:reference:expectedFrequency`.
+  final Map<String, MacroGainMetrics> _gainCache = {};
+
+  /// Optional command filter used by headless measurement runs.
+  ///
+  /// Editor playback leaves this null, which allows every command.
+  final bool Function(String command, String? device)? _allowCommand;
+
+  /// Optional safety limits for headless measurement runs.
+  final int? _maxStatements;
+  final int? _maxMeasurements;
+  final DateTime? _deadline;
+
+  /// Whether the run stopped because [_deadline] was reached.
+  bool _timedOut = false;
+
+  /// Statements executed and waveform acquisitions started in this run.
+  int _statementCount = 0;
+  int _measurementCount = 0;
 
   /// Last timebase written by `setTimebaseFor(...)`.
   double? _lastTimebaseSeconds;
@@ -106,6 +131,12 @@ class MacroEvaluator {
   /// expressions, SCPI text and `print()` use this side-table when available.
   final Map<String, double> _varNumeric = {};
 
+  /// Boolean values behind boolean scalar variables.
+  ///
+  /// [_vars] stores the display string; this side-table preserves the type for
+  /// structured measurement results.
+  final Map<String, bool> _varBools = {};
+
   /// Display unit (`Hz` or `V`) of variables assigned from a recognized SCPI
   /// measurement query. Used by `print()` to show readable values.
   final Map<String, String> _varUnits = <String, String>{};
@@ -126,6 +157,26 @@ class MacroEvaluator {
     return Map<String, String>.unmodifiable(merged);
   }
 
+  /// The typed values of the current (or most recent) evaluation.
+  ///
+  /// Unlike [variables], this keeps doubles as doubles, booleans as booleans
+  /// and arrays as array copies. It is the result source for headless
+  /// measurement runs.
+  Map<String, Object> get rawVariables {
+    final merged = <String, Object>{..._varNumeric};
+    for (final entry in _vars.entries) {
+      merged.putIfAbsent(entry.key, () => entry.value);
+    }
+    merged.addAll(_varBools);
+    for (final entry in _arrays.entries) {
+      merged[entry.key] = List<Object>.unmodifiable(entry.value);
+    }
+    return Map<String, Object>.unmodifiable(merged);
+  }
+
+  /// Whether the last run stopped because its wall-clock deadline was reached.
+  bool get timedOut => _timedOut;
+
   /// The 1-based source line of [statement], or null when it is unknown.
   int? lineForStatement(Statement statement) => _statementLines[statement];
 
@@ -143,13 +194,24 @@ class MacroEvaluator {
     this.onBeforeStatement,
     MacroSiggenConnector? siggenConnector,
     MacroMeasurementConnector? measurementConnector,
+    MacroGainMeasurementConnector? gainMeasurementConnector,
     MacroVerticalScaleFit? verticalScaleFit,
     MacroInstrumentFactory? instrumentFactory,
+    bool Function(String command, String? device)? allowCommand,
+    int? maxStatements,
+    int? maxMeasurements,
+    DateTime? deadline,
   }) : _siggenConnector = siggenConnector ?? unavailableMacroSiggenConnector,
        _measurementConnector =
            measurementConnector ?? unavailableMacroMeasurementConnector,
+       _gainMeasurementConnector =
+           gainMeasurementConnector ?? unavailableMacroGainMeasurementConnector,
        _verticalScaleFit = verticalScaleFit ?? _defaultVerticalScaleFit,
-       _createInstrument = instrumentFactory ?? _defaultInstrumentFactory;
+       _createInstrument = instrumentFactory ?? _defaultInstrumentFactory,
+       _allowCommand = allowCommand,
+       _maxStatements = maxStatements,
+       _maxMeasurements = maxMeasurements,
+       _deadline = deadline;
 
   static Future<VerticalScaleFitResult> _defaultVerticalScaleFit({
     required String channel,
@@ -220,12 +282,16 @@ class MacroEvaluator {
     _vars.clear();
     _arrays.clear();
     _varNumeric.clear();
+    _varBools.clear();
     _varUnits.clear();
-    _measurementCache.clear();
+    _clearMeasurementCaches();
     _lastTimebaseSeconds = null;
     _echoesDrained = false;
     _breakRequested = false;
     _continueRequested = false;
+    _timedOut = false;
+    _statementCount = 0;
+    _measurementCount = 0;
 
     try {
       await _evalStatements(program.statements, inLoop: false);
@@ -285,8 +351,9 @@ class MacroEvaluator {
     required bool inLoop,
   }) async {
     for (final stmt in stmts) {
-      if (isCancelled()) throw _MacroStopException();
+      _checkRunLimits();
       if (stmt is! Comment) {
+        _statementCount++;
         await onBeforeStatement?.call(stmt);
         // The gate may have been released by a stop request.
         if (isCancelled()) throw _MacroStopException();
@@ -361,6 +428,7 @@ class MacroEvaluator {
           concatString: concatString,
           kind: 'command',
         );
+        _guardCommand(resolved, device);
         if (_isSiggen(device)) {
           final session = _requireSiggen();
           onLog('Macro playback: cmd(${_devicePrefix(device)}"$resolved")');
@@ -387,6 +455,7 @@ class MacroEvaluator {
           concatString: concatString,
           kind: 'query',
         );
+        _guardCommand(resolved, device);
         if (_isSiggen(device)) {
           final session = _requireSiggen();
           onLog('Macro playback: query(${_devicePrefix(device)}"$resolved")');
@@ -559,6 +628,7 @@ class MacroEvaluator {
     _vars[varName] = host;
     _arrays.remove(varName);
     _varNumeric.remove(varName);
+    _varBools.remove(varName);
     _varUnits.remove(varName);
   }
 
@@ -596,6 +666,11 @@ class MacroEvaluator {
     } else {
       _varNumeric.remove(varName);
     }
+    if (result is bool) {
+      _varBools[varName] = result;
+    } else {
+      _varBools.remove(varName);
+    }
     if (unit != null) {
       _varUnits[varName] = unit;
     } else {
@@ -607,6 +682,7 @@ class MacroEvaluator {
   void _assignArray(String varName, List<Object> values) {
     _vars.remove(varName);
     _varNumeric.remove(varName);
+    _varBools.remove(varName);
     _varUnits.remove(varName);
     _arrays[varName] = List<Object>.of(values);
     onLog('Macro array: $varName=${_formatArrayForDisplay(values)}');
@@ -812,8 +888,14 @@ class MacroEvaluator {
         :final channel,
         :final metric,
         :final expectedFrequencyHz,
+        :final referenceChannel,
       ):
-        return await _evalMeasure(channel, metric, expectedFrequencyHz);
+        return await _evalMeasure(
+          channel,
+          metric,
+          expectedFrequencyHz,
+          referenceChannel,
+        );
 
       // ── Query ─────────────────────────────────────────────────────
       case QueryExpr(
@@ -828,6 +910,7 @@ class MacroEvaluator {
           concatString: concatString,
           kind: 'query',
         );
+        _guardCommand(cmd, device);
         if (_isSiggen(device)) {
           final session = _requireSiggen();
           final response = await session.execute(cmd);
@@ -1019,6 +1102,7 @@ class MacroEvaluator {
       concatString: null,
       kind: 'command',
     );
+    _guardCommand(resolved, scpi.device);
     _invalidateAfterInstrumentCommand(scpi.device);
     if (_isSiggen(scpi.device)) {
       final session = _requireSiggen();
@@ -1105,6 +1189,7 @@ class MacroEvaluator {
           concatString: concatString,
           kind: 'query',
         );
+        _guardCommand(resolved, device);
         if (_isSiggen(device)) {
           final session = _requireSiggen();
           final response = await session.execute(resolved);
@@ -1162,7 +1247,7 @@ class MacroEvaluator {
     var iterations = 0;
 
     while (true) {
-      if (isCancelled()) throw _MacroStopException();
+      _checkRunLimits();
 
       final result = await _evalExpr(condition);
       final cond = _asBool(result, 'while() condition');
@@ -1189,7 +1274,7 @@ class MacroEvaluator {
     var iterations = 0;
 
     while (true) {
-      if (isCancelled()) throw _MacroStopException();
+      _checkRunLimits();
 
       final result = await _evalExpr(stmt.condition);
       final cond = _asBool(result, 'for() condition');
@@ -1255,7 +1340,7 @@ class MacroEvaluator {
       // The fit writes V/div and offset; their echoes stay unread.
       _echoesDrained = false;
     }
-    _measurementCache.clear();
+    _clearMeasurementCaches();
 
     if (result.error != null) {
       _error('fitVerticalScale("${stmt.channel}") failed: ${result.error}');
@@ -1297,13 +1382,14 @@ class MacroEvaluator {
     await target.instrument.writeString(command);
     _lastTimebaseSeconds = timebase;
     _echoesDrained = false;
-    _measurementCache.clear();
+    _clearMeasurementCaches();
   }
 
   Future<double> _evalMeasure(
     String channelName,
     String metricName,
     Expr expectedFrequencyHz,
+    String? referenceChannelName,
   ) async {
     final channel = _normalizeMeasureChannel(channelName);
     final metric = _normalizeMeasureMetric(metricName);
@@ -1317,18 +1403,48 @@ class MacroEvaluator {
       );
     }
 
-    final key = '$channel:${frequency.toString()}';
-    var metrics = _measurementCache[key];
-    if (metrics == null) {
-      metrics = await _acquireMeasurement(channel, frequency);
-      _measurementCache[key] = metrics;
+    if (metric == _MeasureMetric.gainDb) {
+      if (referenceChannelName == null) {
+        _error(
+          'measure(..., "GAIN", ...) requires the reference/input channel as '
+          'the fourth argument, for example '
+          'measure("C2", "GAIN", 1000, "C1")',
+        );
+      }
+      final reference = _normalizeMeasureChannel(referenceChannelName);
+      if (reference == channel) {
+        _error('measure(): the GAIN output and reference channels must differ');
+      }
+      final gain = await _gainFor(channel, reference, frequency);
+      final value = gain.gainDb;
+      if (value == null || !value.isFinite) {
+        _error(
+          'measure("$channelName", "GAIN", $frequency Hz, '
+          '"$referenceChannelName") could not determine the gain; check the '
+          'input level (at least 1 mV RMS), the signal amplitude and the '
+          'timebase',
+        );
+      }
+      onLog('Macro measure: CH$channel/CH$reference GAIN = $value dB');
+      return value;
     }
 
+    if (referenceChannelName != null) {
+      _error(
+        'measure(): only GAIN accepts a reference channel; remove the '
+        'fourth argument',
+      );
+    }
+
+    final metrics = await _metricsFor(channel, frequency);
     final value = switch (metric) {
       _MeasureMetric.thd => metrics.thdPercent,
       _MeasureMetric.thdPlusNoise => metrics.thdPlusNoisePercent,
       _MeasureMetric.sinad => metrics.sinadDb,
       _MeasureMetric.snr => metrics.snrDb,
+      _MeasureMetric.vpp => metrics.vpp,
+      _MeasureMetric.vrms => metrics.acRms,
+      _MeasureMetric.gainDb => null,
     };
     if (value == null || !value.isFinite) {
       _error(
@@ -1341,12 +1457,72 @@ class MacroEvaluator {
     return value;
   }
 
+  String _measurementKey(int channel, double frequency) =>
+      '$channel:${frequency.toString()}';
+
+  /// Returns the cached metrics for [channel], acquiring them once if needed.
+  Future<SweepWaveformMetrics> _metricsFor(
+    int channel,
+    double frequency,
+  ) async {
+    final key = _measurementKey(channel, frequency);
+    final cached = _measurementCache[key];
+    if (cached != null) return cached;
+    final metrics = await _acquireMeasurement(channel, frequency);
+    _measurementCache[key] = metrics;
+    return metrics;
+  }
+
+  /// Returns the gain between [output] and [reference], reusing cached
+  /// per-channel metrics when available.
+  Future<MacroGainMetrics> _gainFor(
+    int output,
+    int reference,
+    double frequency,
+  ) async {
+    final key = '$output:$reference:${frequency.toString()}';
+    final cached = _gainCache[key];
+    if (cached != null) return cached;
+
+    final outputMetrics = _measurementCache[_measurementKey(output, frequency)];
+    final referenceMetrics =
+        _measurementCache[_measurementKey(reference, frequency)];
+    if (outputMetrics != null && referenceMetrics != null) {
+      final gain = _gainFromMetrics(outputMetrics, referenceMetrics);
+      _gainCache[key] = gain;
+      return gain;
+    }
+
+    final gain = await _acquireGainMeasurement(output, reference, frequency);
+    _measurementCache[_measurementKey(output, frequency)] = gain.output;
+    _measurementCache[_measurementKey(reference, frequency)] = gain.reference;
+    _gainCache[key] = gain;
+    return gain;
+  }
+
+  static MacroGainMetrics _gainFromMetrics(
+    SweepWaveformMetrics output,
+    SweepWaveformMetrics reference,
+  ) {
+    final gainDb = bodeGainDb(reference.acRms, output.acRms);
+    final gainRatio = gainDb == null
+        ? null
+        : math.pow(10, gainDb / 20).toDouble();
+    return MacroGainMetrics(
+      output: output,
+      reference: reference,
+      gainDb: gainDb,
+      gainRatio: gainRatio,
+    );
+  }
+
   Future<SweepWaveformMetrics> _acquireMeasurement(
     int channel,
     double frequency,
   ) async {
     final target = _requireVxiDevice(null);
     await _ensureEchoesDrained(target);
+    _measurementCount++;
     try {
       final metrics = await _measurementConnector(
         instrument: target.instrument,
@@ -1366,6 +1542,41 @@ class MacroEvaluator {
       rethrow;
     } catch (e) {
       _error('measure() failed: $e');
+    } finally {
+      // WaveformAcquisition ends with a trigger-mode write without a read.
+      _echoesDrained = false;
+    }
+  }
+
+  Future<MacroGainMetrics> _acquireGainMeasurement(
+    int output,
+    int reference,
+    double frequency,
+  ) async {
+    final target = _requireVxiDevice(null);
+    await _ensureEchoesDrained(target);
+    _measurementCount++;
+    try {
+      final gain = await _gainMeasurementConnector(
+        instrument: target.instrument,
+        outputChannel: output,
+        referenceChannel: reference,
+        expectedFundamentalHz: frequency,
+      );
+      if (gain == null) {
+        _error(
+          'measure(..., "GAIN", ...) could not analyse CH$output against '
+          'CH$reference at $frequency Hz; the waveform record or fundamental '
+          'frequency is unusable',
+        );
+      }
+      return gain;
+    } on _MacroStopException {
+      rethrow;
+    } on MacroMeasurementException {
+      rethrow;
+    } catch (e) {
+      _error('measure() gain failed: $e');
     } finally {
       // WaveformAcquisition ends with a trigger-mode write without a read.
       _echoesDrained = false;
@@ -1437,10 +1648,16 @@ class MacroEvaluator {
         return _MeasureMetric.sinad;
       case 'SNR':
         return _MeasureMetric.snr;
+      case 'GAIN':
+        return _MeasureMetric.gainDb;
+      case 'VPP':
+        return _MeasureMetric.vpp;
+      case 'VRMS':
+        return _MeasureMetric.vrms;
       default:
         _error(
           'measure(): unsupported metric "$metric"; '
-          'use THD, THD+N, SINAD or SNR',
+          'use THD, THD+N, SINAD, SNR, GAIN, VPP or VRMS',
         );
     }
   }
@@ -1449,7 +1666,7 @@ class MacroEvaluator {
   /// signal or the scope settings. Scope commands also invalidate the cached
   /// timebase written by `setTimebaseFor()`.
   void _invalidateAfterInstrumentCommand(String? device) {
-    _measurementCache.clear();
+    _clearMeasurementCaches();
     if (device == null) _lastTimebaseSeconds = null;
   }
 
@@ -1502,6 +1719,43 @@ class MacroEvaluator {
         break;
       }
     }
+  }
+
+  /// Enforces the optional cancellation, statement, measurement and deadline
+  /// limits of a headless measurement run.
+  void _checkRunLimits() {
+    if (isCancelled()) throw _MacroStopException();
+    final deadline = _deadline;
+    if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      _timedOut = true;
+      _error('Macro execution exceeded the time limit');
+    }
+    final maxStatements = _maxStatements;
+    if (maxStatements != null && _statementCount >= maxStatements) {
+      _error('Macro execution exceeded the statement limit of $maxStatements');
+    }
+    final maxMeasurements = _maxMeasurements;
+    if (maxMeasurements != null && _measurementCount >= maxMeasurements) {
+      _error(
+        'Macro execution exceeded the measurement limit of $maxMeasurements',
+      );
+    }
+  }
+
+  /// Rejects a script-level command that the host does not allow.
+  void _guardCommand(String command, String? device) {
+    final allow = _allowCommand;
+    if (allow == null) return;
+    if (!allow(command, device)) {
+      _error('Command "$command" is not allowed in this measurement run');
+    }
+  }
+
+  /// Clears the cached waveform metrics and gains after a command that may
+  /// change the signal or the scope settings.
+  void _clearMeasurementCaches() {
+    _measurementCache.clear();
+    _gainCache.clear();
   }
 
   Never _error(String message) {
@@ -1559,7 +1813,7 @@ class MacroEvaluator {
 class _MacroStopException implements Exception {}
 
 /// Metrics exposed by the `measure(channel, metric, expectedHz)` builtin.
-enum _MeasureMetric { thd, thdPlusNoise, sinad, snr }
+enum _MeasureMetric { thd, thdPlusNoise, sinad, snr, gainDb, vpp, vrms }
 
 /// A VXI-11 target resolved from a `cmd()` / `query()` device selector.
 ///

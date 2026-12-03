@@ -2,6 +2,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../core/logger.dart';
 import '../../devices/device_agent_context.dart';
+import '../../macro/macro_measurement_runner.dart';
 import '../cancellation.dart';
 import '../measurement_form.dart';
 import '../planner/catalog/planner_catalog.dart';
@@ -23,7 +24,9 @@ import '../tools/digital_agent_tool.dart';
 import '../tools/digital_frequency_series_tool.dart';
 import '../tools/digital_measurement_tools.dart';
 import '../tools/fit_vertical_scale_tool.dart';
+import '../tools/device_command_reference_tool.dart';
 import '../tools/execute_plan_tool.dart';
+import '../tools/macro_tools.dart';
 import '../tools/math_trace_tool.dart';
 import '../tools/planner_agent_tool.dart';
 import '../tools/present_input_form_tool.dart';
@@ -44,6 +47,7 @@ import 'answer_sanitizer.dart';
 import 'audio_agent.dart';
 import 'digital_agent.dart';
 import 'instrument_agent.dart';
+import 'macro_agent.dart';
 import 'scope_analyst_agent.dart';
 import 'systemprompts.dart';
 
@@ -63,6 +67,7 @@ class WaveformAgent {
   late final Agent _agent;
   List<ChatMessage> _history;
   InstrumentAgent? _instrumentAgent;
+  MacroAgent? _macroMeasurementAgent;
   late final AudioAgent _audioAgent;
   late final DigitalAgent _digitalAgent;
   late final ScopeAnalystAgent _scopeAnalystAgent;
@@ -85,6 +90,10 @@ class WaveformAgent {
 
   /// The audio measurement sub-agent, exposed for diagnostics and tests.
   AudioAgent get audioAgent => _audioAgent;
+
+  /// The headless Macro Agent that runs audio measurement sequences, when a
+  /// macro runner is configured.
+  MacroAgent? get macroMeasurementAgent => _macroMeasurementAgent;
 
   /// The digital measurement sub-agent, exposed for diagnostics and tests.
   DigitalAgent get digitalAgent => _digitalAgent;
@@ -128,6 +137,9 @@ class WaveformAgent {
     AudioAnalysisContextProvider? audioAnalysisContext,
     AudioSweepProvider? audioSweep,
     AudioFrequencySeriesProvider? audioFrequencySeries,
+    MacroMeasurementRunner? macroMeasurementRunner,
+    DeviceCommandReferenceReader? readDeviceCommandReference,
+    MacroOscilloscopeStatusReader? macroOscilloscopeStatus,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
     VerticalScaleFitProvider? fitVerticalScale,
@@ -164,6 +176,15 @@ class WaveformAgent {
             controlSignalGenerator: controlSignalGenerator,
           );
     _instrumentAgent = instrumentAgent;
+    final macroMeasurementAgent = macroMeasurementRunner == null
+        ? null
+        : MacroAgent.measurementRunner(
+            model: model,
+            runner: macroMeasurementRunner,
+            readDeviceCommandReference: readDeviceCommandReference,
+            readOscilloscopeStatus: macroOscilloscopeStatus,
+          );
+    _macroMeasurementAgent = macroMeasurementAgent;
     _audioAgent = AudioAgent(
       model: model,
       contextProvider: audioAnalysisContext ?? () => null,
@@ -172,6 +193,19 @@ class WaveformAgent {
       acquireWaveform: acquireWaveform,
       instrumentAgent: instrumentAgent,
       fitVerticalScale: fitVerticalScale,
+      macroMeasurementPlan: macroMeasurementAgent == null
+          ? null
+          : ({
+              required Map<String, Object?> envelope,
+              required MacroMeasurementRunSpec spec,
+              required bool autonomous,
+              CancellationToken? cancelToken,
+            }) => macroMeasurementAgent.runMeasurementPlan(
+              envelope: envelope,
+              spec: spec,
+              autonomous: autonomous,
+              cancelToken: cancelToken,
+            ),
     );
     _digitalAgent = DigitalAgent(
       model: model,

@@ -606,7 +606,12 @@ class MacroGrammarDefinition extends GrammarDefinition {
         (r) => LengthExpr(r[1] as String),
       );
 
-  /// `measure("C1", "THD", <expectedHz>)` — app-computed waveform metric.
+  /// `measure("C1", "THD", <expectedHz>[, <referenceChannel>])` — app-computed
+  /// waveform metric.
+  ///
+  /// The optional fourth string argument names the input/reference channel of
+  /// a `GAIN` measurement: `measure("C2", "GAIN", 1000, "C1")` measures the
+  /// output channel C2 against the reference channel C1.
   Parser<Expr> _measureExpr() =>
       (string('measure(').trim() &
               ref0(stringLiteral) &
@@ -614,10 +619,19 @@ class MacroGrammarDefinition extends GrammarDefinition {
               ref0(stringLiteral) &
               char(',').trim() &
               ref0(expression) &
+              (char(',').trim() & ref0(stringLiteral)).optional() &
               char(')').trim())
-          .map(
-            (r) => MeasureExpr(r[1] as String, r[3] as String, r[5] as Expr),
-          );
+          .map((r) {
+            final reference = r[6] as List?;
+            return MeasureExpr(
+              r[1] as String,
+              r[3] as String,
+              r[5] as Expr,
+              referenceChannel: reference == null
+                  ? null
+                  : reference[1] as String,
+            );
+          });
 
   /// `[<expr>, ...]` — array literal, including the empty array.
   Parser<Expr> arrayLiteral() =>

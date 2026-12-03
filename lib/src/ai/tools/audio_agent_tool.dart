@@ -40,6 +40,11 @@ Tool<Map<String, dynamic>> createAudioAnalysisAgentTool({
         'series, or safety/setup data), call planner_agent first and execute '
         'the returned plan; use this tool directly only for a single focused '
         'analysis, an approved plan step or a planner-classified follow-up. '
+        'EXCEPTION: an explicit multi-metric sequence (for example gain and '
+        'THD at every point of a stated frequency or amplitude list) is '
+        'handled by the AudioAgent macro path. Call this tool directly with '
+        'focus macro_sequence and autonomous true; do not call planner_agent '
+        'for it. '
         'The AudioAgent can use all audio tools, call the '
         'InstrumentAgent for live queries and signal changes, and run a Bode '
         'sweep when needed. For a measurement the user requested, pass '
@@ -92,11 +97,13 @@ Tool<Map<String, dynamic>> createAudioAnalysisAgentTool({
             'time_domain',
             'frequency_response',
             'frequency_series',
+            'macro_sequence',
           ],
           'description':
               'Optional measurement block. Use a focused block after a broad '
               'request ran out of budget: level_distortion, time_domain, '
-              'frequency_response or frequency_series. full is the default.',
+              'frequency_response, frequency_series or macro_sequence. full '
+              'is the default.',
         },
       },
       'required': ['request'],

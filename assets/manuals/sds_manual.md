@@ -1504,7 +1504,7 @@ sinad = measure("C1", "SINAD", 1000)
 print("THD=" + thd + " %, SINAD=" + sinad + " dB")
 ```
 
-`measure(channel, metric, frequency)` acquires the channel waveform once and calculates waveform metrics in the application.  
+`measure(channel, metric, frequency[, reference])` acquires the channel waveform once and calculates waveform metrics in the application.  
 The oscilloscope itself has no native THD or SINAD measurement; both are computed from the same acquired record with an FFT.
 
 Available metrics:
@@ -1513,11 +1513,22 @@ Available metrics:
 * `THD+N` — total harmonic distortion plus noise in percent.
 * `SINAD` — signal-to-noise and distortion ratio in dB.
 * `SNR` — signal-to-noise ratio in dB.
+* `VPP` — peak-to-peak voltage in volts.
+* `VRMS` — AC RMS voltage in volts, with the DC component removed.
+* `GAIN` — gain from the reference channel to the measured channel in dB.
 
-The channel is `"C1"` to `"C4"` (or `"CH1"` to `"CH4"`). The third argument is the expected fundamental frequency in Hz, normally the generator frequency for this sweep point.  
-It improves the harmonic analysis and must be positive.
+The channel is `"C1"` to `"C4"` (or `"CH1"` to `"CH4"`). The third argument is the expected fundamental frequency in Hz,  
+normally the generator frequency for this sweep point. It improves the harmonic analysis and must be positive.
 
-THD and SINAD requests for the same channel and frequency share one acquisition. Any `cmd()`, `query()`, scope setting or generator change discards the cached values, so the next `measure()` acquires again.  
+A gain measurement needs a fourth argument, the input/reference channel:  
+`gain = measure("C2", "GAIN", 1000, "C1")` measures the output on C2 against the input on C1.  
+The gain is calculated as `20 · log10(Vout RMS / Vin RMS)`. The reference channel is required,  
+must differ from the measured channel and should carry at least 1 mV RMS.
+
+THD, SINAD, VPP, VRMS and GAIN for the same channel and frequency share one acquisition;  
+a gain measurement also caches the reference channel.  
+Any `cmd()`, `query()`, scope setting or generator change discards the cached values,  
+so call `GAIN` first and then the other output measurements without a command in between.  
 A measurement stops playback when the waveform cannot be analysed, for example because the signal is too small or the timebase shows too few periods.
 
 #### 7.5.13 Vertical scale and timebase helpers
@@ -2073,6 +2084,11 @@ Audio-specific requests are delegated to an Audio Signal Agent sub-agent. This c
 THD+N, SINAD, harmonics, intermodulation, distortion, SNR, noise floor, crest factor, hum, interference, spectral peaks, bandwidth,
 rise/fall time, phase, delay, transients, dropout, stability, crosstalk, dynamic range, gain, frequency response, phase response,
 group delay, frequency and amplitude sweeps and coherence.
+
+A request that names a frequency or amplitude list and asks for two or more values at every point (for example “100 Hz to 10 kHz in 10 steps,
+gain and THD for each frequency”) is handled by the extended Macro Agent. The Audio Signal Agent computes the complete list of frequencies or amplitudes,
+asks for missing gain channels or generator settings, and the Macro Agent composes and runs a macro script for the sequence. The result contains one row
+per measured point with the requested values. Single-value measurements keep the direct audio tools.
 
 A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects
 the sweep bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at

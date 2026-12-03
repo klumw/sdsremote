@@ -4,6 +4,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
+import '../macro/macro_measurement_runner.dart';
 import 'agents/waveform_agent.dart';
 import 'cancellation.dart';
 import 'measurement_form.dart';
@@ -13,9 +14,11 @@ import 'token_usage_tracker.dart';
 import 'tools/acquire_waveform_tool.dart';
 import 'tools/chat_choice_tool.dart';
 import 'tools/audio/audio_tools.dart';
+import 'tools/device_command_reference_tool.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
 import 'tools/fit_vertical_scale_tool.dart';
+import 'tools/macro_tools.dart';
 import 'tools/math_trace_tool.dart';
 import 'tools/propose_suggestions_tool.dart';
 import 'tools/signal_generator_tool.dart';
@@ -78,6 +81,9 @@ class WaveformAiService {
     AudioAnalysisContextProvider? audioAnalysisContext,
     AudioSweepProvider? audioSweep,
     AudioFrequencySeriesProvider? audioFrequencySeries,
+    MacroMeasurementRunner? macroMeasurementRunner,
+    DeviceCommandReferenceReader? readDeviceCommandReference,
+    MacroOscilloscopeStatusReader? macroOscilloscopeStatus,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
     VerticalScaleFitProvider? fitVerticalScale,
@@ -118,6 +124,9 @@ class WaveformAiService {
         audioAnalysisContext: audioAnalysisContext,
         audioSweep: audioSweep,
         audioFrequencySeries: audioFrequencySeries,
+        macroMeasurementRunner: macroMeasurementRunner,
+        readDeviceCommandReference: readDeviceCommandReference,
+        macroOscilloscopeStatus: macroOscilloscopeStatus,
         digitalMeasurement: digitalMeasurement,
         digitalFrequencySeries: digitalFrequencySeries,
         fitVerticalScale: fitVerticalScale,

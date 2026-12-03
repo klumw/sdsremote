@@ -5,6 +5,13 @@ description: Per-measurement procedures for audio frequency-response sweeps, amp
 
 Use this skill before a frequency-response sweep, an amplitude sweep, an explicit frequency list or any generator-driven audio measurement. The ADC range rule and the audio measurement caveats are in the `measurement-rules` skill; the device routing and generator settings are in the `instrument-and-generator` skill.
 
+## EXPLICIT MULTI-METRIC SEQUENCE
+
+- For a frequency or amplitude list with one or more metrics at every point, especially two or more metrics such as gain and THD, call macro_agent ONCE instead of a sweep tool. Load the `macro-sequences` skill first.
+- Compute the complete explicit value list yourself: linear spacing by default, logarithmic only when the user asks, both endpoints included, 2 to 50 points. "N steps" means N points.
+- Pass the exact metrics, the output channel, the input channel for gain and explicit generator settings. If the gain input channel or the generator settings are missing, submit needsInput instead of guessing.
+- Do not combine the macro sequence with measure_frequency_series, analyze_frequency_sweep, measure_amplitude_sweep or measure_frequency_response for the same sequence. After a successful run, submit aggregate values and rely on the host-attached `sweepPoints`.
+
 ## FREQUENCY-RESPONSE SWEEP
 
 - For a complete frequency response, call analyze_frequency_sweep ONCE: it runs one Bode sweep and returns gain, phase, group delay, -3 dB bandwidth and Q factor. Use the start and stop frequencies and the point count from the request; do not widen the range or add points unless the user asks for it.

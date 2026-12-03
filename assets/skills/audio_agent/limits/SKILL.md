@@ -5,6 +5,12 @@ description: Record, ADC, FFT, sweep and provider limits for audio measurements;
 
 Use this skill to state the measurement limits that affect an audio result.
 
+## MACRO SEQUENCE LIMITS
+
+- An explicit multi-point sequence through macro_agent supports 2 to 50 points and at most two executions per analysis.
+- The macro runner uses a 10-minute wall-clock limit, statement and measurement caps and the normal 8-bit ADC/FFT limits. A generator-driven sequence requires the configured JDS6600/FY6900 and switches its output off at the end.
+- Gain is AC-RMS gain in dB with a 1 mV RMS minimum on the input channel. THD and THD+N still need at least 80 periods and are not calibrated audio-analyzer values.
+
 ## 9. LIMITS
 
 - The app exposes no decoded protocol frames and no calibrated audio-analyzer data. Use only the audio tools and the current acquisition.

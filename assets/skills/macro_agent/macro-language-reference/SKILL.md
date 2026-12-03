@@ -126,14 +126,17 @@ Use this reference before you write macro code, validate a construct or explain 
   }
 
 ### measure
-- measure(channel, metric, expectedFrequencyHz) acquires the channel waveform once and returns an app-computed measurement.
-- Metrics (case-insensitive): "THD" and "THD+N" in percent, "SINAD" and "SNR" in dB.
+- measure(channel, metric, expectedFrequencyHz[, referenceChannel]) acquires the channel waveform once and returns an app-computed measurement.
+- Metrics (case-insensitive): "THD" and "THD+N" in percent, "SINAD" and "SNR" in dB, "VPP" in volts, "VRMS" as AC RMS in volts, and "GAIN" in dB.
 - channel is "C1" to "C4" (or "CH1" to "CH4"); the default oscilloscope connection is used.
 - expectedFrequencyHz is the generator frequency at this point and must be positive.
-- THD and SINAD for the same channel and frequency share one acquisition. Any cmd(), query(), scope setting or generator change discards the cached values.
+- GAIN requires the fourth argument, the input/reference channel: measure("C2", "GAIN", f, "C1") measures output C2 against input C1. The gain is 20*log10(vout AC RMS / vin AC RMS) and needs at least 1 mV RMS on the reference channel. The reference channel is mandatory and must differ from the output channel; every other metric rejects a fourth argument.
+- THD, SINAD, VPP, VRMS and GAIN for the same channel and frequency share one acquisition. A GAIN acquisition also caches the reference channel. Any cmd(), query(), scope setting or generator change discards the cached values, so call GAIN first and then the output-channel metrics without an intervening command.
 - Examples:
   thd = measure("C1", "THD", f)
   sinad = measure("C1", "SINAD", f)
+  vpp = measure("C1", "VPP", f)
+  gain = measure("C2", "GAIN", f, "C1")
 - The scope has no native THD/SINAD SCPI parameter; do not query it with query("...").
 
 ### fitVerticalScale

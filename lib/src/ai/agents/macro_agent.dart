@@ -3,48 +3,46 @@ import 'dart:async';
 import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../core/logger.dart';
+import '../../macro/macro_measurement_runner.dart';
+import '../cancellation.dart';
 import '../tools/calculator_tool.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/device_command_reference_tool.dart';
+import '../tools/macro_measurement_tools.dart';
 import '../tools/macro_tools.dart';
 import '../tools/math_tool.dart';
 import 'systemprompts.dart';
 
-/// A user-facing agent that edits the macro currently open in the Macro
-/// Editor.
+/// A Macro Agent with two modes.
 ///
-/// Unlike [FrontendAgent], this agent has no instrument or knowledgebase
-/// sub-agents. Its tools work directly on the editor state:
+/// The default constructor is the user-facing assistant of the Macro Editor. It
+/// reads and writes the currently open macro and inspects run output. Its tools
+/// work directly on the editor state:
 /// - `read_macro` — returns the complete editor content.
 /// - `write_macro` — replaces the complete editor content.
 /// - `validate_macro` — lints the editor content or a candidate version.
-/// - `read_siggen_status` — returns the configured signal generator type and
-///   its live connection and channel status.
-/// - `read_oscilloscope_status` — returns whether the oscilloscope connection
-///   is active and, when it is, the detected model, display name, channel
-///   count, transport and address.
-/// - `read_macro_variables` — returns the variables of the current run (the
-///   editor's Variables panel).
-/// - `read_print_output` — returns the `print()` output of the current run
-///   (the editor's Print Output panel).
-/// - `read_error_log` — returns the recent warning and error lines of the
-///   application log, including macro and SCPI playback errors.
-/// - `read_profiles` — returns the standard profile directory, the profile
-///   files stored there and the path style of the current operating system.
-/// - `math_tool` — deterministic arithmetic, unit conversion and readable
-///   value formatting.
-/// - `current_date_time` — returns the current local date and time in the
-///   same format as the application log timestamps, plus the timezone and
-///   UTC, for placing log entries in time.
+/// - `read_oscilloscope_status` — returns the oscilloscope connection/model.
+/// - `read_macro_variables` — returns the variables of the current run.
+/// - `read_print_output` — returns the `print()` output of the current run.
+/// - `read_error_log` — returns recent warning and error log lines.
+/// - `read_profiles` — returns the profile directory and files.
+/// - `math_tool` — deterministic arithmetic and unit conversion.
+/// - `calculator_tool` — unit-aware engineering calculator.
+/// - `current_date_time` — local time, timezone and UTC.
 ///
-/// The complete macro language reference is part of
-/// [macroAgentSystemPrompt], so the model does not need a documentation tool.
+/// The [MacroAgent.measurementRunner] constructor is the headless mode used by
+/// the AudioAgent for multi-step measurement sequences. It never touches the
+/// editor: it composes a script, lints it, executes it in a fresh evaluator and
+/// returns the typed result arrays through [runMeasurementPlan].
 ///
-/// Tool calls are limited per user input by [maxToolCalls] (default: 12),
-/// enforced by the underlying [Agent].
+/// Tool calls are limited per user input by [maxToolCalls] (default: 12 for the
+/// editor, 8 for the measurement runner), enforced by the underlying [Agent].
 class MacroAgent {
-  /// Default maximum number of tool calls per user input.
+  /// Default maximum number of tool calls per user input in editor mode.
   static const int defaultMaxToolCalls = 12;
+
+  /// Default maximum number of tool calls in measurement-runner mode.
+  static const int defaultRunnerMaxToolCalls = 8;
 
   /// Maximum number of history messages kept after the system prompt.
   ///
@@ -57,15 +55,36 @@ class MacroAgent {
   static const int _maxHistoryMessages = 20;
 
   /// The underlying dartantic_ai Agent instance.
-  final Agent _agent;
+  late final Agent _agent;
 
-  /// The chat history for multi-turn conversations.
+  /// The tools registered with the underlying agent.
+  late final List<Tool> _tools;
+
+  /// The system prompt of the selected mode.
+  final String _systemPrompt;
+
+  /// The chat history for multi-turn conversations in editor mode.
   List<ChatMessage> _history = [];
 
   /// Maximum number of tool calls allowed per user input.
   final int maxToolCalls;
 
-  /// Creates a [MacroAgent].
+  /// The plan of the active [runMeasurementPlan] call.
+  MacroMeasurementRunSpec? _activeSpec;
+
+  /// The most recent measurement run result.
+  MacroMeasurementRunResult? _lastRun;
+
+  /// Completes when a successful measurement run arrives.
+  Completer<void>? _successfulRun;
+
+  /// Cancellation source of the active measurement run.
+  CancellationToken? _activeCancelToken;
+
+  /// Number of executed scripts in the current measurement plan.
+  int _executionCount = 0;
+
+  /// Creates the editor-mode [MacroAgent].
   ///
   /// [readMacro] must return the current editor content and [writeMacro] must
   /// replace it. Both callbacks are captured by the tools, so the agent always
@@ -84,52 +103,93 @@ class MacroAgent {
     MacroPrintOutputReader? readPrintOutput,
     MacroErrorLogReader? readErrorLog,
     this.maxToolCalls = defaultMaxToolCalls,
-  }) : _agent = Agent(
-         model,
-         displayName: 'MacroAgent',
-         agentKey: 'macro_agent',
-         maxToolCalls: maxToolCalls,
-         tools: [
-           createReadMacroTool(
-             readMacro: readMacro,
-             macroFileName: macroFileName,
-             agentName: 'MacroAgent',
-           ),
-           createWriteMacroTool(
-             writeMacro: writeMacro,
-             agentName: 'MacroAgent',
-           ),
-           createValidateMacroTool(
-             readMacro: readMacro,
-             agentName: 'MacroAgent',
-           ),
-           createDeviceCommandReferenceTool(
-             readReference: readDeviceCommandReference,
-             agentName: 'MacroAgent',
-           ),
-           createReadOscilloscopeStatusTool(
-             readStatus: readOscilloscopeStatus,
-             agentName: 'MacroAgent',
-           ),
-           createReadMacroVariablesTool(
-             readVariables: readVariables ?? () => const <String, String>{},
-             agentName: 'MacroAgent',
-           ),
-           createReadPrintOutputTool(
-             readPrintOutput: readPrintOutput ?? () => const <String>[],
-             agentName: 'MacroAgent',
-           ),
-           createReadErrorLogTool(
-             readErrorLog: readErrorLog ?? () => AppLogger.recentErrors(),
-             agentName: 'MacroAgent',
-           ),
-           createReadProfilesTool(agentName: 'MacroAgent'),
-           createMathTool(agentName: 'MacroAgent'),
-           createCalculatorTool(agentName: 'MacroAgent'),
-           createDateTimeTool(agentName: 'MacroAgent'),
-         ],
-       ) {
-    _history.add(ChatMessage.system(macroAgentSystemPrompt));
+  }) : _systemPrompt = macroAgentSystemPrompt {
+    _tools = <Tool>[
+      createReadMacroTool(
+        readMacro: readMacro,
+        macroFileName: macroFileName,
+        agentName: 'MacroAgent',
+      ),
+      createWriteMacroTool(writeMacro: writeMacro, agentName: 'MacroAgent'),
+      createValidateMacroTool(readMacro: readMacro, agentName: 'MacroAgent'),
+      createDeviceCommandReferenceTool(
+        readReference: readDeviceCommandReference,
+        agentName: 'MacroAgent',
+      ),
+      createReadOscilloscopeStatusTool(
+        readStatus: readOscilloscopeStatus,
+        agentName: 'MacroAgent',
+      ),
+      createReadMacroVariablesTool(
+        readVariables: readVariables ?? () => const <String, String>{},
+        agentName: 'MacroAgent',
+      ),
+      createReadPrintOutputTool(
+        readPrintOutput: readPrintOutput ?? () => const <String>[],
+        agentName: 'MacroAgent',
+      ),
+      createReadErrorLogTool(
+        readErrorLog: readErrorLog ?? () => AppLogger.recentErrors(),
+        agentName: 'MacroAgent',
+      ),
+      createReadProfilesTool(agentName: 'MacroAgent'),
+      createMathTool(agentName: 'MacroAgent'),
+      createCalculatorTool(agentName: 'MacroAgent'),
+      createDateTimeTool(agentName: 'MacroAgent'),
+    ];
+    _agent = Agent(
+      model,
+      displayName: 'MacroAgent',
+      agentKey: 'macro_agent',
+      maxToolCalls: maxToolCalls,
+      tools: _tools,
+    );
+    _history = [ChatMessage.system(_systemPrompt)];
+  }
+
+  /// Creates the headless measurement-runner mode used by the AudioAgent.
+  ///
+  /// The agent composes one complete measurement macro for the active plan,
+  /// calls `run_measurement_macro`, and stops after the first successful run.
+  /// It has no editor tools and never reads or writes the Macro Editor.
+  MacroAgent.measurementRunner({
+    String model = 'deepseek:deepseek-flash',
+    required MacroMeasurementRunner runner,
+    DeviceCommandReferenceReader? readDeviceCommandReference,
+    MacroOscilloscopeStatusReader? readOscilloscopeStatus,
+    this.maxToolCalls = defaultRunnerMaxToolCalls,
+  }) : _systemPrompt = macroMeasurementRunnerSystemPrompt {
+    _tools = <Tool>[
+      createRunMeasurementMacroTool(
+        run: runner,
+        activeSpec: () => _activeSpec,
+        onResult: _onRunResult,
+        isCancelled: () => _activeCancelToken?.isCancelled == true,
+        executionCount: () => _executionCount,
+        onExecution: () => _executionCount++,
+        agentName: 'MacroAgent',
+      ),
+      createValidateMacroTool(agentName: 'MacroAgent'),
+      createDeviceCommandReferenceTool(
+        readReference: readDeviceCommandReference,
+        agentName: 'MacroAgent',
+      ),
+      createReadOscilloscopeStatusTool(
+        readStatus: readOscilloscopeStatus,
+        agentName: 'MacroAgent',
+      ),
+      createMathTool(agentName: 'MacroAgent'),
+      createCalculatorTool(agentName: 'MacroAgent'),
+      createDateTimeTool(agentName: 'MacroAgent'),
+    ];
+    _agent = Agent(
+      model,
+      displayName: 'MacroAgent',
+      agentKey: 'macro_agent',
+      maxToolCalls: maxToolCalls,
+      tools: _tools,
+    );
+    _history = [ChatMessage.system(_systemPrompt)];
   }
 
   /// The display name of the agent.
@@ -137,6 +197,121 @@ class MacroAgent {
 
   /// The current model name being used.
   String get model => _agent.model;
+
+  /// The tools registered with the underlying agent, for diagnostics and
+  /// tests.
+  List<Tool> get tools => List<Tool>.unmodifiable(_tools);
+
+  /// Names of the registered tools.
+  List<String> get toolNames => <String>[for (final tool in _tools) tool.name];
+
+  void _onRunResult(MacroMeasurementRunResult result) {
+    _lastRun = result;
+    if (!result.ok) return;
+    final completer = _successfulRun;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  /// Composes and executes one measurement plan for the AudioAgent.
+  ///
+  /// Returns the first successful [MacroMeasurementRunResult], the last failed
+  /// run when no attempt succeeded, or a synthesized failure. The model
+  /// stream is stopped as soon as a successful run arrives; the host keeps the
+  /// full typed result, so the model does not transcribe measurement tables.
+  Future<MacroMeasurementRunResult> runMeasurementPlan({
+    required Map<String, Object?> envelope,
+    required MacroMeasurementRunSpec spec,
+    bool autonomous = false,
+    CancellationToken? cancelToken,
+  }) async {
+    if (!autonomous) {
+      return MacroMeasurementRunResult.failure(
+        error:
+            'The measurement macro runner requires autonomous permission. '
+            'Ask the user before changing the scope or generator.',
+        expectedPoints: spec.expectedPoints,
+      );
+    }
+    if (cancelToken?.isCancelled == true) {
+      return MacroMeasurementRunResult.failure(
+        error: 'The measurement macro run was cancelled.',
+        cancelled: true,
+        expectedPoints: spec.expectedPoints,
+      );
+    }
+
+    _activeSpec = spec;
+    _lastRun = null;
+    _executionCount = 0;
+    _activeCancelToken = cancelToken;
+    final successfulRun = Completer<void>();
+    _successfulRun = successfulRun;
+
+    final prompt = buildMacroMeasurementRunnerPrompt(
+      envelope: envelope,
+      autonomous: autonomous,
+    );
+    var summary = '';
+    StreamSubscription<ChatResult<String>>? subscription;
+    final done = Completer<void>();
+    void stopModel() {
+      if (!done.isCompleted) done.complete();
+    }
+
+    void cancelRun() {
+      if (!done.isCompleted) done.complete();
+    }
+
+    try {
+      subscription = _agent
+          .sendStream(prompt, history: [ChatMessage.system(_systemPrompt)])
+          .listen(
+            (result) => summary += result.output,
+            onError: (Object error, StackTrace stackTrace) {
+              if (!done.isCompleted) done.completeError(error, stackTrace);
+            },
+            onDone: () {
+              if (!done.isCompleted) done.complete();
+            },
+            cancelOnError: true,
+          );
+      cancelToken?.addListener(cancelRun);
+      unawaited(successfulRun.future.then((_) => stopModel()));
+      await done.future;
+    } on Object catch (error) {
+      if (_lastRun?.ok != true) {
+        AppLogger(
+          agentName: 'MacroAgent',
+          toolName: 'runMeasurementPlan',
+        ).error('Measurement run failed: $error');
+      }
+    } finally {
+      cancelToken?.removeListener(cancelRun);
+      _activeSpec = null;
+      _activeCancelToken = null;
+      _successfulRun = null;
+      if (subscription != null) await subscription.cancel();
+    }
+
+    final run = _lastRun;
+    if (run != null) return run;
+    if (cancelToken?.isCancelled == true) {
+      return MacroMeasurementRunResult.failure(
+        error: 'The measurement macro run was cancelled.',
+        cancelled: true,
+        expectedPoints: spec.expectedPoints,
+      );
+    }
+    final trimmed = summary.trim();
+    return MacroMeasurementRunResult.failure(
+      error: trimmed.isNotEmpty
+          ? trimmed
+          : 'The MacroAgent did not run a measurement macro.',
+      expectedPoints: spec.expectedPoints,
+    );
+  }
 
   /// Sends a [prompt] and streams the response chunks.
   ///
@@ -234,6 +409,6 @@ class MacroAgent {
 
   /// Clears the conversation history but keeps the system prompt.
   void clearHistory() {
-    _history = [ChatMessage.system(macroAgentSystemPrompt)];
+    _history = [ChatMessage.system(_systemPrompt)];
   }
 }

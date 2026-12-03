@@ -24,6 +24,47 @@ typedef MacroMeasurementConnector =
       required double expectedFundamentalHz,
     });
 
+/// The metrics of both channels used by a `GAIN` measurement.
+///
+/// [gainDb] is the AC-RMS gain `20*log10(output.acRms / reference.acRms)`.
+/// It is null when the reference level is below the app's minimum usable
+/// input (1 mV RMS, see `bodeGainDb`).
+class MacroGainMetrics {
+  const MacroGainMetrics({
+    required this.output,
+    required this.reference,
+    required this.gainDb,
+    required this.gainRatio,
+  });
+
+  final SweepWaveformMetrics output;
+  final SweepWaveformMetrics reference;
+  final double? gainDb;
+  final double? gainRatio;
+}
+
+/// Acquires both channels once and computes the gain between them.
+///
+/// The host application injects the connector; without one the `GAIN` metric
+/// reports that waveform measurements are unavailable.
+typedef MacroGainMeasurementConnector =
+    Future<MacroGainMetrics?> Function({
+      required Vxi11Instrument instrument,
+      required int outputChannel,
+      required int referenceChannel,
+      required double expectedFundamentalHz,
+    });
+
+/// Connector used when the host did not provide a gain measurement.
+Future<MacroGainMetrics?> unavailableMacroGainMeasurementConnector({
+  required Vxi11Instrument instrument,
+  required int outputChannel,
+  required int referenceChannel,
+  required double expectedFundamentalHz,
+}) => throw const MacroMeasurementException(
+  'Gain measurements are not available in this context.',
+);
+
 /// A waveform-measurement error that stops macro playback.
 class MacroMeasurementException implements Exception {
   const MacroMeasurementException(this.message);

@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
 import '../devices/device_agent_context.dart';
+import '../macro/macro_measurement_runner.dart';
 import 'ai_settings.dart';
 import 'cancellation.dart';
 import 'capture_command.dart';
@@ -21,9 +22,11 @@ import 'suggestions/suggestion_proposer.dart';
 import 'suggestions/suggestion_session.dart';
 import 'suggestions/suggestion_store.dart';
 import 'tools/audio/audio_tools.dart';
+import 'tools/device_command_reference_tool.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
 import 'tools/fit_vertical_scale_tool.dart';
+import 'tools/macro_tools.dart';
 import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
 import 'tools/spectrum_summary_tool.dart';
@@ -133,6 +136,9 @@ class WaveformChatController extends ChangeNotifier {
   DigitalMeasurementProvider? _digitalMeasurement;
   DigitalFrequencySeriesProvider? _digitalFrequencySeries;
   VerticalScaleFitProvider? _fitVerticalScale;
+  MacroMeasurementRunner? _macroMeasurementRunner;
+  DeviceCommandReferenceReader? _readDeviceCommandReference;
+  MacroOscilloscopeStatusReader? _macroOscilloscopeStatus;
 
   /// Whether the agent has handled at least one request in the current
   /// session.
@@ -211,6 +217,9 @@ class WaveformChatController extends ChangeNotifier {
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
     VerticalScaleFitProvider? fitVerticalScale,
+    MacroMeasurementRunner? macroMeasurementRunner,
+    DeviceCommandReferenceReader? readDeviceCommandReference,
+    MacroOscilloscopeStatusReader? macroOscilloscopeStatus,
   }) {
     if (_disposed) return;
     _acquireWaveform = acquireWaveform;
@@ -225,6 +234,9 @@ class WaveformChatController extends ChangeNotifier {
     _digitalMeasurement = digitalMeasurement;
     _digitalFrequencySeries = digitalFrequencySeries;
     _fitVerticalScale = fitVerticalScale;
+    _macroMeasurementRunner = macroMeasurementRunner;
+    _readDeviceCommandReference = readDeviceCommandReference;
+    _macroOscilloscopeStatus = macroOscilloscopeStatus;
     _instrumentDeviceContext = instrumentDeviceContext;
     final configured = settings != null && settings.isConfigured;
     if (!configured) {
@@ -291,6 +303,9 @@ class WaveformChatController extends ChangeNotifier {
       digitalMeasurement: _digitalMeasurement,
       digitalFrequencySeries: _digitalFrequencySeries,
       fitVerticalScale: _fitVerticalScale,
+      macroMeasurementRunner: _macroMeasurementRunner,
+      readDeviceCommandReference: _readDeviceCommandReference,
+      macroOscilloscopeStatus: _macroOscilloscopeStatus,
       requestInputForm: _requestMeasurementForm,
       requestUserChoice: requestUserChoice,
       generatorConsentBypass: _generatorConsentBypass,

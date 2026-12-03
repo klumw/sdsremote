@@ -497,12 +497,42 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
       case LengthExpr(:final name):
         checkArrayRef(name);
 
-      case MeasureExpr(:final expectedFrequencyHz):
+      case MeasureExpr(
+        :final metric,
+        :final expectedFrequencyHz,
+        :final referenceChannel,
+      ):
         if (!allowTruthy) {
           reportErrorAt(
             'Bare expression "measure(...)" cannot be used as a boolean '
                 'condition in if/while — use a comparison like '
                 '"measure(...) > value"',
+            'measure',
+          );
+        }
+        final isGain = metric.trim().toUpperCase() == 'GAIN';
+        if (isGain && referenceChannel == null) {
+          reportErrorAt(
+            'GAIN requires a reference channel as the fourth argument, '
+                'for example measure("C2", "GAIN", 1000, "C1")',
+            'measure',
+          );
+        }
+        if (!isGain && referenceChannel != null) {
+          reportErrorAt(
+            'Only GAIN accepts a reference channel; remove the fourth '
+                'argument from measure(..., "$metric", ...)',
+            'measure',
+          );
+        }
+        if (referenceChannel != null &&
+            !RegExp(
+              r'^c(?:h)?[1-4]$',
+              caseSensitive: false,
+            ).hasMatch(referenceChannel.trim())) {
+          reportErrorAt(
+            'The GAIN reference channel "$referenceChannel" is not '
+                'C1..C4 or CH1..CH4',
             'measure',
           );
         }
