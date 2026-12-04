@@ -69,6 +69,7 @@ class WaveformAgent {
   List<ChatMessage> _history;
   InstrumentAgent? _instrumentAgent;
   MacroAgent? _macroMeasurementAgent;
+  MacroAgent? _macroDigitalMeasurementAgent;
   late final AudioAgent _audioAgent;
   late final DigitalAgent _digitalAgent;
   late final ScopeAnalystAgent _scopeAnalystAgent;
@@ -96,6 +97,10 @@ class WaveformAgent {
   /// The headless Macro Agent that runs audio measurement sequences, when a
   /// macro runner is configured.
   MacroAgent? get macroMeasurementAgent => _macroMeasurementAgent;
+
+  /// The digital measurement-runner mode of the Macro Agent, or null when no
+  /// runner is configured.
+  MacroAgent? get macroDigitalMeasurementAgent => _macroDigitalMeasurementAgent;
 
   /// The digital measurement sub-agent, exposed for diagnostics and tests.
   DigitalAgent get digitalAgent => _digitalAgent;
@@ -193,6 +198,17 @@ class WaveformAgent {
             readOscilloscopeStatus: macroOscilloscopeStatus,
           );
     _macroMeasurementAgent = macroMeasurementAgent;
+    final macroDigitalMeasurementAgent = macroMeasurementRunner == null
+        ? null
+        : MacroAgent.measurementRunner(
+            model: model,
+            runner: macroMeasurementRunner,
+            readDeviceCommandReference: readDeviceCommandReference,
+            readOscilloscopeStatus: macroOscilloscopeStatus,
+            systemPrompt: macroDigitalMeasurementRunnerSystemPrompt,
+            planSourceLabel: 'Digital Agent',
+          );
+    _macroDigitalMeasurementAgent = macroDigitalMeasurementAgent;
     _audioAgent = AudioAgent(
       model: model,
       contextProvider: audioAnalysisContext ?? () => null,
@@ -228,6 +244,19 @@ class WaveformAgent {
       instrumentAgent: instrumentAgent,
       digitalMeasurement: digitalMeasurement,
       digitalFrequencySeries: digitalFrequencySeries,
+      macroMeasurementPlan: macroDigitalMeasurementAgent == null
+          ? null
+          : ({
+              required Map<String, Object?> envelope,
+              required MacroMeasurementRunSpec spec,
+              required bool autonomous,
+              CancellationToken? cancelToken,
+            }) => macroDigitalMeasurementAgent.runMeasurementPlan(
+              envelope: envelope,
+              spec: spec,
+              autonomous: autonomous,
+              cancelToken: cancelToken,
+            ),
       fitVerticalScale: fitVerticalScale,
     );
     _scopeAnalystAgent = ScopeAnalystAgent(

@@ -202,8 +202,21 @@ class MacroMeasurementRunResult {
     if (value is! List || value.isEmpty) return null;
     final result = <double>[];
     for (final element in value) {
-      if (element is! num || !element.isFinite) return null;
-      result.add(element.toDouble());
+      if (element is num && element.isFinite) {
+        result.add(element.toDouble());
+        continue;
+      }
+      // A macro often appends a raw SCPI query response. The evaluator
+      // returns it as a string (echo and unit stripped), so accept numeric
+      // strings here instead of forcing arithmetic in the script.
+      if (element is String) {
+        final parsed = double.tryParse(element.trim());
+        if (parsed != null && parsed.isFinite) {
+          result.add(parsed);
+          continue;
+        }
+      }
+      return null;
     }
     return result;
   }
@@ -434,8 +447,20 @@ List<double>? _asNumericArray(Object? value) {
   if (value is! List || value.isEmpty) return null;
   final result = <double>[];
   for (final element in value) {
-    if (element is! num || !element.isFinite) return null;
-    result.add(element.toDouble());
+    if (element is num && element.isFinite) {
+      result.add(element.toDouble());
+      continue;
+    }
+    // Appended SCPI query responses arrive as numeric strings; accept them so
+    // the verification matches the typed result mapping.
+    if (element is String) {
+      final parsed = double.tryParse(element.trim());
+      if (parsed != null && parsed.isFinite) {
+        result.add(parsed);
+        continue;
+      }
+    }
+    return null;
   }
   return result;
 }

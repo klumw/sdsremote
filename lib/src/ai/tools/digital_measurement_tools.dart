@@ -261,7 +261,13 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
       description:
           'Returns the maximum overshoot and undershoot in volts and as a '
           'percentage of the top-base amplitude, together with the top, base, '
-          'maximum and minimum levels. Use it for signal-integrity checks.',
+          'maximum and minimum levels. It also returns preshoot in volts and '
+          'percent: the worst-case deviation of the phase before an edge from '
+          'its stable level (base before a rising edge, top before a falling '
+          'edge) in either direction, with preshootDirection. '
+          'oppositeDirectionPreshootPercent is the classic vendor preshoot and '
+          'sameDirectionPreshootPercent the leading bump in the edge '
+          'direction. Use it for signal-integrity checks.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',

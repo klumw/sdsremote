@@ -599,6 +599,19 @@ class PlanExecutionMonitor {
       'frequencyhz' || 'frequencieshz' => 'Hz',
       'thdpercent' || 'thdplusnoisepercent' || 'sinaddb' || 'snrdb' => '%',
       'gaindb' => 'dB',
+      'pkpk' ||
+      'pkpkv' ||
+      'top' ||
+      'topv' ||
+      'base' ||
+      'basev' ||
+      'max' ||
+      'maxv' ||
+      'min' ||
+      'minv' => 'V',
+      'rise' || 'fall' || 'riseseconds' || 'fallseconds' => 's',
+      'freq' || 'freqhz' => 'Hz',
+      'duty' || 'dutypercent' => '%',
       _ => '',
     };
   }

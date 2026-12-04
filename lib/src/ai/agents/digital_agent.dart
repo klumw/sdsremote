@@ -7,6 +7,7 @@ import '../cancellation.dart';
 import '../tools/acquire_waveform_tool.dart';
 import '../tools/calculator_tool.dart';
 import '../tools/digital_frequency_series_tool.dart';
+import '../tools/digital_macro_measurement_tool.dart';
 import '../tools/digital_measurement_tools.dart';
 import '../tools/fit_vertical_scale_tool.dart';
 import '../tools/logic_level_reference_tool.dart';
@@ -43,6 +44,7 @@ class DigitalAgent {
   final bool _acquireAvailable;
   final bool _digitalMeasurementsAvailable;
   final bool _digitalFrequencySeriesAvailable;
+  final DigitalMacroMeasurementPlanProvider? _macroMeasurementPlan;
   late final List<Tool> _tools;
   late final Agent _agent;
   Map<String, dynamic>? _lastSubmission;
@@ -50,6 +52,9 @@ class DigitalAgent {
   CancellationToken? _activeCancelToken;
   void Function()? _onSubmissionReceived;
   bool _analysisCancelled = false;
+  bool _autonomous = false;
+  int _macroMeasurementCalls = 0;
+  Map<String, dynamic>? _lastMacroMeasurement;
 
   /// Tools registered with the agent, exposed for diagnostics and tests.
   List<String> get toolNames => _tools.map((tool) => tool.name).toList();
@@ -66,6 +71,7 @@ class DigitalAgent {
     InstrumentAgent? instrumentAgent,
     DigitalMeasurementProvider? digitalMeasurement,
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
+    DigitalMacroMeasurementPlanProvider? macroMeasurementPlan,
     VerticalScaleFitProvider? fitVerticalScale,
     int maxToolCalls = defaultMaxToolCalls,
   }) : _readWaveformSummary = readWaveformSummary,
@@ -73,7 +79,8 @@ class DigitalAgent {
        _instrumentAvailable = instrumentAgent != null,
        _acquireAvailable = acquireWaveform != null,
        _digitalMeasurementsAvailable = digitalMeasurement != null,
-       _digitalFrequencySeriesAvailable = digitalFrequencySeries != null {
+       _digitalFrequencySeriesAvailable = digitalFrequencySeries != null,
+       _macroMeasurementPlan = macroMeasurementPlan {
     final digitalTools = <Tool<Map<String, dynamic>>>[
       createWaveformSummaryTool(
         readSummary: readWaveformSummary,
@@ -125,6 +132,22 @@ class DigitalAgent {
           agentName: 'DigitalAgent',
         ),
       ),
+      if (macroMeasurementPlan != null)
+        _guardedTool(
+          createDigitalMacroMeasurementAgentTool(
+            runPlan: macroMeasurementPlan,
+            autonomous: () => _autonomous,
+            isCancelled: () =>
+                _analysisCancelled || (_activeCancelToken?.isCancelled == true),
+            cancelToken: () => _activeCancelToken,
+            onResult: (result) {
+              _lastMacroMeasurement = result;
+            },
+            canCall: () => _macroMeasurementCalls < 2,
+            countCall: () => _macroMeasurementCalls++,
+            agentName: 'DigitalAgent',
+          ),
+        ),
       if (instrumentAgent != null)
         _guardedTool(
           createScpiAgentTool(instrumentAgent, agentName: 'DigitalAgent'),
@@ -172,7 +195,9 @@ class DigitalAgent {
         'error': 'The current acquisition could not be read ($error).',
       };
     }
-    if (summary == null && !_digitalFrequencySeriesAvailable) {
+    if (summary == null &&
+        !_digitalFrequencySeriesAvailable &&
+        _macroMeasurementPlan == null) {
       return <String, dynamic>{
         'error':
             'No usable waveform acquisition is available. Acquire a waveform '
@@ -200,9 +225,14 @@ class DigitalAgent {
       ..writeln('CURRENT ACQUISITION CONTEXT:')
       ..writeln(
         summary == null
-            ? 'Acquisition available: false. The host-managed digital '
-                  'frequency series can still run; use '
-                  'measure_digital_frequency_series for a frequency series.'
+            ? 'Acquisition available: false. '
+                  '${_digitalFrequencySeriesAvailable ? 'The host-managed '
+                            'digital frequency series can still run; use '
+                            'measure_digital_frequency_series for a frequency '
+                            'series. ' : ''}'
+                  '${_macroMeasurementPlan != null ? 'The macro sequence '
+                            'runner can still run; use macro_agent for an explicit '
+                            'multi-point sequence. ' : ''}'
             : _contextSummary(summary),
       )
       ..writeln(
@@ -215,6 +245,9 @@ class DigitalAgent {
 
     _lastSubmission = null;
     _partialResults.clear();
+    _autonomous = autonomous;
+    _macroMeasurementCalls = 0;
+    _lastMacroMeasurement = null;
     _activeCancelToken = cancelToken;
     final logger = AppLogger(agentName: 'DigitalAgent', toolName: 'analyze');
     logger.log(
@@ -332,10 +365,37 @@ class DigitalAgent {
     return <String, dynamic>{
       'ok': !hasError,
       ...cleaned,
+      // The host attaches the complete digital sequence so the Waveform Agent
+      // can show every measured point, independent of how compact the model's
+      // submission is.
+      if (_lastMacroMeasurement != null) ..._macroResultFields(),
       if (response.isNotEmpty) 'response': response,
       'autonomous': autonomous,
       if (requestedChannel != null && requestedChannel.isNotEmpty)
         'requestedChannel': requestedChannel,
+    };
+  }
+
+  /// Fields that attach the latest macro sequence to an analysis result.
+  Map<String, dynamic> _macroResultFields() {
+    final macro = _lastMacroMeasurement;
+    if (macro == null) return const <String, dynamic>{};
+    final points = macro['points'];
+    if (points is! List) return const <String, dynamic>{};
+    return <String, dynamic>{
+      'sweepMode': macro['mode'] == 'amplitude_sweep'
+          ? 'macro_amplitude'
+          : 'macro_frequency',
+      'sweepConfig': <String, dynamic>{
+        'source': 'macro',
+        'pointCount': macro['pointCount'],
+        'requestedMetrics': macro['requestedMetrics'],
+      },
+      'sweepPoints': points,
+      'macroSummary': macro['summary'],
+      'macroWarnings': macro['warnings'],
+      if (macro['unitByQuantity'] != null)
+        'unitByQuantity': macro['unitByQuantity'],
     };
   }
 
@@ -396,6 +456,10 @@ class DigitalAgent {
       ..writeln(
         'Digital frequency series available: '
         '$_digitalFrequencySeriesAvailable',
+      )
+      ..writeln(
+        'MACRO_SEQUENCE_RUNNER: '
+        '${_macroMeasurementPlan != null ? 'available' : 'not available'}',
       )
       ..writeln('Fault analysis available: $_faultAnalysisAvailable')
       ..writeln('Instrument agent available: $_instrumentAvailable')
@@ -534,7 +598,8 @@ Schema _submissionSchema() => Schema.fromMap({
             'description':
                 'Metric name, for example vilMaxVolts, vihMinVolts, '
                 'volMaxVolts, vohMinVolts, riseTimeSeconds, dutyPercent, '
-                'periodJitterSeconds, overshootPercent, glitchCount.',
+                'periodJitterSeconds, overshootPercent, preshootPercent, '
+                'glitchCount.',
           },
           'value': {'type': 'number', 'description': 'Measured numeric value.'},
           'unit': {

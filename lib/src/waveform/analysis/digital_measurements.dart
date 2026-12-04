@@ -567,6 +567,294 @@ Map<String, dynamic> digitalOvershootUndershoot(
   };
 }
 
+/// One evaluated preshoot window of an edge.
+typedef _PreshootEdge = ({
+  double time,
+  bool rising,
+  double volts,
+  double percent,
+  double oppositePercent,
+  double sameDirectionPercent,
+  String direction,
+  int samples,
+  bool truncated,
+});
+
+/// Preshoot per edge from the phase before the edge.
+///
+/// Preshoot is the distortion that precedes a major edge transition. For a
+/// rising edge the stable level before the edge is [vBase], for a falling
+/// edge it is [vTop]. The measurement reports the largest deviation of that
+/// phase from the stable level in *either* direction:
+///
+///  * opposite to the edge (below base before a rising edge, above top before
+///    a falling edge) — the classic vendor definition, also reported
+///    separately as `oppositeDirectionPreshootPercent`;
+///  * in the edge direction (above base before a rising edge, below top before
+///    a falling edge), which is the visible leading bump of many real
+///    signals.
+///
+/// Samples that belong to the transition of the previous or the current edge
+/// are excluded with a small settle band around the stable level, so the edge
+/// ramp itself is never counted as preshoot. The reported `preshootPercent` is
+/// the worst case over all evaluated edges, with `preshootDirection` naming
+/// the side of the stable level.
+Map<String, dynamic> digitalPreshoot(
+  WaveformTrace trace, {
+  required double vTop,
+  required double vBase,
+  String? channel,
+  double? thresholdVolts,
+  double hysteresisFraction = 0.1,
+  double preWindowFraction = 1.0,
+  double settleBandFraction = 0.02,
+  int minSamplesPerWindow = 5,
+}) {
+  final amplitude = vTop - vBase;
+  if (!amplitude.isFinite || amplitude <= 0) {
+    return <String, dynamic>{
+      'channel': channel ?? trace.channel,
+      'error': 'The signal amplitude is zero; preshoot is undefined.',
+    };
+  }
+  final double fraction = preWindowFraction.isFinite
+      ? preWindowFraction.clamp(0.01, 1.0).toDouble()
+      : 1.0;
+  final double settleFraction = settleBandFraction.isFinite
+      ? settleBandFraction.clamp(0.0, 0.25).toDouble()
+      : 0.02;
+  final double settleBand = amplitude * settleFraction;
+  final int minSamples = math.max(2, minSamplesPerWindow);
+  final edges = detectDigitalEdges(
+    trace,
+    thresholdVolts: thresholdVolts ?? (vTop + vBase) / 2,
+    hysteresisFraction: hysteresisFraction,
+  );
+  final crossings = <({double time, bool rising})>[
+    for (final time in edges.rising) (time: time, rising: true),
+    for (final time in edges.falling) (time: time, rising: false),
+  ]..sort((a, b) => a.time.compareTo(b.time));
+  if (crossings.isEmpty) {
+    return <String, dynamic>{
+      'channel': channel ?? trace.channel,
+      'error':
+          'No edges were detected. Check the channel, the thresholds and the '
+          'vertical scale.',
+      'risingEdgeCount': edges.rising.length,
+      'fallingEdgeCount': edges.falling.length,
+    };
+  }
+  final times = trace.times;
+  final volts = trace.volts;
+  final count = math.min(times.length, volts.length);
+  if (count < minSamples) {
+    return <String, dynamic>{
+      'channel': channel ?? trace.channel,
+      'error': 'The record is too short for a preshoot measurement.',
+    };
+  }
+
+  final evaluated = <_PreshootEdge>[];
+  var insufficientWindows = 0;
+  var truncatedWindows = 0;
+  for (var i = 0; i < crossings.length; i++) {
+    final crossing = crossings[i];
+    final phaseStart = i == 0 ? times.first : crossings[i - 1].time;
+    final phaseLength = crossing.time - phaseStart;
+    if (!phaseLength.isFinite || phaseLength <= 0) {
+      insufficientWindows++;
+      continue;
+    }
+    final windowStart = crossing.time - fraction * phaseLength;
+    final startIndex = _lowerBoundTime(times, windowStart, count);
+    final endIndex = _upperBoundTime(times, crossing.time, count) - 1;
+    if (startIndex >= count || endIndex < startIndex) {
+      insufficientWindows++;
+      continue;
+    }
+
+    // The phase is expected to rest at base (rising edge) or top (falling
+    // edge). Samples outside a narrow settle band around that level still
+    // belong to the transition of the previous or the current edge; skip
+    // them so the edge ramp is not reported as preshoot.
+    final rail = crossing.rising ? vBase : vTop;
+    var first = -1;
+    var last = -1;
+    for (var index = startIndex; index <= endIndex; index++) {
+      final value = volts[index];
+      if (!value.isFinite) continue;
+      final inBand = crossing.rising
+          ? value <= rail + settleBand
+          : value >= rail - settleBand;
+      if (!inBand) continue;
+      if (first < 0) first = index;
+      last = index;
+    }
+    if (first < 0 || last < first) {
+      insufficientWindows++;
+      continue;
+    }
+    var windowMin = double.infinity;
+    var windowMax = -double.infinity;
+    var samples = 0;
+    for (var index = first; index <= last; index++) {
+      final value = volts[index];
+      if (!value.isFinite) continue;
+      if (value < windowMin) windowMin = value;
+      if (value > windowMax) windowMax = value;
+      samples++;
+    }
+    if (samples < minSamples) {
+      insufficientWindows++;
+      continue;
+    }
+
+    // Deviation from the stable level, on both sides of it.
+    final aboveRail = math.max(
+      0.0,
+      crossing.rising ? windowMax - vBase : windowMax - vTop,
+    );
+    final belowRail = math.max(
+      0.0,
+      crossing.rising ? vBase - windowMin : vTop - windowMin,
+    );
+    final deviation = math.max(aboveRail, belowRail);
+    final opposite = crossing.rising ? belowRail : aboveRail;
+    final sameDirection = crossing.rising ? aboveRail : belowRail;
+    final direction = crossing.rising
+        ? (aboveRail >= belowRail ? 'aboveBase' : 'belowBase')
+        : (aboveRail >= belowRail ? 'aboveTop' : 'belowTop');
+    final truncated = i == 0;
+    if (truncated) truncatedWindows++;
+    evaluated.add((
+      time: crossing.time,
+      rising: crossing.rising,
+      volts: deviation,
+      percent: deviation / amplitude * 100,
+      oppositePercent: opposite / amplitude * 100,
+      sameDirectionPercent: sameDirection / amplitude * 100,
+      direction: direction,
+      samples: samples,
+      truncated: truncated,
+    ));
+  }
+
+  if (evaluated.isEmpty) {
+    return <String, dynamic>{
+      'channel': channel ?? trace.channel,
+      'error':
+          'No edge phase contained enough samples for a preshoot '
+          'measurement.',
+      'risingEdgeCount': edges.rising.length,
+      'fallingEdgeCount': edges.falling.length,
+      'insufficientWindowEdgeCount': insufficientWindows,
+    };
+  }
+
+  final worst = evaluated.reduce((a, b) => a.percent >= b.percent ? a : b);
+  final percents = <double>[for (final edge in evaluated) edge.percent];
+  final risingPercents = <double>[
+    for (final edge in evaluated)
+      if (edge.rising) edge.percent,
+  ];
+  final fallingPercents = <double>[
+    for (final edge in evaluated)
+      if (!edge.rising) edge.percent,
+  ];
+  final oppositePercents = <double>[
+    for (final edge in evaluated) edge.oppositePercent,
+  ];
+  final sameDirectionPercents = <double>[
+    for (final edge in evaluated) edge.sameDirectionPercent,
+  ];
+  final ranked = List<_PreshootEdge>.of(evaluated)
+    ..sort((a, b) => b.percent.compareTo(a.percent));
+  return <String, dynamic>{
+    'channel': channel ?? trace.channel,
+    'preshootVolts': worst.volts,
+    'preshootPercent': worst.percent,
+    'preshootDirection': worst.direction,
+    'preshootEdge': worst.rising ? 'rising' : 'falling',
+    'preshootMeanPercent': _mean(percents),
+    'oppositeDirectionPreshootPercent': _max(oppositePercents),
+    'sameDirectionPreshootPercent': _max(sameDirectionPercents),
+    'preshootEdgeCount': evaluated.length,
+    'risingEdgeCount': edges.rising.length,
+    'fallingEdgeCount': edges.falling.length,
+    'risingPreshootMaxPercent': _max(risingPercents),
+    'fallingPreshootMaxPercent': _max(fallingPercents),
+    'preshootEdges': <Map<String, dynamic>>[
+      for (final edge in ranked.take(50))
+        <String, dynamic>{
+          'timeSeconds': edge.time,
+          'edge': edge.rising ? 'rising' : 'falling',
+          'preshootVolts': edge.volts,
+          'preshootPercent': edge.percent,
+          'preshootDirection': edge.direction,
+          'oppositeDirectionPercent': edge.oppositePercent,
+          'sameDirectionPercent': edge.sameDirectionPercent,
+          'samples': edge.samples,
+          'truncatedAtStart': edge.truncated,
+        },
+    ],
+    'window': <String, dynamic>{
+      'method': 'previous_opposite_edge_to_edge',
+      'preWindowFraction': fraction,
+      'settleBandFraction': settleFraction,
+      'minSamplesPerWindow': minSamples,
+      'truncatedAtStartEdgeCount': truncatedWindows,
+      'insufficientWindowEdgeCount': insufficientWindows,
+    },
+    'method': 'pre_edge_phase_deviation',
+    'notes': const <String>[
+      'Preshoot is the largest deviation of the phase before an edge from '
+          'its stable level (base before a rising edge, top before a falling '
+          'edge), in either direction. preshootDirection names the side: '
+          'aboveBase/belowBase for rising edges, aboveTop/belowTop for '
+          'falling edges.',
+      'oppositeDirectionPreshootPercent is the classic vendor preshoot '
+          '(below base before a rising edge, above top before a falling '
+          'edge); sameDirectionPreshootPercent is the leading bump in the '
+          'edge direction.',
+      'Samples inside the settle band around the previous and the current '
+          'edge are excluded, so the edge ramp itself is not counted. The '
+          'first phase of the record may be truncated at the record start.',
+      'Preshoot is sensitive to probe compensation, bandwidth, sample rate '
+          'and the phase window; state these limits when they matter.',
+    ],
+  };
+}
+
+/// First index whose time is greater than or equal to [target].
+int _lowerBoundTime(List<double> times, double target, int count) {
+  var low = 0;
+  var high = count;
+  while (low < high) {
+    final middle = (low + high) >> 1;
+    if (times[middle] < target) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+/// First index whose time is greater than [target].
+int _upperBoundTime(List<double> times, double target, int count) {
+  var low = 0;
+  var high = count;
+  while (low < high) {
+    final middle = (low + high) >> 1;
+    if (times[middle] <= target) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
 double _crossingTime(
   double t0,
   double v0,

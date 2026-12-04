@@ -69,6 +69,12 @@ class MacroAgent {
   /// The system prompt of the selected mode.
   final String _systemPrompt;
 
+  /// Source label used in the measurement-plan prompt.
+  ///
+  /// The audio runner reports "Audio Agent"; the digital runner reports
+  /// "Digital Agent". The editor mode never runs a measurement plan.
+  final String _planSourceLabel;
+
   /// The chat history for multi-turn conversations in editor mode.
   List<ChatMessage> _history = [];
 
@@ -109,7 +115,8 @@ class MacroAgent {
     MacroPrintOutputReader? readPrintOutput,
     MacroErrorLogReader? readErrorLog,
     this.maxToolCalls = defaultMaxToolCalls,
-  }) : _systemPrompt = macroAgentSystemPrompt {
+  }) : _systemPrompt = macroAgentSystemPrompt,
+       _planSourceLabel = 'Audio Agent' {
     _tools = <Tool>[
       createReadMacroTool(
         readMacro: readMacro,
@@ -153,18 +160,25 @@ class MacroAgent {
     _history = [ChatMessage.system(_systemPrompt)];
   }
 
-  /// Creates the headless measurement-runner mode used by the AudioAgent.
+  /// Creates the headless measurement-runner mode used by the AudioAgent and
+  /// DigitalAgent.
   ///
   /// The agent composes one complete measurement macro for the active plan,
   /// calls `run_measurement_macro`, and stops after the first successful run.
   /// It has no editor tools and never reads or writes the Macro Editor.
+  ///
+  /// [systemPrompt] selects the domain prompt (audio or digital metrics), and
+  /// [planSourceLabel] names the calling agent in the plan prompt.
   MacroAgent.measurementRunner({
     String model = 'deepseek:deepseek-flash',
     required MacroMeasurementRunner runner,
     DeviceCommandReferenceReader? readDeviceCommandReference,
     MacroOscilloscopeStatusReader? readOscilloscopeStatus,
+    String systemPrompt = macroMeasurementRunnerSystemPrompt,
+    String planSourceLabel = 'Audio Agent',
     this.maxToolCalls = defaultRunnerMaxToolCalls,
-  }) : _systemPrompt = macroMeasurementRunnerSystemPrompt {
+  }) : _systemPrompt = systemPrompt,
+       _planSourceLabel = planSourceLabel {
     _tools = <Tool>[
       createRunMeasurementMacroTool(
         run: runner,
@@ -221,7 +235,7 @@ class MacroAgent {
     }
   }
 
-  /// Composes and executes one measurement plan for the AudioAgent.
+  /// Composes and executes one measurement plan for the calling agent.
   ///
   /// Returns the first successful [MacroMeasurementRunResult], the last failed
   /// run when no attempt succeeded, or a synthesized failure. The model
@@ -259,6 +273,7 @@ class MacroAgent {
     final prompt = buildMacroMeasurementRunnerPrompt(
       envelope: envelope,
       autonomous: autonomous,
+      sourceLabel: _planSourceLabel,
     );
     var summary = '';
     StreamSubscription<ChatResult<String>>? subscription;

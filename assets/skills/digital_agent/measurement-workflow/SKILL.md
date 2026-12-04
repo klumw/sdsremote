@@ -10,6 +10,7 @@ Use this skill for the detailed sequence of a digital measurement request. The l
 - Start with read_waveform_summary and get_waveform_features for the current acquisition.
 - If the context says no acquisition is available and the request is a frequency series, skip the summary and call measure_digital_frequency_series directly.
 - For a specific timing or signal-integrity quantity, call the matching dedicated measurement tool (measure_rise_fall_time, measure_pulse_width, measure_edge_statistics, measure_jitter, measure_clock_stability, measure_setup_hold, measure_skew, measure_glitches or measure_overshoot_undershoot) instead of re-deriving it from the summary.
+- For overshoot, undershoot or preshoot, call measure_overshoot_undershoot; preshoot is measured per edge over the phase before the edge in both directions, and `preshootDirection` names the side of the base or top level. `read_waveform_summary` has no preshoot field, so the dedicated tool is the only preshoot source; never report an absent summary field as "not available" when the tool result contains `preshootPercent`.
 - Use read_spectrum_summary for harmonic, ringing or interference questions.
 - Reuse results; never repeat an identical call.
 
@@ -37,6 +38,12 @@ Use this skill for the detailed sequence of a digital measurement request. The l
 - The series preserves the generator waveform, amplitude and offset in current mode; only the frequency is changed.
 - Without autonomous permission, return a requestedAction instead of calling the series.
 - If the series provider is not registered or reports a concrete hardware error, report it and stop; do not ask the user to change the source manually when the generator is connected.
+
+## DIGITAL MACRO SEQUENCES
+
+- For an explicit frequency or amplitude list that needs several digital metrics at every point, or an amplitude sequence, call `macro_agent` ONCE with the complete list (2-50 values), the metrics, the channel and explicit generator settings. Load the `macro-sequences` skill first.
+- Do not call `macro_agent` and measure_digital_frequency_series for the same frequency list; the host-managed series is the cheaper path when only its standard level and timing set is needed.
+- At most twice per analysis and only with autonomous permission. The host attaches the measured rows as `sweepPoints`; submit from them instead of re-measuring.
 
 ## SCOPE AND GENERATOR CHANGES
 

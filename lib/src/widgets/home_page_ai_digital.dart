@@ -132,7 +132,44 @@ extension _HomeAiDigital on _OsciHomePageState {
         );
       case DigitalMeasurementType.overshootUndershoot:
         final features = await _waveformAnalysisService.featuresAsync(trace);
-        return digitalOvershootUndershoot(features, channel: trace.channel);
+        final result = digitalOvershootUndershoot(
+          features,
+          channel: trace.channel,
+        );
+        final vTop = features.vTop;
+        final vBase = features.vBase;
+        if (result['error'] == null && vTop != null && vBase != null) {
+          final preshoot = digitalPreshoot(
+            trace,
+            vTop: vTop,
+            vBase: vBase,
+            channel: trace.channel,
+          );
+          if (preshoot['error'] == null) {
+            final preshootNotes = preshoot['notes'];
+            result['preshootMethod'] = preshoot['method'];
+            result.addAll(<String, dynamic>{
+              for (final entry in preshoot.entries)
+                if (entry.key != 'channel' &&
+                    entry.key != 'method' &&
+                    entry.key != 'notes')
+                  entry.key: entry.value,
+            });
+            final notes = result['notes'];
+            result['notes'] = <String>[
+              if (notes is List) ...notes.cast<String>(),
+              if (preshootNotes is List) ...preshootNotes.cast<String>(),
+            ];
+          } else {
+            result['preshootError'] = preshoot['error'];
+            final notes = result['notes'];
+            result['notes'] = <String>[
+              if (notes is List) ...notes.cast<String>(),
+              'Preshoot unavailable: ${preshoot['error']}',
+            ];
+          }
+        }
+        return result;
     }
   }
 

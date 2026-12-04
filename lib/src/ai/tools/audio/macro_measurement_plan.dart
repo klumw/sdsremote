@@ -10,6 +10,10 @@ import 'dart:math' as math;
 
 import '../../../macro/macro_measurement_runner.dart';
 import '../../../macro/macro_print_formatter.dart';
+import '../macro_sequence_plan.dart';
+
+export '../macro_sequence_plan.dart'
+    show MacroGeneratorSettings, MacroMeasurementPlanException;
 
 /// A per-point metric the Audio Agent can request from a macro sequence.
 enum AudioMacroMetric {
@@ -43,35 +47,6 @@ enum AudioMacroMetric {
     }
     return null;
   }
-}
-
-/// Generator settings for a macro sequence.
-///
-/// [useCurrentSettings] keeps the waveform, amplitude and offset and changes
-/// only the frequency (or amplitude). Otherwise [waveform] and [amplitudeVpp]
-/// are required and [offsetV] is written explicitly.
-class MacroGeneratorSettings {
-  const MacroGeneratorSettings({
-    required this.useCurrentSettings,
-    this.waveform,
-    this.amplitudeVpp,
-    this.offsetV = 0,
-    this.channel = 1,
-  });
-
-  final bool useCurrentSettings;
-  final String? waveform;
-  final double? amplitudeVpp;
-  final double offsetV;
-  final int channel;
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'mode': useCurrentSettings ? 'current' : 'configure',
-    if (waveform != null) 'waveform': waveform,
-    if (amplitudeVpp != null) 'amplitudeVpp': amplitudeVpp,
-    'offsetV': offsetV,
-    'channel': 'ch$channel',
-  };
 }
 
 /// A validated measurement sequence plan.
@@ -162,24 +137,6 @@ class MacroMeasurementPlan {
     generatorChannel: generator.channel,
     usesGenerator: true,
   );
-}
-
-/// A rejected plan.
-class MacroMeasurementPlanException implements Exception {
-  const MacroMeasurementPlanException(
-    this.code,
-    this.message, {
-    this.needsInput,
-  });
-
-  final String code;
-  final String message;
-
-  /// A specific question for the user when input is missing.
-  final String? needsInput;
-
-  @override
-  String toString() => message;
 }
 
 /// Validates tool arguments into a [MacroMeasurementPlan].
@@ -278,173 +235,19 @@ List<AudioMacroMetric> _parseMetrics(Object? value) {
   return result;
 }
 
-int? _parseChannel(Object? value) {
-  if (value is num && value.isFinite && value == value.roundToDouble()) {
-    final channel = value.toInt();
-    return channel >= 1 && channel <= 4 ? channel : null;
-  }
-  if (value is! String) return null;
-  final match = RegExp(
-    r'^c(?:h)?([1-4])$',
-    caseSensitive: false,
-  ).firstMatch(value.trim());
-  return match == null ? null : int.parse(match.group(1)!);
-}
+int? _parseChannel(Object? value) => parseMacroPlanChannel(value);
 
-List<double> _parseValues(Object? value, {required String fieldName}) {
-  if (value is! List || value.length < 2 || value.length > 50) {
-    throw MacroMeasurementPlanException(
-      'INVALID_VALUES',
-      '$fieldName must contain between 2 and 50 explicit values.',
-    );
-  }
-  final result = <double>[];
-  for (final element in value) {
-    if (element is! num || !element.isFinite || element <= 0) {
-      throw MacroMeasurementPlanException(
-        'INVALID_VALUES',
-        'Every value in $fieldName must be a finite positive number.',
-      );
-    }
-    result.add(element.toDouble());
-  }
-  for (var i = 1; i < result.length; i++) {
-    if (result[i] <= result[i - 1]) {
-      throw MacroMeasurementPlanException(
-        'INVALID_VALUES',
-        '$fieldName must be strictly ascending.',
-      );
-    }
-  }
-  for (final value in result) {
-    final literal = formatMacroScpiNumber(value);
-    if (literal.contains('e') || literal.contains('E')) {
-      throw MacroMeasurementPlanException(
-        'INVALID_VALUES',
-        'The value $value cannot be written without exponent notation.',
-      );
-    }
-  }
-  return result;
-}
+List<double> _parseValues(Object? value, {required String fieldName}) =>
+    parseMacroPlanValues(value, fieldName: fieldName);
 
-double _positiveNumber(Object? value, {required String fieldName}) {
-  if (value is! num || !value.isFinite || value <= 0) {
-    throw MacroMeasurementPlanException(
-      'INVALID_VALUES',
-      '$fieldName must be a finite positive number.',
-    );
-  }
-  return value.toDouble();
-}
+double _positiveNumber(Object? value, {required String fieldName}) =>
+    parseMacroPlanPositiveNumber(value, fieldName: fieldName);
 
-MacroGeneratorSettings _parseGenerator(Object? value) {
-  if (value is! Map) {
-    throw const MacroMeasurementPlanException(
-      'NEEDS_GENERATOR_SETTINGS',
-      'The sequence needs explicit generator settings.',
-      needsInput:
-          'Which generator settings should the sequence use: keep the current '
-          'waveform and amplitude, or configure a waveform and amplitude?',
-    );
-  }
-  final map = Map<String, dynamic>.from(value);
-  final modeText = (map['mode'] as String?)?.trim().toLowerCase();
-  final hasMode = modeText != null && modeText.isNotEmpty;
-  final useCurrent = map['useCurrentSettings'] == true || modeText == 'current';
-  if (!hasMode && map['useCurrentSettings'] == null) {
-    throw const MacroMeasurementPlanException(
-      'NEEDS_GENERATOR_SETTINGS',
-      'The sequence needs an explicit generator settings mode.',
-      needsInput:
-          'Should the sequence keep the current generator waveform, amplitude '
-          'and offset, or should it configure a waveform and amplitude?',
-    );
-  }
-  if (hasMode && modeText != 'current' && modeText != 'configure') {
-    throw const MacroMeasurementPlanException(
-      'INVALID_GENERATOR',
-      'The generator mode must be current or configure.',
-    );
-  }
+MacroGeneratorSettings _parseGenerator(Object? value) =>
+    parseMacroPlanGenerator(value);
 
-  final channel = _parseGeneratorChannel(map['channel']);
-  if (channel == null) {
-    throw const MacroMeasurementPlanException(
-      'INVALID_GENERATOR',
-      'The generator channel must be ch1 or ch2.',
-    );
-  }
-
-  if (useCurrent) {
-    return MacroGeneratorSettings(useCurrentSettings: true, channel: channel);
-  }
-
-  final waveform = (map['waveform'] as String?)?.trim().toLowerCase();
-  if (waveform == null || waveform.isEmpty) {
-    throw const MacroMeasurementPlanException(
-      'INVALID_GENERATOR',
-      'Configuring the generator needs a waveform.',
-    );
-  }
-  final amplitudeVpp = map['amplitudeVpp'];
-  if (amplitudeVpp is! num || !amplitudeVpp.isFinite || amplitudeVpp <= 0) {
-    throw const MacroMeasurementPlanException(
-      'INVALID_GENERATOR',
-      'Configuring the generator needs a positive amplitudeVpp.',
-    );
-  }
-  final offset = map['offsetV'];
-  final double offsetV;
-  if (offset == null) {
-    offsetV = 0;
-  } else if (offset is num && offset.isFinite) {
-    offsetV = offset.toDouble();
-  } else {
-    throw const MacroMeasurementPlanException(
-      'INVALID_GENERATOR',
-      'offsetV must be a finite number.',
-    );
-  }
-  return MacroGeneratorSettings(
-    useCurrentSettings: false,
-    waveform: waveform,
-    amplitudeVpp: amplitudeVpp.toDouble(),
-    offsetV: offsetV,
-    channel: channel,
-  );
-}
-
-int? _parseGeneratorChannel(Object? value) {
-  if (value is num && value.isFinite && value == value.roundToDouble()) {
-    final channel = value.toInt();
-    return channel == 1 || channel == 2 ? channel : null;
-  }
-  if (value is! String) return null;
-  final match = RegExp(
-    r'^c(?:h)?([12])$',
-    caseSensitive: false,
-  ).firstMatch(value.trim());
-  return match == null ? null : int.parse(match.group(1)!);
-}
-
-double _parseSettleSeconds(Object? value) {
-  if (value == null) return 1.0;
-  if (value is! num || !value.isFinite) {
-    throw const MacroMeasurementPlanException(
-      'INVALID_SETTLE',
-      'settleSeconds must be a finite number.',
-    );
-  }
-  final seconds = value.toDouble();
-  if (seconds < 0.2 || seconds > 10) {
-    throw const MacroMeasurementPlanException(
-      'INVALID_SETTLE',
-      'settleSeconds must be between 0.2 and 10 seconds.',
-    );
-  }
-  return seconds;
-}
+double _parseSettleSeconds(Object? value) =>
+    parseMacroPlanSettleSeconds(value);
 
 /// Converts a macro run into point rows for the Audio Agent.
 ///
