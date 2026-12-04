@@ -1,12 +1,12 @@
 /// Vertical-scale fitting for the SDS1000X-E analog channels.
 ///
-/// The 8-bit acquisition stores 25 ADC codes per vertical division and spans
-/// 10.24 divisions, while the display shows eight divisions. The fit combines
-/// a coarse 1-2-5 step with a fine exact-value step. The default fit accepts
-/// 50-90 % of the visible eight-division range and targets 90 %; the ADC range
-/// is always used for clipping detection. The AI waveform tool fits against the
-/// full ADC range instead by passing [adcFullScaleDivisions] as
-/// `verticalDivisions`.
+/// The 8-bit acquisition stores 25 ADC codes per vertical division. The
+/// transferred codes run from -125 to +124, so the ADC spans 10 divisions,
+/// while the display shows eight divisions. The fit combines a coarse 1-2-5
+/// step with a fine exact-value step. The default fit accepts 50-90 % of the
+/// visible eight-division range and targets 90 %; the ADC range is always used
+/// for clipping detection. The AI waveform tool fits against the full ADC
+/// range instead by passing [adcFullScaleDivisions] as `verticalDivisions`.
 ///
 /// Every phase measures several times and uses the median, so noise and single
 /// outliers do not change the scale. The oscilloscope is accessed through
@@ -19,8 +19,20 @@ import 'dart:math' as math;
 /// ADC codes per vertical division in the SDS1000X-E waveform transfer.
 const double adcCodesPerDivision = 25;
 
-/// Number of ADC codes from the mid-scale code to one rail.
-const double adcFullScaleCodes = 128;
+/// Number of ADC codes from the mid-scale code to one ADC rail.
+///
+/// The transferred waveform data saturates at +124 and -125 codes, so the
+/// usable span is 250 codes = 10 divisions. A nominal 128-code rail would sit
+/// three to four codes beyond the real saturation, and the clipping check
+/// would never detect an overdriven trace.
+const double adcFullScaleCodes = 125;
+
+/// ADC-code margin below the rail that still counts as clipped.
+///
+/// The waveform data saturates at +124/-125 codes, so a peak within this
+/// margin of the [adcFullScaleCodes] rail is an overdriven trace. The margin
+/// absorbs one-code measurement noise.
+const double adcClipMarginCodes = 1.5;
 
 /// Peak-to-peak full scale of the ADC in divisions.
 const double adcFullScaleDivisions =
@@ -48,8 +60,8 @@ const double minimumFitAdcUsage = 0.90;
 
 /// Number of vertical divisions on the SDS1000X-E display.
 ///
-/// The ADC range (10.24 divisions) is larger than the visible range; clipping
-/// is therefore checked against the ADC range, not against this value.
+/// The ADC range (10 divisions) is larger than the visible range; clipping is
+/// therefore checked against the ADC range, not against this value.
 const double fitVerticalDivisions = 8;
 
 /// Share of the display range a fitted waveform should use.
@@ -369,7 +381,11 @@ class VerticalScaleFitResult {
 const Duration _scaleSettle = Duration(milliseconds: 400);
 
 /// Largest number of clipping/centering rounds in one stabilization pass.
-const int _stabilizeRounds = 8;
+///
+/// A clipped trace is coarsened one 1-2-5 step per round. The grid spans 13
+/// steps from 500 µV/div to 10 V/div, so the limit covers the whole range plus
+/// room for a few offset-centering rounds.
+const int _stabilizeRounds = 20;
 
 /// Internal controlled failure; converted to a [VerticalScaleFitResult.error].
 class _FitFailure implements Exception {
@@ -645,14 +661,14 @@ Future<VerticalScaleFitResult> fitVerticalScale({
     if (measurement.maxVolts == null) return false;
     final codeVolts = vdiv / adcCodesPerDivision;
     final upperRail = adcFullScaleCodes * codeVolts - offset;
-    return measurement.maxVolts! >= upperRail - 1.5 * codeVolts;
+    return measurement.maxVolts! >= upperRail - adcClipMarginCodes * codeVolts;
   }
 
   bool atLowerRail(_FitMeasurement measurement) {
     if (measurement.minVolts == null) return false;
     final codeVolts = vdiv / adcCodesPerDivision;
     final lowerRail = -adcFullScaleCodes * codeVolts - offset;
-    return measurement.minVolts! <= lowerRail + 1.5 * codeVolts;
+    return measurement.minVolts! <= lowerRail + adcClipMarginCodes * codeVolts;
   }
 
   bool isClipped(_FitMeasurement measurement) =>
@@ -960,10 +976,12 @@ VerticalScaleFitResult _buildResult({
   final clipped =
       (measurement.maxVolts != null &&
           upperRail != null &&
-          measurement.maxVolts! >= upperRail - 1.5 * codeVolts!) ||
+          measurement.maxVolts! >=
+              upperRail - adcClipMarginCodes * codeVolts!) ||
       (measurement.minVolts != null &&
           lowerRail != null &&
-          measurement.minVolts! <= lowerRail + 1.5 * codeVolts!);
+          measurement.minVolts! <=
+              lowerRail + adcClipMarginCodes * codeVolts!);
 
   final finer = nextFinerVdiv(vdiv);
   final nextUsage = finer != null && measurement.vpp != null

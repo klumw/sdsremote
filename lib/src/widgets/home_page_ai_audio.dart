@@ -45,7 +45,7 @@ extension _HomeAiAudio on _OsciHomePageState {
         label: id,
         samples: samples,
         sampleRateHz: raw.effectiveSampleRate,
-        fullScaleVolts: 128.0 * vdiv / 25.0,
+        fullScaleVolts: adcFullScaleCodes * vdiv / 25.0,
         verticalScaleVoltsPerDiv: vdiv,
         verticalOffsetVolts: voffset,
         leadingSamplesRemoved: start,
