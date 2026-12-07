@@ -10,8 +10,8 @@ import 'max_tool_calls_handler.dart';
 /// information about an oscilloscope device and returns a summarized answer.
 ///
 /// The agent has a built-in tool called `knowledgebase_search` that splits
-/// the knowledgebase into chunks using a Markdown text splitter and searches
-/// for relevant chunks based on the query.
+/// the knowledgebase into complete Markdown sections and searches for
+/// relevant sections based on the query.
 ///
 /// The agent limits the number of tool calls per user input to
 /// [maxToolCalls] (default: 10). This prevents runaway tool loops.

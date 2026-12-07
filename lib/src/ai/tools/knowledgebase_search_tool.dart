@@ -1,21 +1,9 @@
 import 'dart:io';
 
 import 'package:dartantic_ai/dartantic_ai.dart';
-import 'package:langchain/langchain.dart'
-    hide Agent, ChatMessage, ChatMessageRole, Tool;
 
 import '../../core/logger.dart';
-
-/// Character size of one knowledgebase chunk.
-///
-/// The search returns whole chunks, so this is also the amount of text a single
-/// hit can carry. It was 100 characters, which cut every description into
-/// sentence fragments: a six-step procedure arrived as eight pieces of which
-/// only a few made it into the five returned hits. 1000 characters keeps a
-/// complete knowledgebase section - heading, paragraphs and numbered steps -
-/// in one chunk, so a hit can be forwarded as the complete instruction it is,
-/// while a whole search result (five chunks) stays around 5 kB.
-const int knowledgebaseChunkSize = 1000;
+import 'markdown_section_splitter.dart';
 
 /// A video link found in the knowledgebase.
 class KnowledgebaseVideoLink {
@@ -101,8 +89,8 @@ String _cleanVideoTitle(String text) {
 
 /// Creates the knowledgebase search tool.
 ///
-/// The tool searches the pre-loaded chunks for content relevant to the
-/// user's query by checking which chunks contain words from the query.
+/// The tool searches the pre-loaded Markdown sections for content relevant to
+/// the user's query by checking which sections contain words from the query.
 ///
 /// If the knowledgebase file could not be loaded (chunks is empty), the
 /// tool returns a "not available" message instead of crashing.
@@ -110,8 +98,9 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
   String knowledgebasePath, {
   String agentName = 'unknown',
 }) {
-  // Load chunks at tool creation time. Returns empty list if file missing.
-  final chunks = _loadKnowledgebase(knowledgebasePath);
+  // Load sections at tool creation time. Returns an empty list if the file is
+  // missing.
+  final sections = _loadKnowledgebase(knowledgebasePath);
 
   return Tool<Map<String, dynamic>>(
     name: 'knowledgebase_search',
@@ -142,8 +131,8 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
         toolName: 'knowledgebase_search',
       );
 
-      // If no chunks were loaded, the knowledgebase is unavailable.
-      if (chunks.isEmpty) {
+      // If no sections were loaded, the knowledgebase is unavailable.
+      if (sections.isEmpty) {
         final result = {
           'results':
               'Knowledgebase is not available. The knowledgebase file '
@@ -159,10 +148,10 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
           .where((w) => w.length > 2)
           .toList();
 
-      // Score each chunk by how many query words it contains.
-      final scored = <_ScoredChunk>[];
-      for (var i = 0; i < chunks.length; i++) {
-        final content = chunks[i].pageContent.toLowerCase();
+      // Score each section by how many query words it contains.
+      final scored = <_ScoredSection>[];
+      for (var i = 0; i < sections.length; i++) {
+        final content = sections[i].content.toLowerCase();
         var score = 0;
         for (final word in queryWords) {
           if (content.contains(word)) {
@@ -170,20 +159,21 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
           }
         }
         if (score > 0) {
-          scored.add(_ScoredChunk(score: score, index: i));
+          scored.add(_ScoredSection(score: score, index: i));
         }
       }
 
       // Sort by score descending, take top matches.
       scored.sort((a, b) => b.score.compareTo(a.score));
-      final topChunks = scored.take(5).toList();
+      final topSections = scored.take(5).toList();
 
       // Match tutorial videos by their title. Video links are collected from
-      // all chunks (not only the top five) so a matching tutorial is offered
-      // even when a long documentation section outranks its short video chunk.
+      // all sections (not only the top five) so a matching tutorial is offered
+      // even when a long documentation section outranks its short video
+      // section.
       final videoMatches = <({KnowledgebaseVideoLink link, int score})>[];
-      for (final chunk in chunks) {
-        for (final link in extractVideoLinks(chunk.pageContent)) {
+      for (final section in sections) {
+        for (final link in extractVideoLinks(section.content)) {
           final title = link.title.toLowerCase();
           final score = queryWords.where((word) => title.contains(word)).length;
           if (score > 0) {
@@ -199,7 +189,7 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
       }
 
       Map<String, dynamic> result;
-      if (topChunks.isEmpty) {
+      if (topSections.isEmpty) {
         result = {
           'results': videoLinks.isEmpty
               ? 'No relevant information found in the knowledgebase.'
@@ -211,10 +201,11 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
             ],
         };
       } else {
-        final results = topChunks
+        final results = topSections
             .map((sc) {
-              final chunk = chunks[sc.index];
-              return '--- Chunk (relevance: ${sc.score}) ---\n${chunk.pageContent}';
+              final section = sections[sc.index];
+              return '--- Section (relevance: ${sc.score}) ---\n'
+                  '${section.content}';
             })
             .join('\n\n');
         result = {
@@ -232,7 +223,7 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
   );
 }
 
-/// Loads and splits the knowledgebase Markdown file into chunks.
+/// Loads and splits the knowledgebase Markdown file into complete sections.
 ///
 /// Resolution order (stops at first hit):
 /// 1. [path] as-is (works during development on Linux/Mac).
@@ -251,7 +242,7 @@ Tool<Map<String, dynamic>> createKnowledgebaseSearchTool(
 ///
 /// Returns an empty list if no file is found anywhere, logging a warning
 /// rather than crashing.
-List<Document> _loadKnowledgebase(String path) {
+List<MarkdownSection> _loadKnowledgebase(String path) {
   final logger = AppLogger(
     agentName: 'SearchAgent',
     toolName: 'loadKnowledgebase',
@@ -355,18 +346,13 @@ List<Document> _loadKnowledgebase(String path) {
 
   final markdownText = File(resolvedPath).readAsStringSync();
 
-  final splitter = MarkdownTextSplitter(
-    chunkSize: knowledgebaseChunkSize,
-    chunkOverlap: 0,
-  );
-
-  return splitter.createDocuments([markdownText]);
+  return splitMarkdownIntoSections(markdownText);
 }
 
-/// Internal helper to track scored chunks.
-class _ScoredChunk {
+/// Internal helper to track scored sections.
+class _ScoredSection {
   final int score;
   final int index;
 
-  const _ScoredChunk({required this.score, required this.index});
+  const _ScoredSection({required this.score, required this.index});
 }
