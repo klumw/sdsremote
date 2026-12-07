@@ -329,12 +329,15 @@ class FitVerticalScaleStmt extends Statement {
   const FitVerticalScaleStmt(this.channel);
 }
 
-/// `setTimebaseFor(<frequencyHz>)` — set `TDIV` for an effective FFT at the
-/// given frequency.
+/// `setTimebaseFor(<frequencyHz>[, <periods>])` — set `TDIV` so that the
+/// requested number of periods is visible across the graticule.
 class SetTimebaseForStmt extends Statement {
   final Expr frequencyHz;
 
-  const SetTimebaseForStmt(this.frequencyHz);
+  /// Number of periods to show on screen, or null for the FFT default of 80.
+  final Expr? periods;
+
+  const SetTimebaseForStmt(this.frequencyHz, [this.periods]);
 }
 
 /// `break` — exit the innermost while loop.

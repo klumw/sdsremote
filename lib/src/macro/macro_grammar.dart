@@ -483,11 +483,20 @@ class MacroGrammarDefinition extends GrammarDefinition {
               char(')').trim())
           .map((r) => FitVerticalScaleStmt(r[1] as String));
 
-  // ── setTimebaseFor(<frequencyHz>) ──────────────────────────────────
+  // ── setTimebaseFor(<frequencyHz>[, <periods>]) ──────────────────────
 
   Parser<SetTimebaseForStmt> setTimebaseForStmt() =>
-      (string('setTimebaseFor(').trim() & ref0(expression) & char(')').trim())
-          .map((r) => SetTimebaseForStmt(r[1] as Expr));
+      (string('setTimebaseFor(').trim() &
+              ref0(expression) &
+              (char(',').trim() & ref0(expression)).optional() &
+              char(')').trim())
+          .map((r) {
+            final periods = r[2] as List?;
+            return SetTimebaseForStmt(
+              r[1] as Expr,
+              periods == null ? null : periods[1] as Expr,
+            );
+          });
 
   // ── break / continue ───────────────────────────────────────────────
 

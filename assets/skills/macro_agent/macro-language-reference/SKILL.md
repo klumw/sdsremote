@@ -146,8 +146,10 @@ Use this reference before you write macro code, validate a construct or explain 
 - Accepts "C1" to "C4" or "CH1" to "CH4".
 
 ### setTimebaseFor
-- setTimebaseFor(frequencyHz) selects a 1-2-5 timebase that shows enough periods for a frequency analysis and sends TDIV.
+- setTimebaseFor(frequencyHz) or setTimebaseFor(frequencyHz, periods) selects a 1-2-5 timebase that shows at least the requested number of periods and sends TDIV.
 - The frequency is given in Hz; values are not rounded to the four-decimal display format.
+- periods is the number of periods that should be visible across the 14 divisions. It must be a positive integer and defaults to 80, the FFT target. Use a smaller value for time-domain measurements; keep at least 80 periods for THD, THD+N, SINAD and SNR.
+- The 1-2-5 grid is rounded up, so the visible period count can exceed the requested value.
 - Consecutive calls with the same timebase skip the redundant TDIV write.
 
 ### fail

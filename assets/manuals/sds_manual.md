@@ -1538,7 +1538,12 @@ setTimebaseFor(1000)
 fitVerticalScale("C1")
 ```
 
-`setTimebaseFor(frequency)` selects a timebase that shows enough periods for a reliable frequency analysis and sends it to the oscilloscope. It expects the signal frequency in Hz and does not round the value to the four-decimal display format.  
+`setTimebaseFor(frequency)` selects a timebase that shows enough periods for a reliable frequency analysis and sends it to the oscilloscope.  
+The optional second argument sets how many periods should be visible: `setTimebaseFor(frequency, periods)`.  
+`periods` must be a positive integer. Without it, 80 periods are targeted, which is the right value for THD, THD+N, SINAD and SNR.  
+Use a smaller value for time-domain measurements; `setTimebaseFor(frequency, 5)` shows at least five periods.  
+The timebase uses the next larger 1-2-5 step when necessary, so the visible period count can be higher than requested.  
+The frequency is given in Hz and is not rounded to the four-decimal display format.  
 Consecutive calls with the same timebase skip the redundant write.
 
 `fitVerticalScale(channel)` reads the current vertical scale, offset and several peak values,  

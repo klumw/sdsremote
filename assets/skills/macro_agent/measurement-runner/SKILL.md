@@ -72,6 +72,7 @@ Rules:
 - `measure(..., "GAIN", f, ...)` comes first. Then call the output-channel metrics consecutively. Any `cmd()`, `query()`, `setTimebaseFor()` or `fitVerticalScale()` between them discards the cached acquisition and forces a second capture.
 - `VPP` returns Vpp; `VRMS` returns AC RMS (DC removed). The gain is AC-RMS gain in dB.
 - For THD, THD+N, SINAD and SNR the timebase must show enough periods; `setTimebaseFor(f)` already targets 80 periods.
+- Pass an explicit period count (`setTimebaseFor(f, 5)`) when a different number of periods should be visible on screen.
 - The reference/input channel is mandatory for gain and must differ from the output channel.
 - Restore the original generator frequency at the end. The runner switches the output off in its cleanup path.
 

@@ -651,8 +651,9 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
       case FitVerticalScaleStmt():
         break;
 
-      case SetTimebaseForStmt(:final frequencyHz):
+      case SetTimebaseForStmt(:final frequencyHz, :final periods):
         walkExpr(frequencyHz, allowTruthy: true);
+        if (periods != null) walkExpr(periods, allowTruthy: true);
 
       case FailStmt(:final concatMessage):
         if (concatMessage != null) walkConcat(concatMessage);

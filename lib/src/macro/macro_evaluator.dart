@@ -1366,12 +1366,29 @@ class MacroEvaluator {
     if (!frequency.isFinite || frequency <= 0) {
       _error('setTimebaseFor() requires a positive frequency in Hz');
     }
-    final timebase = timebaseForFftPeriods(1 / frequency);
+
+    var periods = fftTargetPeriodsOnScreen;
+    if (stmt.periods != null) {
+      final requested = _asNumber(
+        await _evalExpr(stmt.periods!),
+        'setTimebaseFor() periods',
+      );
+      if (!requested.isFinite ||
+          requested < 1 ||
+          requested != requested.roundToDouble()) {
+        _error(
+          'setTimebaseFor() requires a positive integer number of periods',
+        );
+      }
+      periods = requested.toInt();
+    }
+
+    final timebase = timebaseForFftPeriods(1 / frequency, minPeriods: periods);
     final previous = _lastTimebaseSeconds;
     if (previous != null &&
         (previous - timebase).abs() <= previous.abs() * 1e-9) {
       onLog(
-        'Macro playback: setTimebaseFor($frequency Hz) keeps '
+        'Macro playback: setTimebaseFor($frequency Hz, $periods periods) keeps '
         '${formatScpiTimebase(timebase)}',
       );
       return;
@@ -1379,7 +1396,10 @@ class MacroEvaluator {
 
     final target = _requireVxiDevice(null);
     final command = 'TDIV ${formatScpiTimebase(timebase)}';
-    onLog('Macro playback: setTimebaseFor($frequency Hz) -> cmd("$command")');
+    onLog(
+      'Macro playback: setTimebaseFor($frequency Hz, $periods periods) -> '
+      'cmd("$command")',
+    );
     await target.instrument.writeString(command);
     _lastTimebaseSeconds = timebase;
     _echoesDrained = false;
