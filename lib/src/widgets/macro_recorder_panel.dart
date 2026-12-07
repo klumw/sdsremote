@@ -102,8 +102,16 @@ class MacroRecorderPanel extends StatefulWidget {
 
 class _MacroRecorderPanelState extends State<MacroRecorderPanel>
     with SingleTickerProviderStateMixin {
-  MacroSortType _sortType = MacroSortType.name;
-  bool _isAscending = true;
+  /// Active sort column; the list opens with the newest files first.
+  MacroSortType _sortType = MacroSortType.date;
+
+  /// Direction per sort column, so each column keeps its own default when
+  /// the user switches between them.
+  bool _nameAscending = true;
+  bool _dateAscending = false;
+
+  bool get _isAscending =>
+      _sortType == MacroSortType.name ? _nameAscending : _dateAscending;
 
   // Blinking dot animation
   late final AnimationController _blinkController;
@@ -664,9 +672,13 @@ class _MacroRecorderPanelState extends State<MacroRecorderPanel>
                                   tooltip: _isAscending
                                       ? 'Ascending'
                                       : 'Descending',
-                                  onPressed: () => setState(
-                                    () => _isAscending = !_isAscending,
-                                  ),
+                                  onPressed: () => setState(() {
+                                    if (_sortType == MacroSortType.name) {
+                                      _nameAscending = !_nameAscending;
+                                    } else {
+                                      _dateAscending = !_dateAscending;
+                                    }
+                                  }),
                                   padding: EdgeInsets.zero,
                                   constraints: const BoxConstraints(),
                                 ),

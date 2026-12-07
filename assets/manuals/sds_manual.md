@@ -1069,9 +1069,11 @@ The panel is divided into three areas:
 
 * Lists all saved `.m` macro files in the `automation/macros/` directory.
 * Each entry shows the file name (without `.m` extension) and last modified date.
-* **Sorting**: Use the controls above the list to order the entries by **Name** or **Date**, ascending or descending.
+* **Sorting**: Use the controls above the list to order the entries by **Name** or **Date**, ascending or descending.  
+  The list starts sorted by date with the newest file first.
 * Per-file actions:
-  * **Load** (upload icon) — Loads the macro content into the recorder. Always enabled; loading and saving are local file operations and do not require a device connection.
+  * **Load** (upload icon) — Loads the macro content into the recorder. Always enabled; loading and saving are local file operations  
+    and do not require a device connection.
   * **Delete** (trash icon) — Permanently removes the macro file.
 
 **Print Output**

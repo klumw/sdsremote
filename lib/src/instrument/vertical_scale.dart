@@ -2,11 +2,13 @@
 ///
 /// The 8-bit acquisition stores 25 ADC codes per vertical division. The
 /// transferred codes run from -125 to +124, so the ADC spans 10 divisions,
-/// while the display shows eight divisions. The fit combines a coarse 1-2-5
-/// step with a fine exact-value step. The default fit accepts 50-90 % of the
-/// visible eight-division range and targets 90 %; the ADC range is always used
-/// for clipping detection. The AI waveform tool fits against the full ADC
-/// range instead by passing [adcFullScaleDivisions] as `verticalDivisions`.
+/// while the display shows eight divisions. The fit uses two stages: a coarse
+/// move to the nearest 1-2-5 step of the exact target V/div, which may
+/// overshoot the optimum to either side, followed by a fine exact-value step
+/// that sets the target. The default fit accepts 50-90 % of the visible
+/// eight-division range and targets 90 %; the ADC range is always used for
+/// clipping detection. The AI waveform tool fits against the full ADC range
+/// instead by passing [adcFullScaleDivisions] as `verticalDivisions`.
 ///
 /// Every phase measures several times and uses the median, so noise and single
 /// outliers do not change the scale. The oscilloscope is accessed through
@@ -82,6 +84,13 @@ const double fitUpperThreshold = 0.90;
 /// comparison would coarsen a correctly fitted 90 % signal after tiny noise.
 const double fitUtilizationTolerance = 0.005;
 
+/// Relative V/div difference below which the fine step leaves the scale alone.
+///
+/// The coarse step already lands within one 1-2-5 step of the exact target; a
+/// remaining difference below this bound changes the utilization by less than
+/// [fitUtilizationTolerance] and is not worth another instrument write.
+const double fitFineStepTolerance = 0.005;
+
 /// Measurement repetitions per fitting phase; the median rejects outliers.
 const int fitMeasurementCount = 5;
 
@@ -103,6 +112,16 @@ double adcPeakVolts(double vdiv) =>
 
 /// Peak-to-peak voltage of the complete ADC range for [vdiv].
 double adcPeakToPeakVolts(double vdiv) => 2 * adcPeakVolts(vdiv);
+
+/// Largest peak-to-peak voltage that stays clear of both ADC rails at [vdiv].
+///
+/// A peak within [adcClipMarginCodes] of a rail counts as clipped, so the
+/// usable span is smaller than [adcPeakToPeakVolts]. The coarse fit step uses
+/// this bound to avoid a needless overdrive when the nearest 1-2-5 step is
+/// finer than the exact target.
+double adcSafePeakToPeakVolts(double vdiv) =>
+    adcPeakToPeakVolts(vdiv) -
+    2 * adcClipMarginCodes * vdiv / adcCodesPerDivision;
 
 /// Fraction of the ADC range used by a waveform with [vpp] at [vdiv].
 double adcUsageFraction({required double vpp, required double vdiv}) {
@@ -182,6 +201,27 @@ double niceVdivStep(double value) {
   if (!value.isFinite || value <= minimumVdiv) return minimumVdiv;
   for (final step in verticalScaleGrid) {
     if (step >= value - 1e-12) return step;
+  }
+  return maximumVdiv;
+}
+
+/// 1-2-5 V/div step nearest to [value], clamped to the scope range.
+///
+/// A tie goes to the coarser step. The coarse fit move uses this step, so it
+/// may overshoot the exact target towards either side; the fine step then
+/// corrects the remaining difference.
+double nearestVdivStep(double value) {
+  if (!value.isFinite || value <= minimumVdiv) return minimumVdiv;
+  if (value >= maximumVdiv) return maximumVdiv;
+  double? finer;
+  for (final step in verticalScaleGrid) {
+    if (step >= value - 1e-12) {
+      if (finer != null && value - finer < step - value - 1e-12) {
+        return finer;
+      }
+      return step;
+    }
+    finer = step;
   }
   return maximumVdiv;
 }
@@ -425,11 +465,12 @@ bool _aboveUpperThreshold(double usage, double upperThreshold) =>
 /// 1. reads the current V/div, offset and several MAX, MIN and PKPK
 ///    measurements,
 /// 2. centralizes the signal with the channel offset and clears ADC clipping,
-/// 3. if the utilization is outside the hysteresis band, applies the next
-///    larger 1-2-5 step of `measuredVpp / (verticalDivisions * target)`,
-/// 4. re-measures and tries to set the exact computed value; the read-back
-///    decides whether the firmware accepted it, otherwise the next larger valid
-///    1-2-5 step is used,
+/// 3. if the utilization is outside the hysteresis band, applies the nearest
+///    1-2-5 step of `measuredVpp / (verticalDivisions * target)` as a coarse
+///    move; the step may overshoot the exact target to either side,
+/// 4. re-measures and applies the exact computed value as the fine step, in
+///    either direction; the read-back decides whether the firmware accepted
+///    it, otherwise the closest safe 1-2-5 step is kept,
 /// 5. validates the result and immediately coarsens a still-clipped signal.
 ///
 /// The routine never writes TDIV. A signal without a usable measurement is
@@ -533,23 +574,29 @@ Future<VerticalScaleFitResult> fitVerticalScale({
     );
     await pause();
     final actual = await readVdiv();
-    steps.add(
-      VerticalScaleFitStep(
-        kind: 'vdiv',
-        from: from,
-        to: actual,
-        reason: reason,
-      ),
-    );
+    final moved = (actual - from).abs() > from * 1e-9;
+    if (moved) {
+      steps.add(
+        VerticalScaleFitStep(
+          kind: 'vdiv',
+          from: from,
+          to: actual,
+          reason: reason,
+        ),
+      );
+      changed = true;
+    }
     vdiv = actual;
-    changed = true;
     scaleChanges++;
   }
 
-  /// Writes an intermediate V/div and verifies that the firmware accepted it.
+  /// Writes the exact target V/div and verifies that the firmware accepted it.
   ///
-  /// When the read-back differs, the next larger 1-2-5 step is applied so the
-  /// result never becomes finer than the requested safe value.
+  /// A read-back within one percent of the request is accepted. Otherwise a
+  /// coarser read-back is kept when it is still finer than the next 1-2-5
+  /// step, because it is closer to the optimum and cannot clip. A finer or
+  /// much coarser read-back is corrected to the next 1-2-5 step at or above
+  /// the request, which is always safe.
   Future<void> applyExactVdiv(double value, String reason) async {
     final requested = value.clamp(minimumVdiv, maximumVdiv).toDouble();
     final from = vdiv;
@@ -557,6 +604,7 @@ Future<VerticalScaleFitResult> fitVerticalScale({
       'C$number:VDIV ${_formatScpiNumber(requested)}V',
       'Setting the vertical scale of $normalized',
     );
+    scaleChanges++;
     await pause();
     var actual = await readVdiv();
     final accepted =
@@ -564,11 +612,14 @@ Future<VerticalScaleFitResult> fitVerticalScale({
     var stepReason = reason;
     if (!accepted) {
       final fallback = niceVdivStep(requested);
-      if (fallback > actual * (1 + 1e-9)) {
+      final readBackFiner = actual < requested * (1 - 1e-9);
+      final readBackMuchCoarser = actual > fallback * (1 + 0.01);
+      if (readBackFiner || readBackMuchCoarser) {
         await writeCommand(
           'C$number:VDIV ${_formatScpiNumber(fallback)}V',
           'Setting the vertical scale of $normalized',
         );
+        scaleChanges++;
         await pause();
         actual = await readVdiv();
       }
@@ -587,7 +638,6 @@ Future<VerticalScaleFitResult> fitVerticalScale({
       changed = true;
     }
     vdiv = actual;
-    scaleChanges++;
   }
 
   Future<void> applyOffset(double value, String reason) async {
@@ -822,18 +872,24 @@ Future<VerticalScaleFitResult> fitVerticalScale({
     measurement = await stabilize(measurement);
     ensurePlausible(measurement);
 
-    // Phases 2 and 3: coarse 1-2-5 step plus verified fine step, but only
-    // when the utilization leaves the hysteresis band.
+    // Phase 2: coarse approach. The nearest 1-2-5 step is a rough move that
+    // may overshoot the exact target to either side. A step finer than the
+    // target is only used while it stays clear of the ADC rails; a coarser
+    // target is never approached through a step that is finer than the
+    // current scale.
     final initialUsage = utilizationOf(measurement);
     if (!isClipped(measurement) &&
         initialUsage != null &&
         (initialUsage < minimumUtilization ||
             _aboveUpperThreshold(initialUsage, upperThreshold))) {
       final target = targetVdivFor(measurement);
-      var coarse = niceVdivStep(target);
-      if (_aboveUpperThreshold(initialUsage, upperThreshold) &&
-          coarse <= vdiv * (1 + 1e-9)) {
-        coarse = nextCoarserVdiv(vdiv) ?? coarse;
+      var coarse = nearestVdivStep(target);
+      if (coarse < target * (1 - 1e-12) &&
+          measurement.vpp! >= adcSafePeakToPeakVolts(coarse) - 1e-12) {
+        coarse = niceVdivStep(target);
+      }
+      if (target > vdiv * (1 + 1e-12) && coarse <= vdiv * (1 + 1e-9)) {
+        coarse = vdiv;
       }
       final differs = (coarse - vdiv).abs() > vdiv * 1e-9;
       if (differs && adjustments < maxScaleChanges) {
@@ -843,15 +899,17 @@ Future<VerticalScaleFitResult> fitVerticalScale({
         ensurePlausible(measurement);
       }
 
-      final freshUsage = utilizationOf(measurement);
+      // Phase 3: fine approach. The exact target is recomputed from the fresh
+      // measurement and applied in either direction, so it corrects a coarse
+      // overshoot towards finer or coarser scales.
       if (!isClipped(measurement) &&
-          freshUsage != null &&
-          freshUsage < targetUtilization &&
+          measurement.vpp != null &&
           adjustments < maxScaleChanges) {
         final fineTarget = targetVdivFor(measurement);
         final center = measurement.center ?? 0;
         final allowed = fineTarget >= minimumVdivForOffset(center) - 1e-12;
-        if (fineTarget < vdiv * (1 - 1e-6) && allowed) {
+        final moves = (fineTarget - vdiv).abs() > vdiv * fitFineStepTolerance;
+        if (moves && allowed) {
           await applyExactVdiv(fineTarget, 'fine_target');
           adjustments++;
           measurement = await stabilize(await measure());
@@ -860,18 +918,22 @@ Future<VerticalScaleFitResult> fitVerticalScale({
       }
     }
 
-    // Phase 4: validate. A still overdriven signal is coarsened immediately.
+    // Phase 4: validate. The amplitude can change between the fine step and
+    // its verification; if the result is still outside the band, apply one
+    // more fine correction in either direction instead of falling back to a
+    // coarse grid step.
     final validationUsage = utilizationOf(measurement);
     if (!isClipped(measurement) &&
         validationUsage != null &&
-        _aboveUpperThreshold(validationUsage, upperThreshold) &&
+        (validationUsage < minimumUtilization ||
+            _aboveUpperThreshold(validationUsage, upperThreshold)) &&
         adjustments < maxScaleChanges) {
       final target = targetVdivFor(measurement);
-      var coarse = nextCoarserVdiv(vdiv) ?? target;
-      final gridTarget = niceVdivStep(target);
-      if (gridTarget > coarse) coarse = gridTarget;
-      if (coarse > vdiv * (1 + 1e-9)) {
-        await applyVdiv(coarse, 'coarser');
+      final center = measurement.center ?? 0;
+      final allowed = target >= minimumVdivForOffset(center) - 1e-12;
+      final moves = (target - vdiv).abs() > vdiv * fitFineStepTolerance;
+      if (moves && allowed) {
+        await applyExactVdiv(target, 'fine_target');
         adjustments++;
         measurement = await stabilize(await measure());
         ensurePlausible(measurement);
@@ -980,8 +1042,7 @@ VerticalScaleFitResult _buildResult({
               upperRail - adcClipMarginCodes * codeVolts!) ||
       (measurement.minVolts != null &&
           lowerRail != null &&
-          measurement.minVolts! <=
-              lowerRail + adcClipMarginCodes * codeVolts!);
+          measurement.minVolts! <= lowerRail + adcClipMarginCodes * codeVolts!);
 
   final finer = nextFinerVdiv(vdiv);
   final nextUsage = finer != null && measurement.vpp != null
