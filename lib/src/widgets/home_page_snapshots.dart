@@ -3,12 +3,43 @@ part of 'home_page.dart';
 // Stage A extraction from home_page.dart. Do not add imports here.
 
 extension _HomeSnapshots on _OsciHomePageState {
-  /// Per-channel history for the `read_waveform_history` tool.
+  /// Previous captures for the `read_waveform_history` tool.
   ///
-  /// This is the same store the waveform measurement panel shows, so a manual
-  /// Clear History in the panel also empties the history for the agent.
-  Map<String, List<Map<String, dynamic>>> _waveformHistoryForAi() =>
-      _acquisitionController.measurementHistoryForAi();
+  /// The waveform history browser is the source: the capture currently
+  /// displayed (the live one or the played history entry) is skipped, and the
+  /// four older captures follow newest first. Each entry carries the settings
+  /// it was captured with.
+  Map<String, List<Map<String, dynamic>>> _waveformHistoryForAi() {
+    final currentId = _historyPlayback?.entry.id ?? _waveformHistory.newest?.id;
+    final currentIndex = currentId == null
+        ? -1
+        : _waveformHistory.indexOf(currentId);
+    final Iterable<WaveformHistoryEntry> previous = currentIndex < 0
+        ? _waveformHistory.entries
+        : _waveformHistory.entries.skip(currentIndex + 1);
+    final history = <String, List<Map<String, dynamic>>>{};
+    final counts = <String, int>{};
+    for (final entry in previous.take(4)) {
+      for (final channel in const ['ch1', 'ch2', 'ch3', 'ch4']) {
+        final measurement = entry.measurementForChannel(channel);
+        if (measurement == null) continue;
+        final number = (counts[channel] ?? 0) + 1;
+        counts[channel] = number;
+        history.putIfAbsent(channel, () => <Map<String, dynamic>>[]).add({
+          'entryNumber': number,
+          'capturedAt': entry.capturedAt.toIso8601String(),
+          'source': entry.sourceLabel,
+          ..._measurementSummaryForAi(
+            measurement,
+            null,
+            verticalScaleVoltsPerDiv: measurement.verticalScaleVoltsPerDiv,
+            offsetVolts: measurement.offsetVolts,
+          ),
+        });
+      }
+    }
+    return history;
+  }
 
   /// Runs a complete acquisition for the `acquire_waveform` tool.
   ///

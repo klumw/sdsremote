@@ -7,8 +7,9 @@ extension _HomeMeasurementGate on _OsciHomePageState {
   /// Applies a new measurement gate and recomputes the live measurements from
   /// the last raw acquisition.
   ///
-  /// The measurement history is not touched: it stores the values of completed
-  /// acquisitions, while the gate is an analysis setting for the current one.
+  /// The stored capture history is not touched: it keeps the measurements of
+  /// completed captures, while the gate is an analysis setting for the current
+  /// one. The history browser restores a capture's gate when it is displayed.
   void _onMeasurementGateChanged(MeasurementGate gate) {
     final normalized = gate.normalized();
     _setState(() => _measurementGate = normalized);

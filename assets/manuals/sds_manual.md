@@ -1833,8 +1833,8 @@ The **History** section in the Wave Tools panel keeps the most recent waveform c
   when either limit is reached, the oldest captures are dropped first. A single full-memory capture is always kept, even when it exceeds the
   memory limit.
 
-A new live waveform acquisition is also stored in the history. The measurement history in the measurement cards is separate and still shows
-the previous measurement sets of the live view.
+A new live waveform acquisition is also stored in the history. The measurement cards use the same captures for their mean, min and max values and show
+the history index while a stored capture is displayed; a separate per-channel measurement history is no longer kept.
 
 ### 8.4 Cursor Measurements
 
@@ -2009,7 +2009,9 @@ The **Measurements** view shows per enabled channel:
 * The applied vertical settings **V/div** and **Offset** as metric cells, in the same style as the measurement values.
 * Vpp, RMS, frequency, duty cycle, rise time, fall time and overshoot.
 * **Details** adds Vmax, Vmin, Vmean, high level (Top), low level (Base), pulse width, number of complete periods, analyzed sample count and the effective sample interval Δt.
-* Once more than one acquisition has been stored, a history line shows mean ± standard deviation of Vpp, RMS, frequency and duty over the last acquisitions.
+* The chevron next to a channel name selects **current**, **mean**, **min** or **max**. The aggregates are computed from the captures stored in
+  the [History browser](#history); the list contains no separate history entries. While a stored capture is displayed, the first entry shows its
+  history index instead of `current`.
 * Numeric values in the cards are limited to two decimal places; insignificant trailing zeros are omitted.
 
 All time-based values use the effective sample interval of the transferred record. When the transfer is sparsely sampled (`WFSU SP` greater than 1), the interval reflects the real spacing of the transferred samples; this can happen over USB and over VXI-11 when the record is deeper than the transfer cap. When the record covers less than two complete periods, the frequency is derived from the available mid-level crossings and marked as a short-record estimate.
@@ -2033,7 +2035,7 @@ For non-periodic signals (flatline, noise or an unstable period) the PWM values 
   horizontal slice of the record. The chart shows the active window as a shaded band between two dashed blue lines; drag
   either line directly in the chart to move that edge. The percentage above each line shows the boundary position within the
   record. All values of the current acquisition, including area, cycles and phase, are recalculated for the selected slice.
-  The stored acquisition history keeps the values it was captured with.
+  The history browser keeps the gate and the measurement values of each capture as they were recorded.
 * **Phase / Delay** appears when at least two channels carry a periodic signal. The reference is the trigger source, or the
   first enabled channel when the trigger source is not an analog channel. Each other channel shows its phase in degrees and its
   delay in time; a positive delay means the channel arrives after the reference. Both values follow the measurement gate.

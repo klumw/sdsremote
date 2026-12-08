@@ -1,6 +1,6 @@
 ---
 name: Acquisition and history
-description: Rules for fresh and delayed captures and for the waveform measurement history; load for a capture, delay or history question.
+description: Rules for fresh and delayed captures and for the waveform history browser; load for a capture, delay or history question.
 ---
 
 Use this skill when the request asks for a capture, a delayed capture or an earlier acquisition.
@@ -12,4 +12,4 @@ Use this skill when the request asks for a capture, a delayed capture or an earl
 - When the request combines a delayed capture with a measurement, call acquire_waveform once and answer from its measurements result. Use the context or read_waveform_summary only if the requested value is missing from that result.
 - The maximum delay is 600 seconds. If the request asks for a longer delay, set needsInput stating the limit and asking for a shorter delay.
 - If acquire_waveform returns cancelled, do not claim that a capture happened. If it returns an error, explain the failure in one sentence.
-- The waveform measurement panel keeps the last four completed acquisitions per channel; a Control screenshot or clearing the panel clears them. read_waveform_history returns them newest first (entry 1 is the most recent previous acquisition) with the time-domain measurements and the V/div and offset of each capture. The history tool is registered only in measurement and full; other focuses cannot read it. read_waveform_summary describes the current acquisition, which is not part of the history; historical entries contain no spectrum metrics, so never claim historical FFT values. After a clear, read_waveform_history returns an error; do not quote values from before the clear.
+- The waveform history browser keeps the stored captures. read_waveform_history returns the previous captures (up to four per channel) older than the displayed capture, newest first (entry 1 is the most recent previous acquisition) with the time-domain measurements and the V/div and offset of each capture. When the browser displays a stored capture, that capture is the current acquisition; read_waveform_summary describes it. The history tool is registered only in measurement and full; other focuses cannot read it. Historical entries contain no spectrum metrics, so never claim historical FFT values. Clearing the history in the browser makes read_waveform_history return an error; do not quote values from before the clear. A Control screenshot does not clear the stored captures.

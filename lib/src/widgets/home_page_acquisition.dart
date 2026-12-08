@@ -102,27 +102,13 @@ extension _HomeAcquisition on _OsciHomePageState {
     offsetVolts: offsetVolts,
   );
 
-  /// Statistics over the stored measurement history.
+  /// Statistics over the captures in the waveform history browser.
   Map<String, WaveformChannelStatistics> _measurementStatistics() =>
-      _acquisitionController.measurementStatistics();
-
-  /// Stored previous acquisitions per channel, newest first.
-  Map<String, List<WaveformMeasurements>> _measurementHistory() =>
-      _acquisitionController.measurementHistory;
-
-  /// Clears the per-channel measurement history shown in the channel cards.
-  void _clearChannelMeasurementHistory() {
-    if (!mounted) return;
-    _setState(() => _acquisitionController.clearHistory());
-  }
+      _browserMeasurementStatistics();
 
   /// Enabled live channels that can serve as a reference.
   Map<String, WaveformData> _enabledLiveChannels() =>
       _acquisitionController.enabledLiveChannels();
 
   bool _hasCurrentWaveform() => _acquisitionController.hasCurrentWaveform;
-
-  /// Clears the waveform measurement panel history, which is also the source
-  /// of the `read_waveform_history` tool.
-  void _clearMeasurementHistory() => _clearChannelMeasurementHistory();
 }

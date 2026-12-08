@@ -953,7 +953,6 @@ class _OsciHomePageState extends State<OsciHomePage>
       analyzeWaveformFaults: _analyzeWaveformFaultsForAi,
       manageFaultProfile: _manageFaultAnalysisProfileForAi,
       createWaveformReport: _createWaveformReportForAi,
-      clearMeasurementHistory: _clearMeasurementHistory,
       readSignalGeneratorStatus: _readSignalGeneratorStatusForAi,
       applySignalGenerator: _applySignalGeneratorForAi,
       controlSignalGenerator: _controlSignalGeneratorForAi,

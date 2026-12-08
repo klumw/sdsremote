@@ -124,7 +124,6 @@ class WaveformChatController extends ChangeNotifier {
   DeviceAgentContext? _instrumentDeviceContext;
   WaveformAcquisitionCallback? _acquireWaveform;
   WaveformReportProvider? _createWaveformReport;
-  VoidCallback? _clearMeasurementHistory;
   SignalGeneratorStatusProvider? _readSignalGeneratorStatus;
   SignalGeneratorApplyProvider? _applySignalGenerator;
   SignalGeneratorActionProvider? _controlSignalGenerator;
@@ -209,7 +208,6 @@ class WaveformChatController extends ChangeNotifier {
     MathTraceAccess? mathTrace,
     LabNoteReader? readLabNote,
     LabNoteAppendProvider? appendLabNote,
-    VoidCallback? clearMeasurementHistory,
     String? vxi11Host,
     ScpiCommandCallback? onCommandSent,
     DeviceAgentContext? instrumentDeviceContext,
@@ -230,7 +228,6 @@ class WaveformChatController extends ChangeNotifier {
     if (_disposed) return;
     _acquireWaveform = acquireWaveform;
     _createWaveformReport = createWaveformReport;
-    _clearMeasurementHistory = clearMeasurementHistory;
     _readSignalGeneratorStatus = readSignalGeneratorStatus;
     _applySignalGenerator = applySignalGenerator;
     _controlSignalGenerator = controlSignalGenerator;
@@ -569,7 +566,6 @@ class WaveformChatController extends ChangeNotifier {
       unawaited(suggestionSession.clear());
     }
     _service?.clearSession();
-    _clearMeasurementHistory?.call();
     notifyListeners();
   }
 

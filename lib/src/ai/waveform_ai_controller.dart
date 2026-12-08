@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart' show VoidCallback;
-
 import '../devices/device_agent_context.dart';
 import '../instrument/scope_run_state.dart';
 import '../macro/macro_measurement_runner.dart';
@@ -50,7 +48,6 @@ class WaveformAiController {
     this.mathTrace,
     this.readLabNote,
     this.appendLabNote,
-    this.clearMeasurementHistory,
     this.readSignalGeneratorStatus,
     this.applySignalGenerator,
     this.controlSignalGenerator,
@@ -88,7 +85,6 @@ class WaveformAiController {
   final MathTraceAccess? mathTrace;
   final LabNoteReader? readLabNote;
   final LabNoteAppendProvider? appendLabNote;
-  final VoidCallback? clearMeasurementHistory;
   final SignalGeneratorStatusProvider? readSignalGeneratorStatus;
   final SignalGeneratorApplyProvider? applySignalGenerator;
   final SignalGeneratorActionProvider? controlSignalGenerator;
@@ -145,7 +141,6 @@ class WaveformAiController {
       analyzeWaveformFaults: analyzeWaveformFaults,
       manageFaultProfile: manageFaultProfile,
       createWaveformReport: createWaveformReport,
-      clearMeasurementHistory: clearMeasurementHistory,
       vxi11Host: readVxi11Host(),
       instrumentDeviceContext: instrumentDeviceContext(),
       readSignalGeneratorStatus: readSignalGeneratorStatus,

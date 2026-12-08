@@ -112,6 +112,16 @@ class WaveformHistoryEntry {
     4 => raw.ch4Raw,
     _ => null,
   };
+
+  /// Measurements of one channel (`'ch1'` … `'ch4'`), or null.
+  WaveformMeasurements? measurementForChannel(String channel) =>
+      switch (channel) {
+        'ch1' => measurementsCh1,
+        'ch2' => measurementsCh2,
+        'ch3' => measurementsCh3,
+        'ch4' => measurementsCh4,
+        _ => null,
+      };
 }
 
 /// Bounded in-memory history of completed waveform captures.
@@ -239,4 +249,33 @@ class WaveformHistoryController extends ChangeNotifier {
       _entries.removeLast();
     }
   }
+}
+
+/// Aggregates the stored capture measurements per channel.
+///
+/// Channels without measurements are omitted. The result feeds the mean, min
+/// and max menu entries of the measurement cards, so they always reflect the
+/// captures listed in the history browser.
+Map<String, WaveformChannelStatistics> historyMeasurementStatistics(
+  Iterable<WaveformHistoryEntry> entries,
+) {
+  final lists = <String, List<WaveformMeasurements>>{
+    'ch1': <WaveformMeasurements>[],
+    'ch2': <WaveformMeasurements>[],
+    'ch3': <WaveformMeasurements>[],
+    'ch4': <WaveformMeasurements>[],
+  };
+  for (final entry in entries) {
+    for (final channel in lists.keys) {
+      final measurement = entry.measurementForChannel(channel);
+      if (measurement != null) lists[channel]!.add(measurement);
+    }
+  }
+  final statistics = <String, WaveformChannelStatistics>{};
+  for (final entry in lists.entries) {
+    if (entry.value.isNotEmpty) {
+      statistics[entry.key] = measureChannelStatistics(entry.value);
+    }
+  }
+  return statistics;
 }

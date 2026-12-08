@@ -6,8 +6,7 @@ import 'measurement_gate.dart';
 import 'waveform_measurements.dart';
 import 'waveform_models.dart';
 
-/// Owns the acquisition state, the derived measurement maps, and the bounded
-/// per-channel measurement history.
+/// Owns the acquisition state and the derived measurement maps.
 ///
 /// The acquisition orchestration (SCPI transfer, panel switching, live-screen
 /// handover) stays in the home page; this controller holds the data those
@@ -23,9 +22,6 @@ class WaveformAcquisitionController {
 
   /// Number of analog channels of the connected instrument.
   final int Function() channelCount;
-
-  /// Maximum number of previous acquisitions kept per channel.
-  static const int measurementHistoryLimit = 4;
 
   bool isAcquiring = false;
   bool isAcquiringWaveform = false;
@@ -84,17 +80,6 @@ class WaveformAcquisitionController {
   WaveformMeasurements? measurementsCh2;
   WaveformMeasurements? measurementsCh3;
   WaveformMeasurements? measurementsCh4;
-
-  /// Bounded history of the previous acquisitions per channel, newest first.
-  ///
-  /// The live acquisition is not part of these lists; it is shown as
-  /// `current` in the measurement panel. Every new acquisition shifts the
-  /// previous current measurement to index 0 and drops the oldest entry once
-  /// [measurementHistoryLimit] is reached.
-  final List<WaveformMeasurements> historyCh1 = [];
-  final List<WaveformMeasurements> historyCh2 = [];
-  final List<WaveformMeasurements> historyCh3 = [];
-  final List<WaveformMeasurements> historyCh4 = [];
 
   /// Incremented after every successful acquisition so the AI acquisition
   /// tool can distinguish success from a handled failure.
@@ -175,47 +160,6 @@ class WaveformAcquisitionController {
     }
   }
 
-  /// The live acquisition measurements as a tuple.
-  ///
-  /// The orchestrator reads it before it clears the previous capture so the
-  /// completed acquisition can be archived with [recordMeasurementHistory].
-  (
-    WaveformMeasurements?,
-    WaveformMeasurements?,
-    WaveformMeasurements?,
-    WaveformMeasurements?,
-  )
-  get currentMeasurementRecord =>
-      (measurementsCh1, measurementsCh2, measurementsCh3, measurementsCh4);
-
-  /// Pushes the previous acquisition measurements into the bounded per-channel
-  /// history.
-  ///
-  /// Entries are inserted newest first; once [measurementHistoryLimit] is
-  /// reached the oldest entry is dropped and the remaining entries shift.
-  void recordMeasurementHistory(
-    (
-      WaveformMeasurements?,
-      WaveformMeasurements?,
-      WaveformMeasurements?,
-      WaveformMeasurements?,
-    )
-    measurements,
-  ) {
-    void add(List<WaveformMeasurements> history, WaveformMeasurements? value) {
-      if (value == null) return;
-      history.insert(0, value);
-      if (history.length > measurementHistoryLimit) {
-        history.removeLast();
-      }
-    }
-
-    add(historyCh1, measurements.$1);
-    add(historyCh2, measurements.$2);
-    add(historyCh3, measurements.$3);
-    add(historyCh4, measurements.$4);
-  }
-
   /// Serializes one channel's measurements for the Waveform AI summary.
   ///
   /// [adcRange] reports how much of the 8-bit ADC range the capture uses. The
@@ -264,73 +208,6 @@ class WaveformAcquisitionController {
       'notes': measurement.notes,
       'adcRange': ?adcRange,
     };
-  }
-
-  /// Statistics over the stored measurement history.
-  ///
-  /// Channels without a stored acquisition are omitted. A single entry is
-  /// enough for the `mean`, `min` and `max` views; its standard deviation is
-  /// `null`.
-  Map<String, WaveformChannelStatistics> measurementStatistics() {
-    final statistics = <String, WaveformChannelStatistics>{};
-    void add(String channel, List<WaveformMeasurements> history) {
-      if (history.isNotEmpty) {
-        statistics[channel] = measureChannelStatistics(history);
-      }
-    }
-
-    add('ch1', historyCh1);
-    add('ch2', historyCh2);
-    add('ch3', historyCh3);
-    add('ch4', historyCh4);
-    return statistics;
-  }
-
-  /// Stored previous acquisitions per channel, newest first.
-  Map<String, List<WaveformMeasurements>> get measurementHistory => {
-    'ch1': historyCh1,
-    'ch2': historyCh2,
-    'ch3': historyCh3,
-    'ch4': historyCh4,
-  };
-
-  /// Serializes the stored per-channel measurement history for the
-  /// `read_waveform_history` tool.
-  ///
-  /// The waveform measurement panel reads the same lists, so clearing the
-  /// history there also clears it for the AI. Entries are ordered newest
-  /// first; `entryNumber` 1 is the most recent previous acquisition.
-  /// Channels without stored measurements are omitted.
-  Map<String, List<Map<String, dynamic>>> measurementHistoryForAi() {
-    final history = <String, List<Map<String, dynamic>>>{};
-    for (final entry in measurementHistory.entries) {
-      if (entry.value.isEmpty) continue;
-      final entries = <Map<String, dynamic>>[];
-      for (var index = 0; index < entry.value.length; index++) {
-        final measurement = entry.value[index];
-        entries.add(<String, dynamic>{
-          'entryNumber': index + 1,
-          // The stored entry carries the settings it was captured with; never
-          // fall back to the current device settings for a history entry.
-          ...measurementSummaryForAi(
-            measurement,
-            null,
-            verticalScaleVoltsPerDiv: measurement.verticalScaleVoltsPerDiv,
-            offsetVolts: measurement.offsetVolts,
-          ),
-        });
-      }
-      history[entry.key] = entries;
-    }
-    return history;
-  }
-
-  /// Clears the per-channel measurement history.
-  void clearHistory() {
-    historyCh1.clear();
-    historyCh2.clear();
-    historyCh3.clear();
-    historyCh4.clear();
   }
 }
 

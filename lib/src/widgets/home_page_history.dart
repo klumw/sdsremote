@@ -45,6 +45,25 @@ class _HistoryPlayback {
 }
 
 extension _HomeHistory on _OsciHomePageState {
+  /// Statistics over the measurements of all captures in the history browser.
+  ///
+  /// The mean, min and max entries of the channel cards are computed from the
+  /// same captures the history browser lists, not from a separate per-channel
+  /// measurement history.
+  Map<String, WaveformChannelStatistics> _browserMeasurementStatistics() =>
+      historyMeasurementStatistics(_waveformHistory.entries);
+
+  /// Label of the displayed measurement set in the channel cards.
+  ///
+  /// Shows `current` for the live capture and the 1-based history index while
+  /// the history browser displays a stored capture.
+  String get _measurementCurrentLabel {
+    final playback = _historyPlayback;
+    if (playback == null) return 'current';
+    final index = _waveformHistory.indexOf(playback.entry.id);
+    return index < 0 ? 'current' : '${index + 1}';
+  }
+
   /// Rebuilds the page and ends playback when the stored entry disappears or
   /// a new live capture replaces the displayed history entry.
   void _onWaveformHistoryChanged() {

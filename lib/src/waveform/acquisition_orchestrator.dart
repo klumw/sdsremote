@@ -175,10 +175,6 @@ class AcquisitionOrchestrator {
         acquisition.measurementsCh2 = null;
         acquisition.measurementsCh3 = null;
         acquisition.measurementsCh4 = null;
-        acquisition.historyCh1.clear();
-        acquisition.historyCh2.clear();
-        acquisition.historyCh3.clear();
-        acquisition.historyCh4.clear();
         reference.clearAnalysis();
         clearMathResults();
         setDeviceParams(null);
@@ -284,10 +280,6 @@ class AcquisitionOrchestrator {
       acquisition.waveformCancelRequested = false;
     }
     if (!keepPanels) resetPanels();
-    // Archive the previous live measurements before clearing them so the
-    // per-channel history reflects completed acquisitions only. A failed
-    // acquisition leaves the history unchanged.
-    final previousMeasurements = acquisition.currentMeasurementRecord;
     // Clear the previous capture immediately: while the new acquisition is
     // in flight the chart and measurement cards must not keep showing the
     // old trace. The device parameters stay so the grid and axes remain.
@@ -394,7 +386,6 @@ class AcquisitionOrchestrator {
       acquisition.measurementsCh2 = measurements.$2;
       acquisition.measurementsCh3 = measurements.$3;
       acquisition.measurementsCh4 = measurements.$4;
-      acquisition.recordMeasurementHistory(previousMeasurements);
       setDeviceParams(result.$5);
       if (triggerSourceQueried) {
         setTriggerSourceChannel(triggerSourceChannel);

@@ -86,22 +86,22 @@ class WaveformMeasurementPanel extends StatefulWidget {
   /// shows a dash in the REF card.
   final double? referenceOffsetVolts;
 
-  /// Statistics over the stored acquisition history, keyed by channel.
+  /// Statistics over the captures in the waveform history browser, keyed by
+  /// channel.
   final Map<String, WaveformChannelStatistics> statistics;
 
   /// Device parameters; per-channel V/div and offset are shown in the cards.
   final DeviceParams? deviceParams;
 
-  /// Stored previous acquisitions per channel (`'ch1'` … `'ch4'`), newest
-  /// first. The live acquisition is not included.
-  final Map<String, List<WaveformMeasurements>> history;
+  /// Label of the displayed measurement set in the channel cards.
+  ///
+  /// `current` for the live capture, or the 1-based history index while the
+  /// history browser displays a stored capture.
+  final String currentLabel;
 
-  /// Clears the stored history of all channels. The button is hidden when
-  /// this is null.
-  final VoidCallback? onClearHistory;
-
-  /// Incremented after every successful waveform acquisition. A change resets
-  /// every channel card to the live `current` values.
+  /// Incremented after every successful waveform acquisition or history
+  /// playback step. A change resets every channel card to the displayed
+  /// values.
   final int acquisitionGeneration;
 
   /// Whether a reference waveform is available for the mask test.
@@ -152,8 +152,7 @@ class WaveformMeasurementPanel extends StatefulWidget {
     this.referenceOffsetVolts,
     this.statistics = const {},
     this.deviceParams,
-    this.history = const {},
-    this.onClearHistory,
+    this.currentLabel = 'current',
     this.acquisitionGeneration = 0,
     this.maskAvailable = false,
     this.referenceVppVolts = 0,
@@ -184,8 +183,8 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
   /// Local gate values while a slider is dragged; committed on release.
   late bool _gateEnabled;
 
-  /// Selected history entry per channel: `'current'`, `'mean'`, `'min'`,
-  /// `'max'` or `'1'` … `'4'`.
+  /// Selected value source per channel: `'current'`, `'mean'`, `'min'` or
+  /// `'max'`.
   final Map<String, String> _historySelection = {};
 
   static const String _currentHistoryEntry = 'current';
@@ -245,29 +244,29 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     _pruneHistorySelections();
   }
 
-  List<WaveformMeasurements> _historyEntries(String channel) =>
-      widget.history[channel] ?? const [];
-
   String _selectedEntry(String channel) =>
       _historySelection[channel] ?? _currentHistoryEntry;
 
-  /// Drops selections whose history entry no longer exists, for example after
-  /// Clear History or when the stored entries shift out.
+  /// Label shown in the card header and the menu for the displayed value.
+  ///
+  /// While the history browser shows a stored capture this is its 1-based
+  /// history index; for the live capture it is `current`.
+  String _selectedEntryLabel(String channel) {
+    final selection = _selectedEntry(channel);
+    return selection == _currentHistoryEntry ? widget.currentLabel : selection;
+  }
+
+  /// Drops aggregate selections when the history browser no longer provides
+  /// statistics for the channel.
   void _pruneHistorySelections() {
     _historySelection.removeWhere(
-      (channel, selection) => !_selectionAvailable(channel, selection),
+      (channel, selection) =>
+          _aggregateEntries.contains(selection) &&
+          !widget.statistics.containsKey(channel),
     );
   }
 
-  bool _selectionAvailable(String channel, String selection) {
-    final entries = _historyEntries(channel);
-    if (_aggregateEntries.contains(selection)) return entries.isNotEmpty;
-    final index = int.tryParse(selection);
-    if (index == null) return true; // `current`
-    return index >= 1 && index <= entries.length;
-  }
-
-  /// The measurement a channel card shows for the selected history entry.
+  /// The measurement a channel card shows for the selected value source.
   WaveformMeasurements _displayMeasurement(
     String channel,
     WaveformMeasurements current,
@@ -284,12 +283,6 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
           _ => MeasurementAggregate.max,
         });
       }
-    } else {
-      final index = int.tryParse(selection);
-      final entries = _historyEntries(channel);
-      if (index != null && index >= 1 && index <= entries.length) {
-        return entries[index - 1];
-      }
     }
 
     return WaveformMeasurements(
@@ -297,14 +290,6 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
       sampleCount: 0,
       notes: ['No stored values for history entry "$selection".'],
     );
-  }
-
-  bool get _hasHistory =>
-      widget.history.values.any((entries) => entries.isNotEmpty);
-
-  void _clearHistory() {
-    setState(() => _historySelection.clear());
-    widget.onClearHistory?.call();
   }
 
   double get _toleranceMax => widget.maskSettings.usePercent
@@ -471,18 +456,6 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
             ),
           ),
           const SizedBox(width: 16),
-          if (widget.onClearHistory != null) ...[
-            IconButton(
-              tooltip: 'Delete the stored measurement history of all channels',
-              onPressed: _hasHistory ? _clearHistory : null,
-              icon: Icon(
-                Icons.delete_sweep,
-                size: 18,
-                color: _hasHistory ? Colors.white70 : Colors.white24,
-              ),
-            ),
-            const SizedBox(width: 4),
-          ],
           if (widget.onRippleNoise != null)
             IconButton(
               tooltip: 'Measure ripple and noise on the current acquisition',
@@ -636,7 +609,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
               if (channel != 'ref') ...[
                 const SizedBox(width: 6),
                 Text(
-                  _selectedEntry(channel),
+                  _selectedEntryLabel(channel),
                   style: const TextStyle(color: Colors.white54, fontSize: 9),
                 ),
                 _buildHistoryMenu(channel),
@@ -694,25 +667,23 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     child: Text(label, style: _historyMenuTextStyle),
   );
 
-  /// Right-aligned chevron that unfolds the history entry list of [channel].
+  /// Right-aligned chevron that unfolds the value source list of [channel].
   Widget _buildHistoryMenu(String channel) {
-    final entries = _historyEntries(channel);
+    final hasStatistics = widget.statistics.containsKey(channel);
     return PopupMenuButton<String>(
       key: ValueKey('history-menu-$channel'),
       tooltip:
-          'Select the current value, an aggregate or a previous '
-          'acquisition',
+          'Select the displayed value or a mean, min or max from the '
+          'capture history',
       padding: EdgeInsets.zero,
       menuPadding: _historyMenuPadding,
       onSelected: (value) => setState(() => _historySelection[channel] = value),
       itemBuilder: (context) => [
-        _historyMenuItem(channel, _currentHistoryEntry, 'current'),
-        if (entries.isNotEmpty) ...[
+        _historyMenuItem(channel, _currentHistoryEntry, widget.currentLabel),
+        if (hasStatistics) ...[
           _historyMenuItem(channel, 'mean', 'mean'),
           _historyMenuItem(channel, 'min', 'min'),
           _historyMenuItem(channel, 'max', 'max'),
-          for (var index = 0; index < entries.length; index++)
-            _historyMenuItem(channel, '${index + 1}', '${index + 1}'),
         ],
       ],
       child: const Padding(
