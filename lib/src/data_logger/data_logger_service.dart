@@ -75,10 +75,29 @@ class DataLoggerService {
   /// settle delay; starting the next sample meanwhile would interleave SCPI
   /// responses.
   bool _sampleInFlight = false;
+
+  /// Completes when the in-flight sample has finished.
+  Completer<void>? _sampleIdleCompleter;
   double _probeDividerCh1 = 1.0;
   double _probeDividerCh2 = 1.0;
   double _probeDividerCh3 = 1.0;
   double _probeDividerCh4 = 1.0;
+
+  /// Completes when no sample is currently being measured.
+  ///
+  /// The acquisition worker queue uses this before it releases the Data
+  /// Logger's exclusive instrument session, so a waveform acquisition never
+  /// overlaps the tail of a measurement query.
+  Future<void> waitForIdle() {
+    if (!_sampleInFlight) return Future<void>.value();
+    return (_sampleIdleCompleter ??= Completer<void>()).future;
+  }
+
+  void _completeIdleWaiters() {
+    final completer = _sampleIdleCompleter;
+    _sampleIdleCompleter = null;
+    if (completer != null && !completer.isCompleted) completer.complete();
+  }
 
   /// Counter for ASET (auto-setup) commands sent during the current
   /// recording session. Constrained to a maximum of 4 over the entire
@@ -204,6 +223,9 @@ class DataLoggerService {
     _hasStopped = false;
     _pointCount = 0;
     _asetCount = 0;
+    // A sample from the previous session cannot be awaited any more; release
+    // its idle waiters instead of letting them hang.
+    _completeIdleWaiters();
     _sampleInFlight = false;
     _lastSampleDispatched = false;
     _awaitingInitialSetup = true;
@@ -289,11 +311,13 @@ class DataLoggerService {
       );
     } else {
       _sampleInFlight = true;
+      _sampleIdleCompleter ??= Completer<void>();
       // Fire-and-forget the async SCPI work — the next sample is scheduled
       // synchronously based on elapsedTarget, not on SCPI completion.
       _doSample(cfg, elapsedTarget).whenComplete(() {
         if (session != _sessionId) return;
         _sampleInFlight = false;
+        _completeIdleWaiters();
         if (_hasStopped) return;
         if (_awaitingInitialSetup) {
           // The initial sample includes ASET, its settle delay and the
@@ -1030,6 +1054,7 @@ class DataLoggerService {
   /// measured samples but is not a complete recording.
   void dispose() {
     _stopInternal(DataLoggerRecordingStatus.aborted, log: false);
+    _completeIdleWaiters();
     _pointController.close();
     _alarmController.close();
   }

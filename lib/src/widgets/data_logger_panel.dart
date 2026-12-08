@@ -81,6 +81,13 @@ class DataLoggerPanel extends StatefulWidget {
   /// the chart as an image for PDF report generation.
   final GlobalKey? plotKey;
 
+  /// Awaited before the periodic sampling starts.
+  ///
+  /// The home page uses it to grant the Data Logger exclusive access to the
+  /// instrument through the acquisition worker queue, so no waveform or
+  /// digital acquisition interleaves with the measurement queries.
+  final Future<void> Function()? beforeStart;
+
   const DataLoggerPanel({
     super.key,
     required this.getInstrument,
@@ -93,6 +100,7 @@ class DataLoggerPanel extends StatefulWidget {
     this.onSaveState,
     this.onServiceCreated,
     this.onRecordingFinished,
+    this.beforeStart,
     this.savedPoints,
     this.savedConfig,
     this.savedStatus,
@@ -107,6 +115,10 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     with SingleTickerProviderStateMixin {
   // ---------- State ----------
   DataLoggerStatus _status = DataLoggerStatus.idle;
+
+  /// Incremented for every deferred start; an older deferred start whose
+  /// generation no longer matches is dropped.
+  int _startGeneration = 0;
   DataLoggerConfig? _config;
   List<DataLoggerPoint> _points = [];
   DataLoggerService? _service;
@@ -394,13 +406,14 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     });
     _pulseController.repeat();
     widget.onRunningChanged?.call(true);
-    // Defer SCPI start to after the current frame has been painted
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _service!.start(_config!);
-    });
+    // Defer SCPI start to after the current frame has been painted, so the
+    // button reacts immediately while the worker queue grants the
+    // instrument.
+    _startServiceWhenReady();
   }
 
   void _onStop() {
+    _startGeneration++;
     _service?.stop();
     _pulseController.stop();
     widget.onRunningChanged?.call(false);
@@ -410,6 +423,7 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
   }
 
   void _onNew() {
+    _startGeneration++;
     _service?.stop();
     _service?.dispose();
     _service = null;
@@ -453,7 +467,42 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
     });
     _pulseController.repeat();
     widget.onRunningChanged?.call(true);
-    _service!.start(_config!);
+    _startServiceWhenReady();
+  }
+
+  /// Starts the periodic sampling after the worker queue granted exclusive
+  /// instrument access.
+  ///
+  /// A generation counter invalidates a deferred start when the user stops or
+  /// restarts the recorder before the queue granted the session.
+  void _startServiceWhenReady() {
+    final generation = ++_startGeneration;
+    SchedulerBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted ||
+          _status != DataLoggerStatus.running ||
+          generation != _startGeneration) {
+        return;
+      }
+      try {
+        await widget.beforeStart?.call();
+      } catch (e) {
+        widget.onRunningChanged?.call(false);
+        if (!mounted) return;
+        setState(() {
+          _status = DataLoggerStatus.stopped;
+        });
+        return;
+      }
+      if (!mounted ||
+          _status != DataLoggerStatus.running ||
+          generation != _startGeneration) {
+        return;
+      }
+      final service = _service;
+      final config = _config;
+      if (service == null || config == null) return;
+      service.start(config);
+    });
   }
 
   // ---------- Build ----------

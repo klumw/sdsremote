@@ -52,6 +52,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../instrument/dart_vxi11.dart';
 import '../instrument/scope_run_state.dart';
+import '../instrument/scope_worker_queue.dart';
 import '../instrument/screen_report.dart';
 import '../instrument/scpi_parser.dart';
 import '../instrument/live_screen_controller.dart';
@@ -79,6 +80,7 @@ import '../waveform/lab_note.dart';
 import '../waveform/reference_waveform_controller.dart';
 import '../waveform/reference_timing.dart';
 import '../waveform/waveform_mask.dart';
+import '../waveform/waveform_history.dart';
 import '../waveform/waveform_measurements.dart';
 import '../waveform/waveform_painter.dart';
 import '../waveform/report_export_controller.dart';
@@ -101,6 +103,8 @@ import '../waveform/analysis/waveform_fault_analyzer.dart';
 import '../waveform/analysis/waveform_fault_models.dart';
 import '../waveform/analysis/waveform_fault_profile_store.dart';
 import 'waveform_export_dialog.dart';
+import 'waveform_history_dialog.dart';
+import 'waveform_history_playback_bar.dart';
 import 'waveform_measurement_panel.dart';
 import 'reference_timing_banner.dart';
 import 'waveform_analysis_view.dart';
@@ -218,6 +222,8 @@ part 'home_page_settings.dart';
 part 'home_page_connection.dart';
 part 'home_page_live_screen.dart';
 part 'home_page_acquisition.dart';
+part 'home_page_history.dart';
+part 'home_page_worker_queue.dart';
 part 'home_page_spectrum.dart';
 part 'home_page_snapshots.dart';
 part 'home_page_reference.dart';
@@ -342,8 +348,50 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Owns the acquisition state, derived measurements, and history.
   late final WaveformAcquisitionController _acquisitionController;
 
+  /// Serialises all acquisition work and coordinates it with macros, the
+  /// Data Logger, Bode sweeps and timelapse captures.
+  late final ScopeWorkerQueue _scopeWorkerQueue;
+
+  /// Exclusive instrument lease of a running Data Logger recording.
+  ScopeWorkSession? _dataLoggerWorkLease;
+
+  /// Exclusive instrument lease of a running Bode sweep.
+  ScopeWorkSession? _bodeWorkLease;
+
+  /// Whether a Bode sweep is waiting for or holding the instrument lease.
+  ///
+  /// The Bode controller only reports `isRunning` after the sweep loop owns
+  /// the instrument, so the lease acquisition uses this flag instead.
+  bool _bodeWorkRequested = false;
+
+  /// Exclusive instrument lease of macro playback or a macro debug session.
+  ScopeWorkSession? _macroWorkLease;
+
+  /// Exclusive instrument lease of a running timelapse capture.
+  ScopeWorkSession? _timelapseWorkLease;
+
+  /// Guards against parallel debug actions while a macro work session is
+  /// being acquired.
+  bool _macroDebugActionPending = false;
+
   /// Drives the screenshot and waveform acquisition flows.
   late final AcquisitionOrchestrator _acquisitionOrchestrator;
+
+  /// Bounded in-memory history of completed waveform captures.
+  late final WaveformHistoryController _waveformHistory;
+
+  /// Capture currently shown in playback mode, or null for the live data.
+  _HistoryPlayback? _historyPlayback;
+
+  /// Live waveform state saved when playback starts and restored on exit.
+  _HistoryLiveSnapshot? _historyLiveSnapshot;
+
+  /// Advances the history automatically while playback is playing.
+  Timer? _historyPlaybackTimer;
+
+  /// Newest history add id already seen by the listener.
+  int? _lastObservedHistoryAddId;
+
   SdsNotification? _latestNews;
   bool _hasUnreadUpdate = false;
 
@@ -739,6 +787,7 @@ class _OsciHomePageState extends State<OsciHomePage>
   void _setState(VoidCallback fn) => setState(fn);
 
   void _onMacroDebugChanged() {
+    _syncMacroDebugWorkSession();
     if (mounted) _setState(() {});
   }
 
@@ -749,6 +798,10 @@ class _OsciHomePageState extends State<OsciHomePage>
   @override
   void initState() {
     super.initState();
+    _scopeWorkerQueue = ScopeWorkerQueue();
+    _scopeWorkerQueue.addListener(_onWorkerQueueChanged);
+    _waveformHistory = WaveformHistoryController();
+    _waveformHistory.addListener(_onWaveformHistoryChanged);
     _tokenUsageListener = () => _setState(() {});
     TokenUsageTracker.instance.totalTokens.addListener(_tokenUsageListener);
     _aiChatService.choicePrompt.addListener(_onAiChatChoicePromptChanged);
@@ -942,6 +995,9 @@ class _OsciHomePageState extends State<OsciHomePage>
       },
     );
     _acquisitionOrchestrator = AcquisitionOrchestrator(
+      queue: _scopeWorkerQueue,
+      history: _waveformHistory,
+      readCursorState: () => _cursorState,
       acquisition: _acquisitionController,
       spectrum: _spectrumController,
       reference: _referenceController,
@@ -958,14 +1014,11 @@ class _OsciHomePageState extends State<OsciHomePage>
       },
       measurementGate: () => _measurementGate,
       isTimelapseRunning: () => _timelapseRunning,
-      isDataLoggerPanelActive: () => _activePanel == ActivePanel.dataLogger,
       isMounted: () => mounted,
       resetPanels: () {
         _activePanel = ActivePanel.none;
         _previousPanel = ActivePanel.none;
       },
-      stopDataLogger: _stopDataLoggerIfRunning,
-      stopBode: _stopBodeIfRunning,
       stopAutoCapture: _stopAutoCapture,
       stopLive: () {
         _restoreLiveOnPanelReturn = false;
@@ -988,6 +1041,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       clearMathResults: () => _clearMathResults(),
       recomputeMathTraces: () => _recomputeMathTraces(),
       showError: _showErrorSnackBar,
+      showInfo: _showInfoSnackBar,
       notify: () => _setState(() {}),
     );
     _voiceInputService = VoiceInputService();
@@ -1070,6 +1124,12 @@ class _OsciHomePageState extends State<OsciHomePage>
     _timelapsePlayback.dispose();
     _liveScreenController.dispose();
     _spectrumController.dispose();
+    _historyPlaybackTimer?.cancel();
+    _historyPlaybackTimer = null;
+    _waveformHistory.removeListener(_onWaveformHistoryChanged);
+    _waveformHistory.dispose();
+    _scopeWorkerQueue.removeListener(_onWorkerQueueChanged);
+    _scopeWorkerQueue.dispose();
     _closeInstrument();
     _sigGenDetector?.dispose();
     _sigGenDetector = null;
@@ -1363,6 +1423,10 @@ class _OsciHomePageState extends State<OsciHomePage>
                             acquisitionSummary: _acquisitionSummary,
                             onOpenAcquisitionSettings: _openAcquisitionSettings,
                             onOpenChannelSettings: _openChannelSettings,
+                            historyCount: _waveformHistory.count,
+                            historyBytes: _waveformHistory.totalBytes,
+                            historyPlaybackLabel: _historyPlaybackLabel,
+                            onOpenHistory: _openWaveformHistory,
                             onOpenTriggerSetup: () =>
                                 unawaited(_openTriggerSetup()),
                             markers: _analogMarkers,

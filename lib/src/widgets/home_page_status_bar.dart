@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
+import '../instrument/scope_worker_queue.dart';
 
 /// Bottom status bar of the home page.
 ///
@@ -14,6 +15,8 @@ class HomePageStatusBar extends StatelessWidget {
     required this.signalGeneratorDetected,
     required this.signalGeneratorModel,
     this.tokenCount,
+    this.queueStatus,
+    this.onCancelQueuedWork,
   });
 
   /// Whether the oscilloscope is connected over USB.
@@ -37,6 +40,35 @@ class HomePageStatusBar extends StatelessWidget {
   /// hidden.
   final int? tokenCount;
 
+  /// State of the acquisition worker queue. When null or idle, no queue
+  /// indicator is shown.
+  final ScopeWorkerQueueStatus? queueStatus;
+
+  /// Cancels acquisitions that are still waiting for the instrument.
+  final VoidCallback? onCancelQueuedWork;
+
+  /// Short description of the queued work for the status bar.
+  String _queueLabel(ScopeWorkerQueueStatus status) {
+    final queued = status.pendingCount;
+    if (status.waitingForSession && status.sessionLabel != null) {
+      return queued > 1
+          ? 'Waiting for ${status.sessionLabel} · $queued queued'
+          : 'Waiting for ${status.sessionLabel}';
+    }
+    final active = status.activeLabel;
+    if (active != null) {
+      final fraction = status.progress?.fraction;
+      final percent = fraction == null
+          ? ''
+          : ' · ${(fraction * 100).round()} %';
+      final suffix = queued > 0 ? ' · $queued queued' : '';
+      return '$active$percent$suffix';
+    }
+    if (status.sessionLabel != null) return '${status.sessionLabel} active';
+    if (queued == 1) return '1 acquisition queued';
+    return '$queued acquisitions queued';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -48,57 +80,102 @@ class HomePageStatusBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              if (!isUsb) ...[
-                const Icon(Icons.lan, color: Colors.white70, size: 20),
-                const SizedBox(width: 8),
-                const Text(
-                  "Device IP:",
-                  style: TextStyle(color: Colors.white70, fontSize: 16),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  ipAddress,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.1,
+          Expanded(
+            child: Row(
+              children: [
+                if (!isUsb) ...[
+                  const Icon(Icons.lan, color: Colors.white70, size: 20),
+                  const SizedBox(width: 8),
+                  const Text(
+                    "Device IP:",
+                    style: TextStyle(color: Colors.white70, fontSize: 16),
                   ),
-                ),
-              ] else ...[
-                const Icon(Icons.usb, color: Colors.white70, size: 20),
-                const SizedBox(width: 8),
-                const Text(
-                  "Device Mode: USB",
-                  style: TextStyle(
+                  const SizedBox(width: 8),
+                  Text(
+                    ipAddress,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ] else ...[
+                  const Icon(Icons.usb, color: Colors.white70, size: 20),
+                  const SizedBox(width: 8),
+                  const Text(
+                    "Device Mode: USB",
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+                if (signalGeneratorDetected) ...[
+                  const SizedBox(width: 24),
+                  const Icon(Icons.waves, color: Colors.white70, size: 20),
+                  const SizedBox(width: 8),
+                  const Text(
+                    "Signal Generator:",
+                    style: TextStyle(color: Colors.white70, fontSize: 16),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    signalGeneratorModel,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ],
+                if (queueStatus != null && !queueStatus!.isIdle) ...[
+                  const SizedBox(width: 24),
+                  Icon(
+                    queueStatus!.waitingForSession
+                        ? Icons.hourglass_top
+                        : Icons.hourglass_bottom,
                     color: Colors.white70,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                    size: 20,
                   ),
-                ),
-              ],
-              if (signalGeneratorDetected) ...[
-                const SizedBox(width: 24),
-                const Icon(Icons.waves, color: Colors.white70, size: 20),
-                const SizedBox(width: 8),
-                const Text(
-                  "Signal Generator:",
-                  style: TextStyle(color: Colors.white70, fontSize: 16),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  signalGeneratorModel,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.1,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Text(
+                        _queueLabel(queueStatus!),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  if (queueStatus!.pendingCount > 0 &&
+                      onCancelQueuedWork != null) ...[
+                    const SizedBox(width: 4),
+                    TextButton(
+                      key: const ValueKey('cancel-queued-acquisitions'),
+                      onPressed: onCancelQueuedWork,
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.amberAccent,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text(
+                        'Cancel queued',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ],
               ],
-            ],
+            ),
           ),
           Row(
             children: [

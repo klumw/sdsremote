@@ -31,6 +31,18 @@ class DeviceParametersPanel extends StatefulWidget {
   /// Opens the native channel-settings dialog.
   final VoidCallback? onOpenChannelSettings;
 
+  /// Number of waveform captures kept in the in-memory history.
+  final int historyCount;
+
+  /// Approximate memory footprint of the stored captures.
+  final int historyBytes;
+
+  /// Playback state line, or null when no stored capture is displayed.
+  final String? historyPlaybackLabel;
+
+  /// Opens the waveform history browser. Null hides the section.
+  final VoidCallback? onOpenHistory;
+
   /// Opens the trigger setup popup shared with the Digital Panel.
   final VoidCallback? onOpenTriggerSetup;
 
@@ -121,6 +133,10 @@ class DeviceParametersPanel extends StatefulWidget {
     this.acquisitionSummary,
     this.onOpenAcquisitionSettings,
     this.onOpenChannelSettings,
+    this.historyCount = 0,
+    this.historyBytes = 0,
+    this.historyPlaybackLabel,
+    this.onOpenHistory,
     this.onOpenTriggerSetup,
     this.markers = const <WaveformMarker>[],
     this.onAddMarker,
@@ -337,6 +353,11 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                   ],
                   _buildAcquisitionSection(),
                   const SizedBox(height: 16),
+                  if (widget.onOpenHistory != null) ...[
+                    const Divider(color: Color(0xFF475569), height: 24),
+                    _buildHistorySection(),
+                    const SizedBox(height: 16),
+                  ],
                   const Divider(color: Color(0xFF475569), height: 24),
                   _buildCursorsSection(
                     cursorsXEnabled,
@@ -541,6 +562,57 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
         ],
       ),
     );
+  }
+
+  /// Browsable history of completed waveform captures.
+  Widget _buildHistorySection() {
+    final count = widget.historyCount;
+    final summary = count == 0
+        ? 'No captures yet'
+        : '$count ${count == 1 ? 'capture' : 'captures'} · '
+              '${_formatHistoryBytes(widget.historyBytes)}';
+    final playback = widget.historyPlaybackLabel;
+    return SectionFrame(
+      title: 'History',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          Text(
+            summary,
+            style: const TextStyle(color: Colors.white54, fontSize: 11),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (playback != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              playback,
+              style: const TextStyle(color: Colors.amberAccent, fontSize: 11),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          const SizedBox(height: 8),
+          _buildActionRow(
+            key: const ValueKey('waveform-history-open'),
+            icon: Icons.history,
+            label: 'Open History',
+            tooltip: 'Browse, replay and export past waveform captures.',
+            onTap: widget.onOpenHistory,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatHistoryBytes(int bytes) {
+    const int kib = 1024;
+    const int mib = 1024 * 1024;
+    if (bytes >= mib) return '${(bytes / mib).toStringAsFixed(1)} MB';
+    if (bytes >= kib) return '${(bytes / kib).toStringAsFixed(0)} KB';
+    return '$bytes B';
   }
 
   /// Add action for the named time markers of the analog chart.

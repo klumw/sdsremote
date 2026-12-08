@@ -58,7 +58,17 @@ extension _HomeAiService on _OsciHomePageState {
         'error': 'The digital view is open. Switch to the Control Panel first.',
       };
     }
-    await _acquireScreenshot(keepPanels: true);
+    final result = await _acquireScreenshot(keepPanels: true);
+    if (result.isRejected) {
+      return {'error': result.message ?? 'The oscilloscope is busy.'};
+    }
+    if (!result.isSuccess) {
+      return {
+        'error':
+            'The screenshot could not be read. Check the connection and the '
+            'application log.',
+      };
+    }
     if (!mounted || !_isOnline || _screenshot == null) {
       return {
         'error':

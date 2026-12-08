@@ -25,7 +25,17 @@ extension _HomeSnapshots on _OsciHomePageState {
     final generation = _acquisitionGeneration;
     // An AI-triggered refresh (for example the automatic refresh after ASET)
     // updates the data but must not close the panel the user is working in.
-    await _acquireWaveform(keepPanels: true);
+    final result = await _acquireWaveform(keepPanels: true);
+    if (result.isRejected) {
+      return {
+        'error':
+            result.message ??
+            'The acquisition could not start because the instrument is busy.',
+      };
+    }
+    if (!result.isSuccess) {
+      return {'error': 'The waveform acquisition failed.'};
+    }
     if (_acquisitionGeneration == generation) {
       return {
         'error':

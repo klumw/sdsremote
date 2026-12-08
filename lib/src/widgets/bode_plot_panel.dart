@@ -30,6 +30,7 @@ class BodePlotPanel extends StatefulWidget {
     this.onRunningChanged,
     this.onServiceCreated,
     this.onSaveState,
+    this.beforeStart,
     this.savedPoints,
     this.savedConfig,
     this.savedStatus,
@@ -47,6 +48,12 @@ class BodePlotPanel extends StatefulWidget {
 
   final ValueChanged<bool>? onRunningChanged;
   final ValueChanged<BodePlotService>? onServiceCreated;
+
+  /// Awaited before the sweep starts.
+  ///
+  /// The home page uses it to grant the Bode sweep exclusive access to the
+  /// instrument through the acquisition worker queue.
+  final Future<void> Function()? beforeStart;
   final void Function(
     List<BodePoint> points,
     BodeConfig? config,
@@ -279,6 +286,18 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
       _viewport = const BodeViewport();
       _message = null;
     });
+    try {
+      await widget.beforeStart?.call();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _status = BodeStatus.error;
+        _message = 'Could not start the sweep: $e';
+        _messageIsError = true;
+      });
+      return;
+    }
+    if (!mounted) return;
     await service.start(_draft);
   }
 

@@ -179,6 +179,8 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
 * **Status Indicator**:
   * `ONLINE` (green)
   * `OFFLINE` (red)
+* **Acquisition queue**: While acquisition work runs or waits, the bar shows the active capture with its progress, the job that currently owns the instrument, or the number of queued jobs.
+  **Cancel queued** discards the waiting captures without interrupting the running one. See [8.1 Acquiring Waveforms](#81-acquiring-waveforms).
 
 ---
 
@@ -1664,6 +1666,13 @@ while the measurements, the spectrum and the CSV export use the complete record.
 Over USB a full-memory transfer is much slower and **Cancel** takes effect between channels, because a running USB data block cannot be stopped safely.  
 A full record makes the CSV export very large; see [8.7 Saving Waveform Data](#87-saving-waveform-data).
 
+**Queued acquisitions:** All captures (Control screenshot, Waveform and Digital) run through one background queue, so only one acquisition drives the oscilloscope at a time.
+If you start a capture while another one runs, it waits and starts automatically when the instrument is free.
+Repeated refresh requests from the AI assistant, auto capture and the live screen are merged and never stack up.
+The queue also keeps captures away from other long-running instrument users: a capture waits until a macro playback or debug session ends, and it stops a running Data Logger recording or Bode sweep before it starts.
+A timelapse capture rejects new captures until it ends.
+The [status bar](#22-status-bar) shows the running capture with its progress and the queued jobs; **Cancel queued** discards the waiting work.
+
 ### 8.2 Channel Selection
 
 Channel visibility can be toggled in two places:
@@ -1807,6 +1816,26 @@ The note belongs to the current measurement and is written into the [PDF report]
 is saved, even if the note was not saved as a file. A new acquisition does not delete the note; clear it or load another one
 when you start a new measurement.
 
+#### History
+
+The **History** section in the Wave Tools panel keeps the most recent waveform captures, so you can return to an earlier signal without capturing it again.
+
+* **Open History** — Opens the history browser. It lists the stored captures with their time, source (**Waveform** or **Full memory**), channels,
+  transferred points, timebase, a measurement summary and the approximate memory use.
+* **Show** — The play button displays that capture in the chart and the measurement panel. A playback bar appears above the chart; use it to step to
+  older or newer captures, play the history automatically (one capture per second), pause, or return to live with **Back to live**. The **Waveform**
+  button also returns to live data.
+* **CSV** — The download button writes the complete transferred record of that capture to `waveform/csv/` as a `waveform_history_<timestamp>.csv`
+  file. Full-memory captures ask for confirmation first because the file can be several hundred megabytes.
+* **Delete and Clear all** — Remove one capture or every capture from the list. Saved CSV files are not deleted. Deleting the capture that is
+  currently playing returns to the live waveform.
+* **Memory limit** — The history is kept in memory; it starts empty after the app starts. It keeps the newest 20 captures up to about 96 MB;
+  when either limit is reached, the oldest captures are dropped first. A single full-memory capture is always kept, even when it exceeds the
+  memory limit.
+
+A new live waveform acquisition is also stored in the history. The measurement history in the measurement cards is separate and still shows
+the previous measurement sets of the live view.
+
 ### 8.4 Cursor Measurements
 
 The cursor system provides precise time and voltage measurements directly on the waveform display.
@@ -1893,6 +1922,8 @@ The PDF is saved to the `waveform/reports/` subdirectory and contains:
 A CSV file containing **every transferred point** is saved alongside the report to the `waveform/csv/` subdirectory. The file is built from the raw
 acquisition bytes before the display decimation, so it also contains the first eight samples that the chart drops and the points that the display
 keeps only every second sample.  
+To export a stored capture instead of the live waveform, use the **CSV** button in the [History browser](#history); it writes the same format and the
+settings that belonged to that capture.
 The CSV format is:
 
 ```

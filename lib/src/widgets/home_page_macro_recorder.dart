@@ -32,9 +32,11 @@ extension _HomeMacroRecorder on _OsciHomePageState {
           onSetAllBreakpointsEnabled:
               _macroDebugController.setAllBreakpointsEnabled,
           onDeleteAllBreakpoints: _macroDebugController.deleteAllBreakpoints,
-          onPlay: _macroDebugController.onPlay,
-          onStep: _macroDebugController.onStep,
-          onContinue: _macroDebugController.onContinue,
+          onPlay: () => unawaited(_runMacroDebugAction(_onMacroDebugPlay)),
+          onStep: () =>
+              unawaited(_runMacroDebugAction(_macroDebugController.step)),
+          onContinue: () =>
+              unawaited(_runMacroDebugAction(_macroDebugController.onContinue)),
           onStop: _onMacroStop,
           errorMessage: _macroHadPlaybackError ? _macroStatusMessage : null,
           onContentChanged: (content) {
@@ -275,9 +277,34 @@ extension _HomeMacroRecorder on _OsciHomePageState {
     _setState(() => _macroStatus = null);
     _macroPlaybackCancelled = false;
     _setState(() => _isMacroPlaying = true);
-    _playMacro().whenComplete(() {
+    _playMacroWithWorkSession().whenComplete(() {
       if (mounted) _setState(() => _isMacroPlaying = false);
     });
+  }
+
+  /// Runs the playback while the macro owns the instrument.
+  ///
+  /// A running waveform, digital or screenshot acquisition finishes first;
+  /// acquisitions requested in the meantime wait until the macro ends.
+  Future<void> _playMacroWithWorkSession() async {
+    _explainWorkWait(
+      'Macro playback',
+      ownSessionKind: ScopeSessionKind.macroPlayback,
+    );
+    final lease = await _ensureMacroWorkSession(
+      ScopeSessionKind.macroPlayback,
+      'Macro playback',
+    );
+    try {
+      if (lease.isReleased || _macroPlaybackCancelled) return;
+      await _playMacro();
+    } finally {
+      if (identical(_macroWorkLease, lease)) {
+        _macroWorkLease = null;
+      }
+      lease.release();
+      if (mounted) _setState(() {});
+    }
   }
 
   void _onMacroEdit() {

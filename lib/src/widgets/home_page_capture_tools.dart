@@ -138,7 +138,16 @@ extension _HomeCaptureTools on _OsciHomePageState {
       ),
     );
 
+    ScopeWorkSession? lease;
     try {
+      // Reject other acquisitions while the capture loop drives the
+      // instrument; the frames are read directly, not through the queue.
+      lease = await _scopeWorkerQueue.acquireSession(
+        kind: ScopeSessionKind.timelapse,
+        label: 'Timelapse capture',
+        policy: ScopeSessionPolicy.reject,
+      );
+      if (mounted) _timelapseWorkLease = lease;
       while (session.isActive) {
         final fileName = session.nextFileName;
         if (fileName == null) break;
@@ -160,6 +169,12 @@ extension _HomeCaptureTools on _OsciHomePageState {
       session.abort();
       if (mounted) _showErrorSnackBar('Timelapse stopped: $e');
     } finally {
+      if (lease != null) {
+        if (identical(_timelapseWorkLease, lease)) {
+          _timelapseWorkLease = null;
+        }
+        lease.release();
+      }
       _timelapseSnackBar?.close();
       _timelapseSnackBar = null;
       _timelapseSession = null;

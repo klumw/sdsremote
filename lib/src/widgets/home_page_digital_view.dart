@@ -53,11 +53,15 @@ extension _HomeDigitalView on _OsciHomePageState {
   bool get _canChangeDigitalThresholds =>
       _canControlDigital && _digitalController.digitalEnabled;
 
-  Future<void> _acquireDigital() async {
+  Future<ScopeJobResult> _acquireDigital({bool background = false}) async {
+    _exitHistoryPlayback(restoreLive: false);
     _dismissTimelapsePlayback();
-    await _acquisitionOrchestrator.acquireDigital();
-    if (!mounted) return;
+    final result = await _acquisitionOrchestrator.acquireDigital(
+      background: background,
+    );
+    if (!mounted) return result;
     _refreshDigitalProtocolView();
+    return result;
   }
 
   Widget _buildDigitalView() {

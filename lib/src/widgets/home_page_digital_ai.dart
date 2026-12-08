@@ -592,7 +592,7 @@ extension _HomeDigitalAi on _OsciHomePageState {
             _digitalController.isAcquiringDigital) {
           return;
         }
-        unawaited(_acquireDigital());
+        unawaited(_acquireDigital(background: true));
       },
     );
   }

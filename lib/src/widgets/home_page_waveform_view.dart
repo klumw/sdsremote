@@ -108,6 +108,10 @@ extension _HomeWaveformView on _OsciHomePageState {
             ),
             const SizedBox(height: 8),
           ],
+          if (_historyPlayback != null) ...[
+            _buildHistoryPlaybackBar(),
+            const SizedBox(height: 8),
+          ],
           Expanded(
             child: _effectiveWaveformViewMode == _WaveformViewMode.time
                 ? Column(

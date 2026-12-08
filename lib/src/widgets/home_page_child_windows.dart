@@ -175,7 +175,10 @@ extension _HomeChildWindows on _OsciHomePageState {
     }
   }
 
-  void _stopBodeIfRunning() => _bodeSessionController.stop();
+  void _stopBodeIfRunning() {
+    _bodeSessionController.stop();
+    unawaited(_releaseBodeWorkSession());
+  }
 
   Widget _buildBodePlotWindow() {
     final service = _sigGenService;
@@ -194,7 +197,11 @@ extension _HomeChildWindows on _OsciHomePageState {
       generatorDetected: _sigGenDetected,
       plotKey: _bodePlotKey,
       onClose: () => _togglePanel(ActivePanel.bode),
-      onRunningChanged: _bodeSessionController.setRunning,
+      onRunningChanged: (running) {
+        _bodeSessionController.setRunning(running);
+        if (!running) unawaited(_releaseBodeWorkSession());
+      },
+      beforeStart: _ensureBodeWorkSession,
       onServiceCreated: (bodeService) {
         _bodeSessionController.service = bodeService;
       },

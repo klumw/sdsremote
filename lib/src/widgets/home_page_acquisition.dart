@@ -22,10 +22,12 @@ extension _HomeAcquisition on _OsciHomePageState {
   int get _acquisitionGeneration =>
       _acquisitionController.acquisitionGeneration;
 
-  Future<void> _acquireScreenshot({bool keepPanels = false}) =>
-      _acquisitionOrchestrator.acquireScreenshot(keepPanels: keepPanels);
+  Future<ScopeJobResult> _acquireScreenshot({bool keepPanels = false}) {
+    _exitHistoryPlayback(restoreLive: false);
+    return _acquisitionOrchestrator.acquireScreenshot(keepPanels: keepPanels);
+  }
 
-  /// Acquires a new waveform and updates the analysis view.
+  /// Queues a new waveform acquisition and updates the analysis view.
   ///
   /// [keepPanels] keeps the currently open panel (for example the main AI
   /// chat) instead of switching to the waveform view. Background refreshes
@@ -35,16 +37,18 @@ extension _HomeAcquisition on _OsciHomePageState {
   /// [fullMemory] overrides the full-memory switch for this acquisition.
   /// Setting controls that refresh the view (for example the timebase step
   /// buttons) pass `false` so they stay responsive.
-  Future<void> _acquireWaveform({
+  Future<ScopeJobResult> _acquireWaveform({
     bool keepPanels = false,
     bool? fullMemory,
   }) async {
+    _exitHistoryPlayback(restoreLive: false);
     _dismissTimelapsePlayback();
-    await _acquisitionOrchestrator.acquireWaveform(
+    final result = await _acquisitionOrchestrator.acquireWaveform(
       keepPanels: keepPanels,
       fullMemory: fullMemory,
     );
     if (mounted) _recomputePhaseDelays();
+    return result;
   }
 
   /// Enables or disables the full-memory transfer for explicit waveform
@@ -55,9 +59,10 @@ extension _HomeAcquisition on _OsciHomePageState {
     unawaited(AppPreferences.setBool('waveform_full_memory', enabled));
   }
 
-  /// Cancels a running full-memory transfer.
+  /// Cancels a running full-memory transfer and any queued waveform job.
   void _cancelWaveformTransfer() {
     _acquisitionController.cancelWaveformTransfer();
+    _scopeWorkerQueue.cancelActive(kind: ScopeJobKind.waveform);
     _setState(() {});
   }
 

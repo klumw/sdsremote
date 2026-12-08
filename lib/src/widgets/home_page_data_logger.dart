@@ -38,7 +38,11 @@ extension _HomeDataLogger on _OsciHomePageState {
       },
       onSaveState: _dataLoggerSession.saveState,
       onRecordingFinished: _dataLoggerSession.recordingFinished,
-      onRunningChanged: _dataLoggerSession.setRunning,
+      onRunningChanged: (running) {
+        _dataLoggerSession.setRunning(running);
+        if (!running) unawaited(_releaseDataLoggerWorkSession());
+      },
+      beforeStart: _ensureDataLoggerWorkSession,
       onClose: () {
         _dataLoggerSession.close();
         _togglePanel(ActivePanel.dataLogger);
@@ -48,10 +52,12 @@ extension _HomeDataLogger on _OsciHomePageState {
 
   /// Stops the Data Logger recording immediately, including the animation
   /// and the background SCPI service. Safe to call when logger is not running.
+  ///
+  /// The exclusive work session stays granted until the running sample has
+  /// finished, so a queued acquisition never overlaps the tail of a query.
   void _stopDataLoggerIfRunning() {
-    if (_activePanel == ActivePanel.dataLogger) {
-      _dataLoggerSession.stop();
-    }
+    _dataLoggerSession.stop();
+    unawaited(_releaseDataLoggerWorkSession());
   }
 
   /// Whether a data logger report can be saved.

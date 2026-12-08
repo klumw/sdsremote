@@ -18,6 +18,17 @@ class DigitalUnsupportedException extends DigitalAcquisitionException {
     : super('DI:SW?', reason);
 }
 
+/// Signals that the user cancelled a running digital acquisition.
+///
+/// The acquisition session has restored the transfer setup and the trigger
+/// mode before this exception reaches the caller.
+class DigitalAcquisitionCancelled implements Exception {
+  const DigitalAcquisitionCancelled();
+
+  @override
+  String toString() => 'Digital acquisition cancelled';
+}
+
 /// Performs digital-channel acquisitions and controls on a Siglent SDS scope.
 class DigitalAcquisition {
   DigitalAcquisition(this.ipAddress);
@@ -88,10 +99,13 @@ class DigitalAcquisition {
   ///
   /// [channels] defaults to all 16. Only the selected channels are read; the
   /// caller's local selection is the source of truth for what the app shows.
+  /// [isCancelled] is polled between the per-channel transfers, so a queued
+  /// acquisition can stop without leaving the scope frozen.
   Future<DigitalRawData> acquire({
     List<bool>? channels,
     Vxi11Instrument? instr,
     void Function(int done, int total)? onProgress,
+    bool Function()? isCancelled,
   }) async {
     final bool ownInstr = instr == null;
     final activeInstr =
@@ -99,6 +113,9 @@ class DigitalAcquisition {
     ScopeAcquisitionSession? session;
     String? savedTransferSetup;
     try {
+      if (isCancelled?.call() == true) {
+        throw const DigitalAcquisitionCancelled();
+      }
       if (ownInstr) {
         try {
           await activeInstr.open(timeoutSeconds: 10.0);
@@ -178,6 +195,9 @@ class DigitalAcquisition {
         pointCounts = List<int>.filled(16, 0);
         var done = 0;
         for (final channel in selected) {
+          if (isCancelled?.call() == true) {
+            throw const DigitalAcquisitionCancelled();
+          }
           final (points, payload) = await _readChannel(activeInstr, channel);
           pointCounts[channel] = points;
           packed[channel] = payload;
