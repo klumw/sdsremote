@@ -95,14 +95,22 @@ class DigitalAcquisition {
     }
   }
 
-  /// Acquires the selected digital channels as one coherent frame.
+  /// Acquires the selected digital channels and, optionally, the analog
+  /// channels as one coherent frame.
   ///
-  /// [channels] defaults to all 16. Only the selected channels are read; the
-  /// caller's local selection is the source of truth for what the app shows.
+  /// [channels] defaults to all 16 digital lines. [analogChannels] selects
+  /// CH1–CH4 (index 0 = CH1); an analog channel is read only when its trace
+  /// is switched on at the scope. The analog payloads share the frozen frame
+  /// of the digital record, so both lane types line up on the same time axis.
+  /// [digitalChannelsAvailable] is `false` on two-channel instruments, which
+  /// have no digital subsystem: the digital state, threshold and sample-rate
+  /// queries are skipped and only the analog lanes are transferred.
   /// [isCancelled] is polled between the per-channel transfers, so a queued
   /// acquisition can stop without leaving the scope frozen.
   Future<DigitalRawData> acquire({
     List<bool>? channels,
+    List<bool>? analogChannels,
+    bool digitalChannelsAvailable = true,
     Vxi11Instrument? instr,
     void Function(int done, int total)? onProgress,
     bool Function()? isCancelled,
@@ -129,14 +137,28 @@ class DigitalAcquisition {
         for (var i = 0; i < 16; i++)
           if (requested[i]) i,
       ];
-      final bool digitalEnabled = await _readDigitalSwitch(activeInstr);
-      final low = await _readThreshold(activeInstr, 'L8');
-      final high = await _readThreshold(activeInstr, 'H8');
-      final stateSampleRate =
-          await _queryOptionalValue(activeInstr, 'DI:SARA?') ?? 0.0;
+      final requestedAnalog = analogChannels ?? List<bool>.filled(4, false);
+      final bool wantAnalog = [
+        for (var i = 0; i < 4 && i < requestedAnalog.length; i++)
+          requestedAnalog[i],
+      ].any((requested) => requested);
+      final bool digitalEnabled = digitalChannelsAvailable
+          ? await _readDigitalSwitch(activeInstr)
+          : false;
+      final low = digitalChannelsAvailable
+          ? await _readThreshold(activeInstr, 'L8')
+          : null;
+      final high = digitalChannelsAvailable
+          ? await _readThreshold(activeInstr, 'H8')
+          : null;
+      final stateSampleRate = digitalChannelsAvailable
+          ? (await _queryOptionalValue(activeInstr, 'DI:SARA?') ?? 0.0)
+          : 0.0;
 
-      // Digital mode is off: report the state without touching TRMD/WFSU/ARM.
-      if (!digitalEnabled) {
+      // Digital mode is off: the digital lines cannot be read, but the analog
+      // lanes still can. Only skip the session when no analog channel was
+      // requested.
+      if (!digitalEnabled && !wantAnalog) {
         return _emptyResult(
           digitalEnabled: false,
           traceEnabled: requested,
@@ -146,11 +168,16 @@ class DigitalAcquisition {
         );
       }
 
+      // Without digital mode no digital payloads are transferred; the local
+      // line selection is still reported in the result.
+      final List<int> digitalRead = digitalEnabled ? selected : const <int>[];
+
       // No channel selected: report the device state without freezing the
-      // scope or transferring any channel data.
-      if (selected.isEmpty) {
+      // scope or transferring any channel data. Analog lanes alone still need
+      // the frozen frame and are read below.
+      if (digitalRead.isEmpty && !wantAnalog) {
         return _emptyResult(
-          digitalEnabled: true,
+          digitalEnabled: digitalEnabled,
           traceEnabled: requested,
           low: low,
           high: high,
@@ -166,11 +193,52 @@ class DigitalAcquisition {
       );
       final double trdl = await session.queryValue('TRDL?');
 
-      var sampleRate =
-          await _queryOptionalValue(activeInstr, 'DI:SARA?') ?? stateSampleRate;
-      var recordPoints = await _queryRecordPoints(activeInstr);
+      // Analog channels share the frozen frame. Only lines that are switched
+      // on at the scope can deliver a payload.
+      var analogSampleRate = 0.0;
+      var analogSparsing = 1;
+      final analogVdiv = List<double?>.filled(4, null);
+      final analogVoffset = List<double?>.filled(4, null);
+      final List<int> activeAnalog = <int>[];
+      if (wantAnalog) {
+        analogSampleRate =
+            await _queryOptionalValue(activeInstr, 'SARA?') ?? 0.0;
+        for (
+          var channel = 0;
+          channel < 4 && channel < requestedAnalog.length;
+          channel++
+        ) {
+          if (!requestedAnalog[channel]) continue;
+          if (!await _queryAnalogTraceEnabled(activeInstr, channel + 1)) {
+            continue;
+          }
+          activeAnalog.add(channel);
+          analogVdiv[channel] = await _queryOptionalValue(
+            activeInstr,
+            'C${channel + 1}:VDIV?',
+          );
+          analogVoffset[channel] = await _queryOptionalValue(
+            activeInstr,
+            'C${channel + 1}:OFST?',
+          );
+        }
+      }
+
+      var sampleRate = digitalChannelsAvailable
+          ? (await _queryOptionalValue(activeInstr, 'DI:SARA?') ??
+                stateSampleRate)
+          : 0.0;
+      var recordPoints = await _queryRecordPoints(
+        activeInstr,
+        channelArgument: !digitalChannelsAvailable,
+      );
       if (recordPoints <= 0 && sampleRate > 0 && timebase > 0) {
         recordPoints = (timebase * 14 * sampleRate).round();
+      }
+      if (recordPoints <= 0 && analogSampleRate > 0 && timebase > 0) {
+        // Two-channel firmware may not answer SANU? at all; the display
+        // memory still follows TDIV, the 14 horizontal divisions and SARA.
+        recordPoints = (timebase * 14 * analogSampleRate).round();
       }
       if (sampleRate <= 0 && recordPoints > 0 && timebase > 0) {
         sampleRate = recordPoints / (timebase * 14);
@@ -189,12 +257,15 @@ class DigitalAcquisition {
 
       var packed = List<Uint8List?>.filled(16, null);
       var pointCounts = List<int>.filled(16, 0);
+      var analogPacked = List<Uint8List?>.filled(4, null);
 
       Future<void> readAll() async {
         packed = List<Uint8List?>.filled(16, null);
         pointCounts = List<int>.filled(16, 0);
+        analogPacked = List<Uint8List?>.filled(4, null);
         var done = 0;
-        for (final channel in selected) {
+        final int total = digitalRead.length + activeAnalog.length;
+        for (final channel in digitalRead) {
           if (isCancelled?.call() == true) {
             throw const DigitalAcquisitionCancelled();
           }
@@ -202,7 +273,38 @@ class DigitalAcquisition {
           pointCounts[channel] = points;
           packed[channel] = payload;
           done++;
-          onProgress?.call(done, selected.length);
+          onProgress?.call(done, total);
+        }
+        if (activeAnalog.isEmpty) return;
+        // The analog payloads need a bounded transfer. Changing WFSU only
+        // affects the following WF? queries; the frozen frame stays intact.
+        const int analogMaxTransferPoints = 50000;
+        final int desired = recordPoints > 0 ? recordPoints : 1201;
+        final int transferPoints = desired.clamp(1201, analogMaxTransferPoints);
+        analogSparsing = desired > transferPoints
+            ? (desired / transferPoints).ceil()
+            : 1;
+        try {
+          await activeInstr.writeWaveformTransferSetup(
+            'WFSU SP,$analogSparsing,NP,$transferPoints,FP,0',
+          );
+        } catch (e) {
+          AppLogger().error('Analog WFSU setup failed: $e');
+        }
+        // The firmware may clamp the requested factor; the read-back value
+        // keeps the analog time axis correct.
+        analogSparsing = await session!.querySparsing(fallback: analogSparsing);
+        for (final channel in activeAnalog) {
+          if (isCancelled?.call() == true) {
+            throw const DigitalAcquisitionCancelled();
+          }
+          analogPacked[channel] = await _readAnalogChannel(
+            activeInstr,
+            channel,
+            isCancelled: isCancelled,
+          );
+          done++;
+          onProgress?.call(done, total);
         }
       }
 
@@ -210,11 +312,14 @@ class DigitalAcquisition {
 
       // No signal or an aborted frame: re-arm once and retry, mirroring the
       // analog acquisition safety net.
-      bool allSelectedEmpty() => selected.every(
+      bool allSelectedEmpty() => digitalRead.every(
         (channel) => packed[channel] == null || packed[channel]!.isEmpty,
       );
 
-      if (allSelectedEmpty() && session.freshFrameRequired && frameCompleted) {
+      if (digitalRead.isNotEmpty &&
+          allSelectedEmpty() &&
+          session.freshFrameRequired &&
+          frameCompleted) {
         AppLogger().warning(
           'Digital transfer returned empty blocks at TDIV=$timebase; '
           're-arming the acquisition and retrying once.',
@@ -222,7 +327,15 @@ class DigitalAcquisition {
         await session.armAndWaitForComplete(timebase: timebase);
         sampleRate =
             await _queryOptionalValue(activeInstr, 'DI:SARA?') ?? sampleRate;
-        final rearmedPoints = await _queryRecordPoints(activeInstr);
+        if (activeAnalog.isNotEmpty) {
+          analogSampleRate =
+              await _queryOptionalValue(activeInstr, 'SARA?') ??
+              analogSampleRate;
+        }
+        final rearmedPoints = await _queryRecordPoints(
+          activeInstr,
+          channelArgument: !digitalChannelsAvailable,
+        );
         if (rearmedPoints > 0) recordPoints = rearmedPoints;
         await readAll();
       }
@@ -241,13 +354,13 @@ class DigitalAcquisition {
       AppLogger().info(
         'Digital transfer: TDIV=$timebase, DI:SARA=$sampleRate, '
         'SANU?=$recordPoints, transferred=$transferredPoints, '
-        'sparsing=$sparsing, selected=${selected.join(',')}, '
+        'sparsing=$sparsing, selected=${digitalRead.join(',')}, '
         'points=${pointCounts.join(',')}, '
         'bytes=${packed.map((p) => p?.length ?? 0).join(',')}',
       );
 
       return DigitalRawData(
-        digitalEnabled: true,
+        digitalEnabled: digitalEnabled,
         traceEnabled: requested,
         lowThreshold: low,
         highThreshold: high,
@@ -258,6 +371,11 @@ class DigitalAcquisition {
         sparsing: sparsing,
         packedChannels: packed,
         pointCounts: pointCounts,
+        analogPackedChannels: analogPacked,
+        analogVdiv: analogVdiv,
+        analogVoffset: analogVoffset,
+        analogSampleRate: analogSampleRate,
+        analogSparsing: analogSparsing,
         acquiredAt: DateTime.now(),
       );
     } finally {
@@ -317,15 +435,56 @@ class DigitalAcquisition {
     return DigitalGroupThreshold(family: family, customVolts: cus ?? 0.0);
   }
 
-  Future<int> _queryRecordPoints(Vxi11Instrument instr) async {
+  /// Record length from `SANU?`.
+  ///
+  /// Two-channel firmware variants time out on the parameter-free query but
+  /// answer `SANU? C1`. Four-channel firmware answers the parameter-free form
+  /// and queues an error for a channel argument, so the channel form is used
+  /// only when the instrument has no digital subsystem.
+  Future<int> _queryRecordPoints(
+    Vxi11Instrument instr, {
+    bool channelArgument = false,
+  }) async {
     try {
-      // No channel argument: `SANU? D0` returns the same record length but
-      // queues -108 "Parameter not allowed" on the SDS1104X-E, which would
-      // overflow the error queue over time.
-      final raw = (await instr.queryString('SANU?')).trim();
+      final raw = (await instr.queryString(
+        channelArgument ? 'SANU? C1' : 'SANU?',
+      )).trim();
       return ScpiParser.parseSanu(raw).$1;
     } catch (_) {
       return 0;
+    }
+  }
+
+  /// Whether CH[channelNumber] is switched on at the scope.
+  Future<bool> _queryAnalogTraceEnabled(
+    Vxi11Instrument instr,
+    int channelNumber,
+  ) async {
+    try {
+      final response = await instr.queryString('C$channelNumber:TRACE?');
+      return ScpiParser.parseStatus(response);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Reads one analog channel payload from the frozen frame.
+  Future<Uint8List?> _readAnalogChannel(
+    Vxi11Instrument instr,
+    int channel, {
+    bool Function()? isCancelled,
+  }) async {
+    final command = 'C${channel + 1}:WF? DAT2';
+    try {
+      final payload = await instr.queryDataBlock(
+        command,
+        isCancelled: isCancelled,
+      );
+      return payload.isEmpty ? null : payload;
+    } on ScpiTransferCancelled {
+      throw const DigitalAcquisitionCancelled();
+    } catch (e) {
+      throw DigitalAcquisitionException(command, 'read failed: $e');
     }
   }
 

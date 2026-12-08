@@ -234,12 +234,14 @@ class SignalFeatureExtractor {
     bool fullResolution = false,
     int maxTransitions = defaultMaxTransitions,
   }) {
-    if (channel < 0 || channel >= capture.traces.length) return null;
+    if (channel < 0 || channel >= capture.channelCount) return null;
     final timebase = capture.timebase;
     if (timebase == null || timebase.sampleInterval <= 0) return null;
 
     final raw = capture.raw;
-    final payload = raw?.packedChannels[channel];
+    final payload = raw != null && channel < raw.packedChannels.length
+        ? raw.packedChannels[channel]
+        : null;
     if (fullResolution && payload != null && payload.isNotEmpty) {
       final declared = raw!.pointCounts[channel];
       return _edgesFromPayload(

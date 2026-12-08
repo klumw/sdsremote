@@ -20,6 +20,8 @@ class TriggerSerialEditor extends StatefulWidget {
     required this.config,
     required this.onChanged,
     this.channelLabels = const <String?>[],
+    this.analogChannelCount = 4,
+    this.digitalChannelsAvailable = true,
   });
 
   final TriggerConfig config;
@@ -27,6 +29,12 @@ class TriggerSerialEditor extends StatefulWidget {
 
   /// User labels of D0–D15, as shown in the digital panel.
   final List<String?> channelLabels;
+
+  /// Number of analog channels offered (2 or 4).
+  final int analogChannelCount;
+
+  /// Whether the digital lines D0–D15 can be used as serial sources.
+  final bool digitalChannelsAvailable;
 
   @override
   State<TriggerSerialEditor> createState() => _TriggerSerialEditorState();
@@ -104,10 +112,13 @@ class _TriggerSerialEditorState extends State<TriggerSerialEditor> {
           ),
         ),
         const SizedBox(height: triggerRowGap),
-        const Text(
-          'Analog and digital sources cannot be mixed within one serial '
-          'trigger: use either C1–C4 or D0–D15.',
-          style: TextStyle(
+        Text(
+          widget.digitalChannelsAvailable
+              ? 'Analog and digital sources cannot be mixed within one serial '
+                    'trigger: use either C1–C4 or D0–D15.'
+              : 'Serial trigger sources are limited to CH1 and CH2 on this '
+                    'instrument.',
+          style: const TextStyle(
             color: Colors.orangeAccent,
             fontSize: 10,
             height: 1.3,
@@ -633,9 +644,17 @@ class _TriggerSerialEditorState extends State<TriggerSerialEditor> {
     return previous;
   }
 
-  static final List<String> _sourceTokens = <String>[
-    for (final channel in TriggerSource.channels) channel.scpiToken,
-    for (var channel = 0; channel < 16; channel++) 'D$channel',
+  int get _availableAnalogCount => widget.analogChannelCount < 1
+      ? 1
+      : (widget.analogChannelCount > TriggerSource.channels.length
+            ? TriggerSource.channels.length
+            : widget.analogChannelCount);
+
+  List<String> get _sourceTokens => <String>[
+    for (final channel in TriggerSource.channels.take(_availableAnalogCount))
+      channel.scpiToken,
+    if (widget.digitalChannelsAvailable)
+      for (var channel = 0; channel < 16; channel++) 'D$channel',
   ];
 }
 

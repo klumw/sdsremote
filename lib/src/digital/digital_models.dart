@@ -25,6 +25,32 @@ const List<Color> digitalChannelColors = [
   Color(0xFFB0BEC5),
 ];
 
+/// Number of digital input lines D0–D15.
+const int digitalChannelCount = 16;
+
+/// Maximum number of analog channels that can additionally be analyzed.
+const int maxAnalogChannelCount = 4;
+
+/// Index of the first analog channel in the combined channel space.
+const int analogChannelBaseIndex = digitalChannelCount;
+
+/// Whether [channel] refers to an analog channel (CH1–CH4).
+bool isAnalogChannelIndex(int channel) =>
+    channel >= analogChannelBaseIndex &&
+    channel < analogChannelBaseIndex + maxAnalogChannelCount;
+
+/// Combined channel index of the analog channel at [analogIndex]
+/// (0 = CH1). The combined space is D0–D15 first, then CH1–CH4.
+int channelIndexForAnalog(int analogIndex) =>
+    analogChannelBaseIndex + analogIndex;
+
+/// Display name of a combined digital/analog channel index.
+///
+/// `0`–`15` map to `D0`–`D15`; `16`–`19` map to `CH1`–`CH4`.
+String digitalChannelName(int channel) => channel < digitalChannelCount
+    ? 'D$channel'
+    : 'CH${channel - analogChannelBaseIndex + 1}';
+
 /// Channel group shown in the digital bus strip.
 ///
 /// The low group is drawn as the upper row, the high group as the lower row.
@@ -378,6 +404,11 @@ class DigitalRawData {
     required this.acquiredAt,
     this.lowThreshold,
     this.highThreshold,
+    this.analogPackedChannels = const <Uint8List?>[],
+    this.analogVdiv = const <double?>[],
+    this.analogVoffset = const <double?>[],
+    this.analogSampleRate = 0.0,
+    this.analogSparsing = 1,
   });
 
   /// Whether `DI:SW?` reported ON.
@@ -415,6 +446,22 @@ class DigitalRawData {
   /// Declared point count per channel (16 entries).
   final List<int> pointCounts;
 
+  /// Packed analog payloads read from the same frozen frame as the digital
+  /// record (index 0 = CH1). Empty when no analog channel was requested.
+  final List<Uint8List?> analogPackedChannels;
+
+  /// Vertical scale (V/div) of the analog channels, index 0 = CH1.
+  final List<double?> analogVdiv;
+
+  /// Vertical offset (V) of the analog channels, index 0 = CH1.
+  final List<double?> analogVoffset;
+
+  /// Analog sample rate from `SARA?`.
+  final double analogSampleRate;
+
+  /// Effective `WFSU` sparsing factor of the analog transfer.
+  final int analogSparsing;
+
   final DateTime acquiredAt;
 
   int get maxPointCount {
@@ -425,8 +472,20 @@ class DigitalRawData {
     return max;
   }
 
+  /// Largest transferred point count of the analog channels.
+  int get maxAnalogPointCount {
+    var max = 0;
+    for (final payload in analogPackedChannels) {
+      if (payload != null && payload.length > max) max = payload.length;
+    }
+    return max;
+  }
+
   bool get hasAnyPayload =>
-      packedChannels.any((payload) => payload != null && payload.isNotEmpty);
+      packedChannels.any((payload) => payload != null && payload.isNotEmpty) ||
+      analogPackedChannels.any(
+        (payload) => payload != null && payload.isNotEmpty,
+      );
 }
 
 /// Local display choices that do not have a SCPI representation on the

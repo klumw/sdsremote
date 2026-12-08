@@ -45,6 +45,10 @@ const List<double> _digitalTimebaseSteps = <double>[
 ];
 
 extension _HomeDigitalView on _OsciHomePageState {
+  /// Number of analog channels of the connected instrument (2 or 4).
+  int get _analogChannelCount =>
+      _numChannels < 0 ? 0 : (_numChannels > 4 ? 4 : _numChannels);
+
   bool get _canControlDigital =>
       _isOnline && !_isMacroPlaying && !_digitalController.isAcquiringDigital;
 
@@ -110,26 +114,37 @@ extension _HomeDigitalView on _OsciHomePageState {
                         onZoomChanged: _onZoomFactorChanged,
                         onPanXChanged: _onPanXChanged,
                         onChannelRowChanged: _setDigitalChannelRow,
+                        analogChannelCount: _analogChannelCount,
+                        analogTraces: controller.analogTraces,
+                        analogLogicTraces: controller.analogLogicTraces,
+                        analogChannelVisible: controller.analogChannelVisible,
+                        analogChannelOffsets: controller.analogChannelOffsets,
+                        showDigitalLanes: controller.digitalChannelsAvailable,
+                        onAnalogChannelRowChanged: _setAnalogChannelRow,
                       ),
                     ),
                   ),
                 ),
-                if (controller.digitalEnabled &&
-                    controller.allChannelsHidden &&
+                if (controller.allChannelsHidden &&
+                    controller.allAnalogChannelsHidden &&
                     !controller.isAcquiringDigital)
                   _buildDigitalOverlayCard(
-                    title: 'All digital channels are hidden',
-                    message:
-                        'Switch on at least one channel in the Digital panel.',
+                    title: 'All channels are hidden',
+                    message: controller.digitalChannelsAvailable
+                        ? 'Switch on at least one channel in the Analog or '
+                              'Digital Channels group.'
+                        : 'Switch on at least one channel in the Analog '
+                              'Channels group.',
                   ),
-                if (controller.digitalEnabled &&
-                    !controller.allChannelsHidden &&
+                if ((!controller.allChannelsHidden ||
+                        !controller.allAnalogChannelsHidden) &&
                     !controller.hasAnyTrace &&
+                    !controller.hasAnyAnalogTrace &&
                     !controller.isAcquiringDigital)
                   _buildDigitalOverlayCard(
-                    title: 'No digital data received',
+                    title: 'No channel data received',
                     message:
-                        'Check the digital probes and the logic threshold, '
+                        'Check the probes and the channel settings, '
                         'then refresh.',
                     action: FilledButton(
                       onPressed: () => unawaited(_acquireDigital()),
@@ -162,9 +177,11 @@ extension _HomeDigitalView on _OsciHomePageState {
           children: [
             const Icon(Icons.stairs, size: 20, color: Colors.white70),
             const SizedBox(width: 8),
-            const Text(
-              'Digital Channels',
-              style: TextStyle(
+            Text(
+              controller.digitalChannelsAvailable
+                  ? 'Digital Channels'
+                  : 'Digital Panel',
+              style: const TextStyle(
                 color: Colors.white,
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
@@ -176,14 +193,18 @@ extension _HomeDigitalView on _OsciHomePageState {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _digitalStatusChip(
-                      controller.digitalEnabled ? 'Digital ON' : 'Digital OFF',
-                      color: controller.digitalEnabled
-                          ? Colors.greenAccent
-                          : Colors.white54,
-                      tooltip: 'Digital state',
-                    ),
-                    const SizedBox(width: 8),
+                    if (controller.digitalChannelsAvailable) ...[
+                      _digitalStatusChip(
+                        controller.digitalEnabled
+                            ? 'Digital ON'
+                            : 'Digital OFF',
+                        color: controller.digitalEnabled
+                            ? Colors.greenAccent
+                            : Colors.white54,
+                        tooltip: 'Digital state',
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     _digitalStatusChip(
                       _formatDigitalRate(controller.sampleRate),
                       tooltip: 'Scope sample rate',
@@ -310,6 +331,8 @@ extension _HomeDigitalView on _OsciHomePageState {
   /// Whether the Reset button has anything to clear.
   bool get _hasDigitalResetTarget =>
       _digitalController.hasCustomOffsets ||
+      _digitalController.hasCustomAnalogOffsets ||
+      _digitalController.hasHiddenAnalogChannels ||
       _digitalController.hasSelection ||
       _digitalMarkers.isNotEmpty ||
       _digitalChannelLabels.any((label) => label != null && label.isNotEmpty);
@@ -339,11 +362,21 @@ extension _HomeDigitalView on _OsciHomePageState {
 
   Widget _buildDigitalRefreshButton() {
     final controller = _digitalController;
+    final bool anyAnalogVisible = [
+      for (var channel = 0; channel < _analogChannelCount; channel++)
+        channel < controller.analogChannelVisible.length &&
+            controller.analogChannelVisible[channel],
+    ].any((visible) => visible);
+    // Refresh is possible as soon as one analog or digital channel is
+    // visible; the analog lanes do not need the digital mode. On a
+    // two-channel instrument the hidden digital selection does not count.
+    final bool anyDigitalVisible =
+        controller.digitalChannelsAvailable && controller.hasSelection;
     final enabled =
         _isOnline &&
         !_isMacroPlaying &&
-        controller.digitalEnabled &&
-        !controller.isAcquiringDigital;
+        !controller.isAcquiringDigital &&
+        (anyDigitalVisible || anyAnalogVisible);
     return FilledButton.icon(
       key: const ValueKey('digital-acquire'),
       onPressed: enabled ? () => unawaited(_acquireDigital()) : null,
@@ -356,8 +389,8 @@ extension _HomeDigitalView on _OsciHomePageState {
           : const Icon(Icons.refresh, size: 18),
       label: Text(
         controller.isAcquiringDigital
-            ? 'Reading D${controller.progressDone}'
-                  ' (${controller.progressDone}/${controller.progressTotal})'
+            ? 'Reading ${controller.progressDone}/'
+                  '${controller.progressTotal}'
             : 'Refresh',
       ),
     );
@@ -433,8 +466,7 @@ extension _HomeDigitalView on _OsciHomePageState {
             const CircularProgressIndicator(strokeWidth: 2),
             const SizedBox(height: 12),
             Text(
-              'Reading D${controller.progressDone}'
-              ' (${controller.progressDone}/${controller.progressTotal})',
+              'Reading ${controller.progressDone}/${controller.progressTotal}',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
@@ -685,18 +717,62 @@ extension _HomeDigitalView on _OsciHomePageState {
     unawaited(_persistDigitalChannelOffsets());
   }
 
+  /// Hides or shows one analog lane.
+  ///
+  /// The analog lanes are a local display filter, like the channel toggles of
+  /// the waveform view; the scope channel itself stays untouched. The data
+  /// was read with the last acquisition, so showing a lane again needs no
+  /// new transfer.
+  Future<void> _setAnalogChannelVisible(int channel, bool visible) async {
+    if (!_canSelectDigitalChannels) return;
+    _setState(
+      () => _digitalController.setAnalogChannelVisible(channel, visible),
+    );
+    await _persistAnalogChannelVisibility();
+  }
+
+  Future<void> _setAnalogChannelGroupVisible(
+    int first,
+    int last,
+    bool visible,
+  ) async {
+    if (!_canSelectDigitalChannels) return;
+    _setState(
+      () =>
+          _digitalController.setAnalogChannelRangeVisible(first, last, visible),
+    );
+    await _persistAnalogChannelVisibility();
+  }
+
+  void _setAnalogChannelRow(int channel, int targetRow) {
+    _setState(
+      () => _digitalController.moveAnalogChannelToRow(channel, targetRow),
+    );
+    unawaited(_persistAnalogChannelOffsets());
+  }
+
   /// Full digital reset: channel positions, active data lines, marker data
   /// and labels.
   void _resetDigitalView() {
     _setState(() {
       _digitalController.resetChannelOffsets();
-      _digitalController.setChannelRangeVisible(0, 15, false);
+      if (_digitalController.digitalChannelsAvailable) {
+        _digitalController.setChannelRangeVisible(0, 15, false);
+      }
+      _digitalController.resetAnalogChannelOffsets();
+      _digitalController.setAnalogChannelRangeVisible(
+        0,
+        _analogChannelCount - 1,
+        true,
+      );
       _digitalMarkers.clear();
       _digitalMarkerLabels.clear();
       _digitalChannelLabels.fillRange(0, 16, null);
     });
     unawaited(_persistDigitalChannelVisibility());
     unawaited(_persistDigitalChannelOffsets());
+    unawaited(_persistAnalogChannelVisibility());
+    unawaited(_persistAnalogChannelOffsets());
     unawaited(_persistDigitalAnnotations());
   }
 
@@ -751,7 +827,7 @@ extension _HomeDigitalView on _OsciHomePageState {
   /// Re-runs the manual decode or the automatic detection for the current
   /// acquisition and refreshes the view.
   void _refreshDigitalProtocolView() {
-    if (!mounted || !_digitalController.hasAnyTrace) return;
+    if (!mounted || !_digitalController.hasAnyLogicTrace) return;
     _digitalController.refreshProtocolView();
     _refreshDigitalDecodeSearch();
     _setState(() {});
@@ -848,7 +924,8 @@ extension _HomeDigitalView on _OsciHomePageState {
       'Protocol: ${decode.assignment.protocol.label}',
       'Format: ${detectedProtocolFormatLabel(decode)}',
       for (final entry in decode.assignment.channels.entries)
-        '${protocolRoleDisplayLabel(entry.key, decode.assignment)}: D${entry.value}',
+        '${protocolRoleDisplayLabel(entry.key, decode.assignment)}: '
+            '${digitalChannelName(entry.value)}',
       if (decode.framesPerSecond != null)
         '${decodedRateLabel(decode)}: ${_formatDigitalDecodeRate(decode)}',
       if (width != null) 'Data width: $width',

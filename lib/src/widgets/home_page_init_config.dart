@@ -103,6 +103,12 @@ extension _HomeInitConfig on _OsciHomePageState {
     final digitalChannelOffsets = await AppPreferences.getString(
       'digital_channel_offsets',
     );
+    final analogChannelVisibility = await AppPreferences.getString(
+      'digital_analog_channel_visibility',
+    );
+    final analogChannelOffsets = await AppPreferences.getString(
+      'digital_analog_channel_offsets',
+    );
     final digitalMarkers = await AppPreferences.getString('digital_markers');
     final digitalChannelLabels = await AppPreferences.getString(
       'digital_channel_labels',
@@ -130,6 +136,8 @@ extension _HomeInitConfig on _OsciHomePageState {
       _screenSettings = screenSettings;
       _restoreDigitalChannelVisibility(digitalChannelVisibility);
       _restoreDigitalChannelOffsets(digitalChannelOffsets);
+      _restoreAnalogChannelVisibility(analogChannelVisibility);
+      _restoreAnalogChannelOffsets(analogChannelOffsets);
       _restoreDigitalAnnotations(digitalMarkers, digitalChannelLabels);
       _restoreDigitalDecodeSettings(digitalDecode);
       _restoreTriggerSettings(triggerPanel);
@@ -153,6 +161,8 @@ extension _HomeInitConfig on _OsciHomePageState {
       'waveform_full_memory': _acquisitionController.fullMemoryTransfer,
       'digital_channel_visibility': _digitalChannelVisibilityPreference(),
       'digital_channel_offsets': _digitalChannelOffsetsPreference(),
+      'digital_analog_channel_visibility': _analogChannelVisibilityPreference(),
+      'digital_analog_channel_offsets': _analogChannelOffsetsPreference(),
       'digital_decode': jsonEncode(_digitalController.decodeSettings.toJson()),
       ..._spectrumPreferenceEntries(),
     });
@@ -204,6 +214,59 @@ extension _HomeInitConfig on _OsciHomePageState {
         offsets.add(value.toDouble());
       }
       _digitalController.setChannelOffsets(offsets);
+    } catch (_) {
+      // Ignore malformed persisted state.
+    }
+  }
+
+  /// Restores the persisted analog channel selection from [stored], a
+  /// 4-character string of `0`/`1` flags. Invalid values are ignored.
+  void _restoreAnalogChannelVisibility(String? stored) {
+    if (stored == null || stored.length != 4) return;
+    for (var channel = 0; channel < 4; channel++) {
+      _digitalController.setAnalogChannelVisible(
+        channel,
+        stored[channel] == '1',
+      );
+    }
+  }
+
+  String _analogChannelVisibilityPreference() => [
+    for (final visible in _digitalController.analogChannelVisible)
+      visible ? '1' : '0',
+  ].join();
+
+  Future<void> _persistAnalogChannelVisibility() async {
+    await AppPreferences.setString(
+      'digital_analog_channel_visibility',
+      _analogChannelVisibilityPreference(),
+    );
+  }
+
+  /// JSON list of the CH1–CH4 lane offsets, in lane-height units.
+  String _analogChannelOffsetsPreference() =>
+      jsonEncode(_digitalController.analogChannelOffsets);
+
+  /// Persists the analog lane positions so they survive a restart.
+  Future<void> _persistAnalogChannelOffsets() async {
+    await AppPreferences.setString(
+      'digital_analog_channel_offsets',
+      _analogChannelOffsetsPreference(),
+    );
+  }
+
+  /// Restores the persisted analog lane positions from [stored].
+  void _restoreAnalogChannelOffsets(String? stored) {
+    if (stored == null || stored.isEmpty) return;
+    try {
+      final dynamic decoded = jsonDecode(stored);
+      if (decoded is! List || decoded.length != 4) return;
+      final offsets = <double>[];
+      for (final dynamic value in decoded) {
+        if (value is! num || !value.isFinite) return;
+        offsets.add(value.toDouble());
+      }
+      _digitalController.setAnalogChannelOffsets(offsets);
     } catch (_) {
       // Ignore malformed persisted state.
     }

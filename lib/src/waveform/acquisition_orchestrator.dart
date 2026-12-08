@@ -513,8 +513,20 @@ class AcquisitionOrchestrator {
     digital.isAcquiringDigital = true;
     digital.lastError = null;
     digital.progressDone = 0;
-    final selected = digital.selectedChannels;
-    digital.progressTotal = selected.isEmpty ? 16 : selected.length;
+    final bool digitalChannelsAvailable = channelCount() >= 4;
+    final selected = digitalChannelsAvailable
+        ? digital.selectedChannels
+        : const <int>[];
+    // Every analog channel of the instrument is read with the same frame, so
+    // the lanes stay available when the user hides and shows them locally.
+    final analogSelection = List<bool>.generate(
+      4,
+      (index) => index < channelCount(),
+      growable: false,
+    );
+    digital.setInstrumentChannelCount(channelCount());
+    digital.progressTotal =
+        selected.length + analogSelection.where((selected) => selected).length;
     resetPanels();
     setWaveformAcquired(false);
     setDigitalAcquired(true);
@@ -540,10 +552,15 @@ class AcquisitionOrchestrator {
 
     try {
       final instr = await getInstrument();
-      context.reportProgress(message: 'Reading the digital channels');
+      final String progressMessage = digitalChannelsAvailable
+          ? 'Reading the digital channels'
+          : 'Reading the analog channels';
+      context.reportProgress(message: progressMessage);
       final raw = await DigitalAcquisition(host()).acquire(
         instr: instr,
         channels: digital.channelVisible,
+        analogChannels: analogSelection,
+        digitalChannelsAvailable: digitalChannelsAvailable,
         isCancelled: () => context.isCancelled,
         onProgress: (done, total) {
           digital.progressDone = done;
@@ -551,7 +568,7 @@ class AcquisitionOrchestrator {
           context.reportProgress(
             done: done,
             total: total,
-            message: 'Reading the digital channels',
+            message: progressMessage,
           );
           if (isMounted()) notify();
         },
@@ -591,6 +608,11 @@ class AcquisitionOrchestrator {
   /// Used when the user switches a channel on: the channel selection of the
   /// other channels and their cached traces stay untouched.
   Future<ScopeJobResult> acquireDigitalChannels(List<int> channels) {
+    if (channelCount() < 4) {
+      return Future<ScopeJobResult>.value(
+        const ScopeJobResult.rejected('Digital channels are not available.'),
+      );
+    }
     final unique = channels.toSet().where((c) => c >= 0 && c < 16).toList()
       ..sort();
     if (unique.isEmpty) {
@@ -630,7 +652,14 @@ class AcquisitionOrchestrator {
     for (final channel in unique) {
       selection[channel] = true;
     }
-
+    // Read the analog lanes with the same frame so their time base stays
+    // aligned when a digital line is switched on or off.
+    final analogSelection = List<bool>.generate(
+      4,
+      (index) => index < channelCount(),
+      growable: false,
+    );
+    digital.setInstrumentChannelCount(channelCount());
     digital.isAcquiringDigital = true;
     digital.lastError = null;
     digital.progressDone = 0;
@@ -642,6 +671,8 @@ class AcquisitionOrchestrator {
       final raw = await DigitalAcquisition(host()).acquire(
         instr: instr,
         channels: selection,
+        analogChannels: analogSelection,
+        digitalChannelsAvailable: channelCount() >= 4,
         isCancelled: () => context.isCancelled,
         onProgress: (done, total) {
           digital.progressDone = done;

@@ -13,7 +13,8 @@ It combines instrument control and waveform analysis with data logging, macro re
   spectrum, math traces and histograms.
 * **Signal generator and Bode plot** — control a JDS6600 or FY6900, create arbitrary waveforms,
   and sweep frequency responses with reports.
-* **Digital panel** — display up to 16 logic lines and decode I2C, SPI, I2S, UART and CAN 2.0A/B traffic.
+* **Digital panel** — display up to 16 logic lines, or the analog lanes on a two-channel instrument, and decode I2C, SPI, I2S,
+  UART and CAN 2.0A/B traffic; two-channel instruments decode I2C, UART and CAN.
 * **Automation and reports** — record and replay macros, log measurements, save screenshots, PDF reports and CSV data,
   and use the AI assistant for help and instrument control.
 
@@ -2338,8 +2339,14 @@ When a JDS6600 or FY6900 is configured and connected, the assistant can control 
 
 ## 9. Digital Panel  
 
-**Only available for 4-channel oscilloscopes with Siglent Logic Analyzer**  
-The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope. It captures the digital lines, draws them as stacked logic traces, measures timing between their edges and decodes I2S, I2C, SPI, UART and CAN 2.0A/B traffic from the captured record. The analog channels keep working in parallel, so protocol activity and signal integrity can be correlated on the same timebase.
+**Available for 2-channel oscilloscopes in analog-only mode and for 4-channel oscilloscopes with Siglent Logic Analyzer**  
+The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope.
+It captures the digital lines and the analog channels in one acquisition, draws the digital lines as stacked logic traces,
+adds the analog channels as compressed waveform lanes above them, measures timing between the digital edges and decodes
+I2S, I2C, SPI, UART and CAN 2.0A/B traffic from the captured record. The analog lanes show the signal shape at the same time,
+so protocol activity and signal integrity can be correlated directly. On a two-channel oscilloscope the panel works analog-only:
+CH1 and CH2 fill the chart, the digital switch, the digital channel groups and the digital thresholds are hidden, and decoding
+uses I2C, UART or CAN on the analog lanes.
 
 ### 9.1 Purpose and Compatibility
 
@@ -2352,11 +2359,18 @@ The Digital Panel is the logic-analyzer view of SDS-Remote. It is used for:
 
 **Compatibility**
 
-The Digital Panel only works with a **four-channel Siglent oscilloscope that provides the Siglent digital analyzer (MSO) subsystem** — in the tested configuration an SDS 1000X-E series instrument (SDS1104X-E, SDS1204X-E) with its 16 digital inputs D0–D15 and the Siglent logic-analyzer probe set. The application checks the subsystem when the oscilloscope goes online by querying `DI:SW?`:
+The panel supports two kinds of instrument:
 
-* Two-channel instruments never show the **Digital** button.
-* Four-channel instruments whose digital subsystem does not answer keep the button disabled with the tooltip **Digital mode is not available on this instrument**.
-* The analog channels remain available; the digital lines share the oscilloscope timebase and trigger, and the panel uses the scope's sample rate and record depth.
+* **Two-channel oscilloscopes** open the panel in analog-only mode. The **Digital** button is available, but the panel shows
+  only the analog channels CH1 and CH2 and offers only I2C, UART and CAN decoding; digital mode, the digital switch, the
+  digital channel groups and the digital thresholds do not exist there.
+* **Four-channel oscilloscopes with the Siglent digital analyzer (MSO) subsystem** — in the tested configuration an SDS 1000X-E
+  series instrument (SDS1104X-E, SDS1204X-E) with its 16 digital inputs D0–D15 and the Siglent logic-analyzer probe set.
+  The application checks the subsystem when the oscilloscope goes online by querying `DI:SW?`. A four-channel instrument
+  whose digital subsystem does not answer keeps the button disabled with the tooltip **Digital mode is not available on this instrument**.
+
+The analog channels remain available in both modes; on four-channel instruments the digital lines share the oscilloscope
+timebase and trigger, and the panel uses the scope's sample rate and record depth.
 
 Digital and analog acquisitions use the same SCPI connection (VXI-11 or USBTMC). After changing settings on the oscilloscope itself, press **Refresh** in the Digital Panel; the chart, the measurements and every decode refer to the last acquired record. The digital chart fills the main area and the **Digital** sidebar (300 px) is docked on the right. Opening another panel hides the sidebar; closing that panel returns to the digital view.
 
@@ -2364,24 +2378,35 @@ Digital and analog acquisitions use the same SCPI connection (VXI-11 or USBTMC).
 
 The header above the chart summarizes the acquisition:
 
-* **Status chips** — digital mode (ON/OFF), the scope sample rate, the record depth and, when it differs, the number of transferred points; the current timebase and the time of the last acquisition. The row scrolls horizontally when the window is narrow.
+* **Status chips** — digital mode (ON/OFF) on four-channel instruments, the scope sample rate, the record depth and, when it
+  differs, the number of transferred points; the current timebase and the time of the last acquisition. The row scrolls
+  horizontally when the window is narrow.
 * **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock, bus, baud or bit rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
 * **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
-* **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Disabled when there is nothing to reset.
-* **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
+* **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Analog lanes return to visible. Disabled when there is nothing to reset.
+* **Refresh** — reads the channels that are switched on and redraws the chart. It is enabled as soon as at least one analog or digital channel is visible; the analog channels are also read while digital mode is off. While the transfer runs, the button shows the progress (`Reading 4/8`), and a progress bar appears below the header.
 * **AI Agent** — the AI button at the far right opens the [Digital Panel AI assistant](#97-digital-panel-ai-assistant).
   It is dimmed until an AI provider is configured.
-* **Overlays** — when all lines are hidden the chart asks you to switch one on; when a capture returned no data it offers **Refresh**.
+* **Overlays** — when all analog and digital channels are hidden the chart asks you to switch one on; when a capture returned no data on any channel it offers **Refresh**.
   Acquisition errors are shown in a red card at the bottom of the chart.
 
 ### 9.3 Chart Controls
 
-* **Lane labels** — the gutter on the left lists D0–D15 in the channel color; hidden lines are dimmed. A custom label appears as a badge next to the lane.
+* **Lane labels** — the gutter on the left lists CH1–CH4 and D0–D15 on four-channel instruments, or CH1–CH2 on two-channel
+  instruments, in the channel colors; hidden channels are dimmed. A custom label appears as a badge next to a digital lane.
+* **Analog lanes** — each analog channel the oscilloscope provides is drawn as a compressed waveform in its own lane above the
+  digital lines on four-channel instruments; on a two-channel instrument the two lanes fill the chart. Every lane is scaled
+  automatically to its visible voltage range, so the waveform fills the lane while its shape stays readable. The analog lanes
+  come from the same acquisition as the digital record and therefore line up in time. For the hover measurement, protocol
+  decoding and the analyzer measurements the analog signal is converted to logic levels at the middle of its voltage swing.
 * **Wheel zoom** — the mouse wheel zooms the time axis between 1× and 16× (scroll up = zoom in, scroll down = zoom out). While zoomed, a horizontal pan slider appears below the chart and dragging the chart horizontally pans the visible time window.
-* **Lane drag** — dragging a data lane up or down moves that line to another row. The lane positions are restored on the next start.
-* **Hover measurement** — hovering a data lane marks the high and low phase of the period under the pointer with dashed guides and labels their durations; a summary line reports the frequency and the duty cycle. When a decode is active, the decoded value at that time is appended.
+* **Lane drag** — dragging a lane up or down moves that channel to another row inside its group (analog channels among the
+  available CH1–CH4 or CH1–CH2 channels, digital lines among D0–D15 on four-channel instruments). The lane positions are
+  restored on the next start.
+* **Hover measurement** — hovering a channel lane (digital or analog) marks the high and low phase of the period under the pointer with dashed guides and labels their durations; a summary line reports the frequency and the duty cycle. For an analog lane the phases come from its logic-level conversion. When a decode is active, the decoded value at that time is appended.
 * **Decode hover** — hovering a decode badge highlights it and shows the decoded value and the bit width in a tooltip.
-* **Channel labels** — right-click a D0–D15 label in the gutter to add, edit or delete a custom line name (up to 24 characters).
+* **Channel labels** — on four-channel instruments, right-click a D0–D15 label in the gutter to add, edit or delete a
+  custom line name (up to 24 characters).
 * **Time ruler** — the lower row of the band above the lanes shows the absolute time of every major division plus minor ticks, so any position on the chart can be read as a time. Panning and zooming update the labels.
 * **Time markers** — the amber triangles above the lanes mark up to four time positions; drag a triangle or its vertical line to move a marker. With at least two markers, the chart draws a distance row between consecutive markers with the elapsed time; drag the row up or down to reposition it. Right-click a marker to add, edit or delete its label (up to 24 characters) or to delete the marker.
 * Marker positions and labels, line labels and lane positions are restored on the next start.
@@ -2390,31 +2415,51 @@ The header above the chart summarizes the acquisition:
 
 The sidebar contains the instrument settings, in the same order as the controls. Its controls are disabled while the scope is offline or a digital transfer is running; while a macro plays, changes are suppressed.
 
-* **Digital** — master switch for the scope's digital mode (`DI:SW`). Switching it on writes the mode, enables the locally selected lines and reads a record; switching it off returns the scope to analog-only operation.
-* **Channels** — the groups **L8** (D0–D7) and **H8** (D8–D15). Each line chip toggles that line on the scope (`Dn:TRA`): a visible line is drawn in its channel color, and an orange warning marker means the line is enabled but the last record contains no data. **All on** / **All off** toggles the whole group. Selections made while digital mode is off are remembered and applied when digital mode is switched on; switching a line on while digital mode is on reads just that line.
+* **Digital** — master switch for the scope's digital mode (`DI:SW`). Switching it on writes the mode, enables the locally
+  selected lines and reads a record; switching it off returns the scope to analog-only operation. The analog lanes can still
+  be refreshed while it is off. On a two-channel instrument this switch is not shown.
+* **Analog Channels** — one chip for each analog channel the oscilloscope provides (CH1–CH4, or CH1–CH2 on a two-channel
+  instrument), in the waveform colors. A chip shows or hides that lane in the chart; this is an application-only display
+  filter, and the scope channel itself must be switched on at the oscilloscope for its lane to carry data. An orange warning
+  marker means the lane is visible but the last record contains no analog data for it. **All on** / **All off** toggles every
+  analog lane. The analog lanes are read with every Refresh, also while digital mode is off, and are moved with the lane drag
+  in the chart. They can be assigned to protocol roles and used for the same timing measurements as the digital lines.
+* **Digital Channels** — on four-channel instruments, the groups **L8** (D0–D7) and **H8** (D8–D15). Each line chip toggles
+  that line on the scope (`Dn:TRA`): a visible line is drawn in its channel color, and an orange warning marker means the line
+  is enabled but the last record contains no data. **All on** / **All off** toggles the whole group. Selections made while
+  digital mode is off are remembered and applied when digital mode is switched on; switching a line on while digital mode is
+  on reads just that line. Two-channel instruments do not show this group.
 * **Trigger** — opens the [Trigger Setup Panel](#95-trigger-setup-panel) with the **Setup** button. The group deliberately shows no trigger state; the popup is the place for it.
-* **Bus** — the switch adds a bus strip below the lanes (under the decode strip when decoding is active); the format selector renders the combined value of each group as **Binary**, **Decimal** or **Hex**. The strip has one row per group with data, labelled **L** and **H** in the gutter, and aligns each value with the traces. This is an application-only display setting.
+* **Bus** — on four-channel instruments, the switch adds a bus strip below the lanes (under the decode strip when decoding is
+  active); the format selector renders the combined value of each group as **Binary**, **Decimal** or **Hex**. The strip has
+  one row per group with data, labelled **L** and **H** in the gutter, and aligns each value with the traces. This is an
+  application-only display setting. Two-channel instruments do not show the bus group.
 * **Decode** — controls the protocol decoding described in [9.6 Protocol Decoding](#96-protocol-decoding):
   * **Decode** — shows or hides the decode strip below the lanes.
   * **Auto detect** — lets the detector determine the line assignment and timing settings for the selected protocol. Switch it off to assign the lines manually.
-  * **Protocol** — I2S, I2C, SPI, UART or CAN 2.0A/B.
-  * **Line assignment** — each protocol role has its own dropdown that lists the lines carrying data: BCLK, WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI; RX and TX for UART; CAN and CAN L for CAN 2.0A/B; in differential mode the first role is shown as CAN H. A line can only be assigned to one role.
+  * **Protocol** — I2S, I2C, SPI, UART or CAN 2.0A/B; on a two-channel instrument only I2C, UART and CAN are offered.
+  * **Line assignment** — each protocol role has its own dropdown that lists the lines and analog channels carrying data: BCLK,
+    WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI; RX and TX for UART; CAN and CAN L for
+    CAN 2.0A/B; in differential mode the first role is shown as CAN H. A line can only be assigned to one role. On a
+    two-channel instrument only CH1 and CH2 are listed.
   * **Detect now** — runs the detector again on the current record without changing the manual assignment.
   * **Use detection** — copies the detected assignment into the manual configuration.
   * **Details** — expands the detector's evidence and any decode warnings.
   * The protocol-specific settings and the decoded content are described in [9.6 Protocol Decoding](#96-protocol-decoding).
 * **Zoom** — the same Zoom section as in the Wave Tools panel: **−** (Zoom out) halves and **+** (Zoom in) doubles the time-axis zoom between 1× and 16×; the middle label shows the current factor and the reset button returns to the full time range.
 * **Horizontal** — the two arrow buttons step the timebase through the 1-2-5 sequence from 1 ns/div to 100 s/div (down = smaller, up = larger); the current value is shown between them. A step writes `TDIV` and refreshes the record.
-* **Thresholds** — separate settings for **L8 · D0–D7** and **H8 · D8–D15**:
+* **Thresholds** — on four-channel instruments, separate settings for **L8 · D0–D7** and **H8 · D8–D15**:
   * **Logic family** — TTL, CMOS, LVCMOS 3.3 V, LVCMOS 2.5 V or Custom (`L8:TSM` / `H8:TSM`). The readback threshold is shown below the selector.
   * **Custom threshold** — for the Custom family, enter the threshold in volts and press the check button or Enter (`L8:CUS` / `H8:CUS`). The value is validated and read back from the scope.
-  * Threshold controls require digital mode; line selection and the timebase do not.
+  * Threshold controls require digital mode; line selection and the timebase do not. The Thresholds group is not shown on two-channel instruments.
 
 ### 9.5 Trigger Setup Panel
 
 The **Trigger Setup Panel** configures the oscilloscope trigger from SDS-Remote. It is the counterpart of the scope's front-panel *Trigger* menu: instead of navigating the on-screen menu, the trigger type, source, level and condition are edited in a dialog and written over SCPI. **Edge**, **Pattern** and **Serial** triggers are supported, plus the advanced types **Pulse**, **Slope**, **Interval**, **Runt**, **Dropout**, **Video** and **Window**.
 
-Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar) with **Setup**. The controls are available while the oscilloscope is online and no acquisition is running.
+Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar) with **Setup**. The controls are available while the
+oscilloscope is online and no acquisition is running. On a two-channel instrument only CH1 and CH2 are available as trigger
+sources; CH3, CH4 and the digital inputs D0–D15 do not exist there.
 
 **Common controls**
 
@@ -2425,22 +2470,32 @@ Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar)
 
 **Edge**
 
-* **Source** — CH1–CH4, EX, EX5, LINE or D0–D15. Digital lines show the label assigned in the digital panel (for example `D0 · CLK`). LINE and the digital lines have no level, slope or coupling; those controls are hidden for them.
+* **Source** — CH1–CH4, EX, EX5, LINE or D0–D15; on a two-channel instrument CH1, CH2, EX, EX5 or LINE. Digital lines show the
+  label assigned in the digital panel (for example `D0 · CLK`). LINE and the digital lines have no level, slope or coupling;
+  those controls are hidden for them.
 * **Slope** — Rising, Falling or Either; **Coupling** — DC, AC, LF reject or HF reject.
 * **Level** — slider whose range follows the channel scale and offset (±4.5 divisions). If the level read from the scope lies outside that range, the slider widens to show it instead of clamping it. **Set 50 %** centres the level on the source waveform (`SET50`).
 * **Hold-off** — switch and logarithmic slider from 80 ns to 1.5 s. The instrument rounds the level and the hold-off to its own grid; the panel accepts the rounded read-back and then shows the value stored in the scope.
 
 **Pattern**
 
-* **CH1–CH4** — state **Don't care**, **Low** or **High** for each analog channel, plus the logic condition **AND**, **OR**, **NAND** or **NOR**. At least one channel must be Low or High, otherwise the oscilloscope never triggers.
-* **D0–D15** — the sixteen digital lines are always listed. A label assigned in the digital chart appears next to the channel name (for example `D0 · CLK`). When any digital channel takes part in the pattern, all sixteen digital states are written, so values set on the front panel cannot mix with the application's values.
+* **CH1–CH4** — state **Don't care**, **Low** or **High** for each analog channel, plus the logic condition **AND**, **OR**,
+  **NAND** or **NOR**. On a two-channel instrument only CH1 and CH2 are listed. At least one channel must be Low or High,
+  otherwise the oscilloscope never triggers.
+* **D0–D15** — on four-channel instruments, the sixteen digital lines are always listed. A label assigned in the digital chart
+  appears next to the channel name (for example `D0 · CLK`). When any digital channel takes part in the pattern, all sixteen
+  digital states are written, so values set on the front panel cannot mix with the application's values.
 * The analog states are read once when the panel opens; **Refresh** re-reads them. The instrument does not report the digital states, so the application keeps the last written values for the session and shows them again on the next open.
 * The pattern trigger is selected with `TRSE PA`; the states themselves are written with `TRPA`.
 
 **Serial**
 
 * **Bus** — **I2C**, **SPI**, **UART**, **CAN2.0** or **LIN**. Each bus shows its sources (SCL/SDA, CLK/MOSI/MISO/CS, RX/TX, CAN H, Source), its condition and the timing or data fields that belong to it.
-* Each source can be an analog channel C1–C4 or a digital line D0–D15; digital lines show the label assigned in the digital panel (for example `D0 · CLK`). **Analog and digital sources cannot be mixed within one bus**; the panel warns and blocks **Apply** while a bus mixes them. The comparator threshold of an analog source is not editable in the panel; it keeps the value read from the instrument, or 1.65 V for a new source.
+* Each source can be an analog channel C1–C4 (C1–C2 on a two-channel instrument) or, on four-channel instruments, a digital
+  line D0–D15; digital lines show the label assigned in the digital panel (for example `D0 · CLK`). **Analog and digital
+  sources cannot be mixed within one bus**; the panel warns and blocks **Apply** while a bus mixes them. The comparator
+  threshold of an analog source is not editable in the panel; it keeps the value read from the instrument, or 1.65 V for a
+  new source.
 * Analog channels used by the bus are switched on automatically when **Apply** writes the configuration: the instrument silently ignores serial source writes for channels that are off. The applied sources are read back and a mismatch is reported.
 * Digital sources are written with a threshold token because the firmware requires one; for digital lines the value is ignored and the global logic threshold applies.
 * **Enable Decode** (in the **Trigger** group, right of the type buttons) — applies the edited trigger first, copies the applied serial trigger configuration to decode bus 1 of the instrument (`DCPA B1`, `DCPA TR_TO_DC`) and switches the scope's native serial decode on (`DCST ON`). The firmware has no working SCPI command for the decode display: switch it on once in the scope's Decode menu (**Display On**), then it persists. This is the oscilloscope's own decode display, separate from the application decode in [9.6 Protocol Decoding](#96-protocol-decoding).
@@ -2453,7 +2508,7 @@ Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar)
   the advanced dialog edits it.
 * **Type** — **Slope** (slew rate), **Pulse** (width), **Interval** (time between edges), **Runt** (pulse that crosses only one level),
   **Dropout** (no edge within a time), **Video** (sync pulse) or **Window** (signal stays inside or outside a voltage band).
-* **Source** — CH1–CH4, EX or EX5. The video trigger needs an analog channel.
+* **Source** — CH1–CH4, EX or EX5; on a two-channel instrument CH1, CH2, EX or EX5. The video trigger needs an analog channel.
 * **Mode** and **Coupling** work like the edge trigger. **Slope / polarity** selects rising or falling edges; for pulse and runt it
   decides whether positive or negative pulses are counted.
 * **Condition** — **<**, **>**, **Within** or **Outside**, with one time for the first two and a lower/upper time for the last two.
@@ -2475,11 +2530,18 @@ Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar)
 
 ### 9.6 Protocol Decoding
 
-The Digital Panel decodes **I2S, I2C, SPI, UART and CAN** entirely from the captured digital record; the oscilloscope itself is not asked to decode. The result is drawn as a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The decode settings are application-only, do not change the oscilloscope and are restored on the next start.
+The Digital Panel decodes **I2S, I2C, SPI, UART and CAN** entirely from the captured digital and analog record; the
+oscilloscope itself is not asked to decode. Analog channels are available as CH1–CH4 on four-channel instruments and as
+CH1–CH2 on two-channel instruments, with logic levels derived from the middle of their voltage swing. The result is drawn as
+a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired
+record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The
+decode settings are application-only, do not change the oscilloscope and are restored on the next start. On a two-channel
+instrument only I2C, UART and CAN are available and the analog lanes are the only signal source.
 
 **Detection and assignment**
 
-* Select the bus under test with the **Protocol** dropdown. I2S is preselected.
+* Select the bus under test with the **Protocol** dropdown. I2S is preselected on four-channel instruments; I2C is preselected
+  on two-channel instruments.
 * With **Auto detect** switched on, the detector examines the captured signals of the selected protocol, proposes the line assignment and derives the timing settings (for example the I2S slot geometry and word length, the SPI mode or the CAN bit rate). The best candidate is shown with a **confidence** value and an **evidence** list covering properties such as clock frequency, chip-select activity and frame structure.
 * Switch **Auto detect** off to assign the protocol lines manually. Each role has its own dropdown that lists the lines carrying data, and a line can only be assigned to one role. **Use detection** copies the current detection into the manual configuration; **Detect now** re-runs the detector without changing the manual assignment.
 * The **Details** expander shows the detector's evidence and any decode warnings. Warnings also appear for records that are unsuitable for decoding, for example a constant data line, incomplete frames, a missing chip-select line, decimated timing or a truncated capture.
@@ -2648,7 +2710,11 @@ For capturing e.g. SPI data you can use the pattern trigger. For SPI set the CS 
 
 The **AI Agent** button at the far right of the Digital Panel header (sparkle icon, after **Refresh**) opens the Digital Panel AI assistant. The assistant works on the panel described in [9. Digital Panel](#9-digital-panel). The chat overlay is twice as wide as the digital control sidebar (600 px), is anchored at the right edge of the side panel and slides in from the right over the chart and the side panel; it slides out again with the same animation as the Control Panel assistant. The trash button clears the transcript and the AI session; the close button collapses the chat and keeps the conversation.
 
-The assistant is a protocol and timing specialist for logic-analyzer work. It answers questions about the current acquisition from the data lines and helps with protocol troubleshooting. For questions about the Digital Panel controls themselves, it consults the integrated Help agent, which answers from this manual.
+The assistant is a protocol and timing specialist for logic-analyzer work. It answers questions about the current acquisition
+from the data lines and helps with protocol troubleshooting. For questions about the Digital Panel controls themselves, it
+consults the integrated Help agent, which answers from this manual. On a two-channel instrument the assistant works
+analog-only: it analyzes CH1 and CH2 and the I2C, UART or CAN decode, and it does not offer digital mode, digital line or
+threshold changes.
 
 * **Line overview and labels** — which lines D0–D15 carry data, the user-assigned label of each line, edge counts, frequency, period, duty cycle and the logic thresholds.
 * **Signal relationships** — the level of the data and chip-select lines at every edge of a reference clock, including the distance to the nearest target edge.
@@ -2664,9 +2730,16 @@ Example questions:
 * “Is CS active during the whole transfer?”
 * “Which line carries the I2S word clock?”
 
+On a two-channel instrument, name CH1 and CH2 instead of the digital lines in these examples.
+
 Every answer is based on the last digital acquisition. After a scope change the record is stale until **Refresh** is pressed; the assistant asks you to refresh or offers the change. If a clock or data line is constant while the chip select shows activity, the assistant treats the record as possibly incomplete and suggests re-acquiring with the trigger on the CS edge before blaming the line or probe.
 
-The assistant has access to the SCPI instrument agent. Read-only queries are executed immediately. **Every setting change — digital mode, line display, logic family or threshold, timebase, trigger, acquisition mode or autoset — is proposed first and requires an explicit confirmation in the chat.** After a confirmed change the assistant verifies the value and the Digital Panel refreshes the record. Application-only settings, such as the protocol assignment, line labels, lane positions, bus display and time markers, cannot be changed by the assistant; it points you to the corresponding control instead.
+The assistant has access to the SCPI instrument agent. Read-only queries are executed immediately. **Every setting change that
+exists on the instrument — digital mode, line display, logic family or threshold on four-channel instruments, timebase,
+trigger, acquisition mode or autoset — is proposed first and requires an explicit confirmation in the chat.** After a
+confirmed change the assistant verifies the value and the Digital Panel refreshes the record. Application-only settings, such
+as the protocol assignment, line labels, lane positions, bus display and time markers, cannot be changed by the assistant; it
+points you to the corresponding control instead.
 
 ---
 

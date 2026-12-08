@@ -1,4 +1,5 @@
-/// AnalyzerData tool: read the D0–D15 data lines and their relationships.
+/// AnalyzerData tool: read the D0–D15 and CH1–CH4 data lines and their
+/// relationships.
 ///
 /// The tool is a thin wrapper around the host's analyzer provider. The host
 /// owns the current digital acquisition and the user-assigned line labels;
@@ -93,8 +94,8 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
   return Tool<Map<String, dynamic>>(
     name: 'analyzer_data',
     description:
-        'Reads the data lines D0-D15 of the current digital (MSO) '
-        'acquisition and their user labels. Use it before any protocol '
+        'Reads the data lines D0-D15 and the analog channels CH1-CH4 of the '
+        'current acquisition and their user labels. Use it before any protocol '
         'analysis, to inspect the available lines and to examine the '
         'relationship between signals. Actions: '
         '"summary" — acquisition metadata, every line with its label, edge '
@@ -131,8 +132,8 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
           'items': <String, dynamic>{'type': 'string'},
           'description':
               'Data lines for the transitions action, for example '
-              '["D0", "D1"] or their labels ["CS", "MOSI"]. Omit it to use '
-              'every line with data.',
+              '["D0", "D1", "CH1"] or their labels ["CS", "MOSI"]. Omit it '
+              'to use every line with data.',
         },
         'reference_channel': <String, dynamic>{
           'type': 'string',

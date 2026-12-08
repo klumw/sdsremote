@@ -1386,6 +1386,19 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onChannelChanged: _setDigitalChannelVisible,
                             onChannelGroupChanged:
                                 _setDigitalChannelGroupVisible,
+                            analogChannelCount: _analogChannelCount,
+                            analogChannelVisible:
+                                _digitalController.analogChannelVisible,
+                            analogChannelHasData: [
+                              for (final trace
+                                  in _digitalController.analogTraces)
+                                trace != null,
+                            ],
+                            digitalChannelsAvailable:
+                                _digitalController.digitalChannelsAvailable,
+                            onAnalogChannelChanged: _setAnalogChannelVisible,
+                            onAnalogChannelGroupChanged:
+                                _setAnalogChannelGroupVisible,
                             onLogicFamilyChanged: _setDigitalLogicFamily,
                             onCustomThresholdChanged:
                                 _setDigitalCustomThreshold,

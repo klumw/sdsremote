@@ -12,6 +12,7 @@ import '../digital/protocols/protocol_models.dart';
 import '../digital/protocols/spi_protocol.dart';
 import '../digital/protocols/uart_protocol.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
+import '../waveform/waveform_models.dart' show waveformChannelColors;
 import 'section_frame.dart';
 import 'trigger_section.dart';
 import 'zoom_section.dart';
@@ -38,6 +39,12 @@ class DigitalControlPanel extends StatefulWidget {
     required this.onDigitalEnabledChanged,
     required this.onChannelChanged,
     required this.onChannelGroupChanged,
+    this.analogChannelCount = 0,
+    this.analogChannelVisible = const <bool>[],
+    this.analogChannelHasData = const <bool>[],
+    this.digitalChannelsAvailable = true,
+    this.onAnalogChannelChanged,
+    this.onAnalogChannelGroupChanged,
     required this.onLogicFamilyChanged,
     required this.onCustomThresholdChanged,
     required this.onBusEnabledChanged,
@@ -84,6 +91,32 @@ class DigitalControlPanel extends StatefulWidget {
   final Future<void> Function(int channel, bool visible) onChannelChanged;
   final Future<void> Function(int first, int last, bool visible)
   onChannelGroupChanged;
+
+  /// Number of analog channels of the connected instrument (0, 2 or 4).
+  final int analogChannelCount;
+
+  /// Local visibility of the analog channels, index 0 = CH1.
+  final List<bool> analogChannelVisible;
+
+  /// Whether an analog lane has acquired data, index 0 = CH1.
+  final List<bool> analogChannelHasData;
+
+  /// Whether the instrument exposes the digital lines D0–D15.
+  ///
+  /// Two-channel instruments have no digital subsystem. The panel then hides
+  /// the digital switch, the digital channel groups, the bus strip and the
+  /// digital thresholds, and decoding is limited to two-channel protocols on
+  /// the analog lanes.
+  final bool digitalChannelsAvailable;
+
+  /// Hides or shows one analog channel. Null makes the chips read-only.
+  final Future<void> Function(int channel, bool visible)?
+  onAnalogChannelChanged;
+
+  /// Hides or shows an inclusive analog channel range.
+  final Future<void> Function(int first, int last, bool visible)?
+  onAnalogChannelGroupChanged;
+
   final Future<void> Function(int group, DigitalLogicFamily family)
   onLogicFamilyChanged;
   final Future<void> Function(int group, double volts) onCustomThresholdChanged;
@@ -139,13 +172,11 @@ class DigitalControlPanel extends StatefulWidget {
 }
 
 class _DigitalControlPanelState extends State<DigitalControlPanel> {
-  static const List<DigitalProtocol> _decodableProtocols = <DigitalProtocol>[
-    DigitalProtocol.i2s,
-    DigitalProtocol.i2c,
-    DigitalProtocol.spi,
-    DigitalProtocol.uart,
-    DigitalProtocol.can,
-  ];
+  /// Protocols offered by the decoder drop-down for the connected instrument.
+  List<DigitalProtocol> get _decodableProtocols =>
+      widget.digitalChannelsAvailable
+      ? decodableDigitalProtocols
+      : twoChannelDigitalProtocols;
 
   /// Drop-down value that switches the UART bit-rate row to the custom field.
   static const int _customBaudRate = -1;
@@ -319,8 +350,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   ),
                   const SizedBox(height: 16),
                   _buildHorizontalOptions(),
-                  const SizedBox(height: 16),
-                  _buildBusOptions(),
+                  if (widget.digitalChannelsAvailable) ...[
+                    const SizedBox(height: 16),
+                    _buildBusOptions(),
+                  ],
                   const SizedBox(height: 16),
                   _buildDecodeSection(),
                   const SizedBox(height: 16),
@@ -331,8 +364,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                     onZoomIn: widget.onZoomIn,
                     onZoomReset: widget.onZoomReset,
                   ),
-                  const SizedBox(height: 16),
-                  _buildThresholds(),
+                  if (widget.digitalChannelsAvailable) ...[
+                    const SizedBox(height: 16),
+                    _buildThresholds(),
+                  ],
                   if (widget.lastError != null) ...[
                     const SizedBox(height: 12),
                     Text(
@@ -368,18 +403,19 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ),
           ),
         ),
-        Transform.scale(
-          scale: 0.7,
-          child: Switch(
-            key: const ValueKey('digital-switch'),
-            value: widget.digitalEnabled,
-            activeThumbColor: Colors.cyanAccent,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: switchEnabled
-                ? (value) => unawaited(widget.onDigitalEnabledChanged(value))
-                : null,
+        if (widget.digitalChannelsAvailable)
+          Transform.scale(
+            scale: 0.7,
+            child: Switch(
+              key: const ValueKey('digital-switch'),
+              value: widget.digitalEnabled,
+              activeThumbColor: Colors.cyanAccent,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: switchEnabled
+                  ? (value) => unawaited(widget.onDigitalEnabledChanged(value))
+                  : null,
+            ),
           ),
-        ),
       ],
     );
   }
@@ -469,17 +505,158 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildChannels() {
-    return SectionFrame(
-      title: 'Channels',
-      child: Column(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.analogChannelCount > 0) ...[
+          SectionFrame(
+            title: 'Analog Channels',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Spacer before the embedded analog channel group section.
+                const SizedBox(height: 10),
+                _buildAnalogChannelGroup(),
+              ],
+            ),
+          ),
+          if (widget.digitalChannelsAvailable) const SizedBox(height: 16),
+        ],
+        if (widget.digitalChannelsAvailable)
+          SectionFrame(
+            title: 'Digital Channels',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Spacer before the embedded channel group sections.
+                const SizedBox(height: 10),
+                _buildChannelGroup('L8', 0, 7),
+                const SizedBox(height: 10),
+                _buildChannelGroup('H8', 8, 15),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Analog channels as a single group, styled like the L8/H8 groups.
+  Widget _buildAnalogChannelGroup() {
+    final int count = widget.analogChannelCount;
+    final bool allVisible = [
+      for (var index = 0; index < count; index++)
+        index < widget.analogChannelVisible.length &&
+            widget.analogChannelVisible[index],
+    ].every((visible) => visible);
+    final String label = count <= 1 ? 'CH1' : 'CH1–CH$count';
+    final bool canChange =
+        _canControl && widget.onAnalogChannelGroupChanged != null;
+    return _buildGroupPanel(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Spacer before the embedded channel group sections.
-          const SizedBox(height: 10),
-          _buildChannelGroup('L8', 0, 7),
-          const SizedBox(height: 10),
-          _buildChannelGroup('H8', 8, 15),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+              ),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: canChange
+                      ? () => unawaited(
+                          widget.onAnalogChannelGroupChanged!(
+                            0,
+                            count - 1,
+                            !allVisible,
+                          ),
+                        )
+                      : null,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF172A45),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFF475569)),
+                    ),
+                    child: Text(
+                      allVisible ? 'All off' : 'All on',
+                      style: TextStyle(
+                        color: canChange ? Colors.cyanAccent : Colors.white24,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var channel = 0; channel < count; channel++)
+                _buildAnalogChannelChip(channel),
+            ],
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAnalogChannelChip(int channel) {
+    final bool visible = channel < widget.analogChannelVisible.length
+        ? widget.analogChannelVisible[channel]
+        : false;
+    final bool hasData = channel < widget.analogChannelHasData.length
+        ? widget.analogChannelHasData[channel]
+        : false;
+    final Color color = channel < waveformChannelColors.length
+        ? waveformChannelColors[channel]
+        : Colors.white70;
+    final bool enabled = _canControl && widget.onAnalogChannelChanged != null;
+    return InkWell(
+      key: ValueKey('analog-channel-CH${channel + 1}'),
+      onTap: enabled
+          ? () => unawaited(widget.onAnalogChannelChanged!(channel, !visible))
+          : null,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 55,
+        height: 28,
+        decoration: BoxDecoration(
+          color: visible ? color.withAlpha(45) : const Color(0xFF101D33),
+          border: Border.all(
+            color: visible ? color.withAlpha(200) : Colors.white24,
+            width: 1,
+          ),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              'CH${channel + 1}',
+              style: TextStyle(
+                color: visible ? color : Colors.white38,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (visible && !hasData) ...[
+              const SizedBox(width: 3),
+              const Icon(Icons.warning_amber, size: 10, color: Colors.orange),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -663,13 +840,21 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     final detection = widget.protocolDetection;
     final manual = settings.autoDetect ? null : settings.assignment;
     final assignment = manual ?? detection?.assignment;
+    final DigitalProtocol configuredProtocol =
+        assignment?.protocol ?? settings.protocol;
+    final DigitalProtocol protocol =
+        _decodableProtocols.contains(configuredProtocol)
+        ? configuredProtocol
+        : _decodableProtocols.first;
     final decode = manual != null ? widget.decodeResult : detection?.decode;
     final canConfigure =
         widget.isOnline &&
         !widget.isAcquiring &&
         widget.onDecodeSettingsChanged != null;
     final canDetect =
-        canConfigure && widget.channelHasData.any((hasData) => hasData);
+        canConfigure &&
+        (widget.channelHasData.any((hasData) => hasData) ||
+            widget.analogChannelHasData.any((hasData) => hasData));
 
     return SectionFrame(
       title: 'Decoder',
@@ -747,15 +932,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ],
           ),
           const SizedBox(height: 6),
-          _buildDecodeProtocolRow(
-            settings.assignment?.protocol ?? settings.protocol,
-            canConfigure,
-          ),
+          _buildDecodeProtocolRow(protocol, canConfigure),
           if (!settings.autoDetect) ...[
             const SizedBox(height: 8),
-            for (final role in protocolRoles(
-              assignment?.protocol ?? settings.protocol,
-            ))
+            for (final role in protocolRoles(protocol))
               _buildDecodeRoleRow(
                 protocolRoleShortLabelFor(role, assignment),
                 role,
@@ -763,11 +943,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                 canConfigure,
               ),
             const SizedBox(height: 6),
-            ..._buildDecodeSettingsRows(
-              assignment,
-              canConfigure,
-              assignment?.protocol ?? settings.protocol,
-            ),
+            ..._buildDecodeSettingsRows(assignment, canConfigure, protocol),
           ],
           const SizedBox(height: 4),
           Row(
@@ -1527,12 +1703,24 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         if (entry.key != role) entry.value,
     };
     final channels = <int>[
-      for (var channel = 0; channel < 16; channel++)
-        if (widget.channelHasData[channel] &&
-            (!usedByOtherRoles.contains(channel) || channel == selected))
-          channel,
+      if (widget.digitalChannelsAvailable)
+        for (var channel = 0; channel < digitalChannelCount; channel++)
+          if (widget.channelHasData[channel] &&
+              (!usedByOtherRoles.contains(channel) || channel == selected))
+            channel,
+      for (var analog = 0; analog < widget.analogChannelCount; analog++)
+        if (analog < widget.analogChannelHasData.length &&
+            widget.analogChannelHasData[analog] &&
+            (!usedByOtherRoles.contains(digitalChannelCount + analog) ||
+                digitalChannelCount + analog == selected))
+          digitalChannelCount + analog,
     ];
-    if (selected != null && !channels.contains(selected)) {
+    final bool selectedAllowed =
+        selected != null &&
+        selected >= 0 &&
+        selected < digitalChannelCount + widget.analogChannelCount &&
+        (widget.digitalChannelsAvailable || selected >= digitalChannelCount);
+    if (selectedAllowed && !channels.contains(selected)) {
       channels.add(selected);
     }
     channels.sort();
@@ -1564,7 +1752,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                 for (final channel in channels)
                   DropdownMenuItem<int?>(
                     value: channel,
-                    child: Text('D$channel'),
+                    child: Text(digitalChannelName(channel)),
                   ),
               ],
               onChanged: enabled
@@ -1789,6 +1977,16 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
+  /// Protocol configured for the current settings, restricted to the
+  /// protocols the connected instrument can decode.
+  DigitalProtocol _effectiveDecodeProtocol(DigitalDecodeSettings settings) {
+    final DigitalProtocol protocol =
+        settings.assignment?.protocol ?? settings.protocol;
+    return _decodableProtocols.contains(protocol)
+        ? protocol
+        : _decodableProtocols.first;
+  }
+
   void _updateDecodeAssignment(ProtocolRole role, int? channel) {
     final callback = widget.onDecodeSettingsChanged;
     if (callback == null) return;
@@ -1797,7 +1995,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         settings.assignment ??
         widget.protocolDetection?.assignment ??
         ProtocolAssignment(
-          protocol: settings.protocol,
+          protocol: _effectiveDecodeProtocol(settings),
           channels: const <ProtocolRole, int>{},
         );
     final channels = Map<ProtocolRole, int>.of(base.channels);
@@ -1839,7 +2037,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         settings.assignment ??
         widget.protocolDetection?.assignment ??
         ProtocolAssignment(
-          protocol: settings.protocol,
+          protocol: _effectiveDecodeProtocol(settings),
           channels: const <ProtocolRole, int>{},
         );
     final values = Map<String, Object?>.of(base.settings);

@@ -30,7 +30,7 @@ extension _HomeSaveExport on _OsciHomePageState {
       _activePanel == ActivePanel.none &&
       _digitalAcquired &&
       !_digitalController.isAcquiringDigital &&
-      _digitalController.hasAnyTrace;
+      _digitalController.hasAnyLogicTrace;
 
   Future<void> _saveCurrentView() async {
     if (_canSaveDigitalReport) {
@@ -107,13 +107,20 @@ extension _HomeSaveExport on _OsciHomePageState {
   /// report.
   DigitalReportData _buildDigitalReportData({required String? reportName}) {
     final controller = _digitalController;
-    final features = controller.hasAnyTrace
-        ? controller.protocolEngine.featuresFor(controller.protocolCapture)
+    final capture = controller.protocolCapture;
+    final features = controller.hasAnyLogicTrace
+        ? controller.protocolEngine.featuresFor(capture)
         : null;
 
     final channels = <DigitalReportChannel>[];
-    for (var channel = 0; channel < 16; channel++) {
-      final trace = controller.traces[channel];
+    for (var channel = 0; channel < capture.channelCount; channel++) {
+      final bool analog = channel >= digitalChannelCount;
+      final int analogIndex = channel - digitalChannelCount;
+      final trace = analog
+          ? (analogIndex < controller.analogLogicTraces.length
+                ? controller.analogLogicTraces[analogIndex]
+                : null)
+          : controller.traces[channel];
       if (trace == null) continue;
       final feature = features != null && channel < features.length
           ? features[channel]
@@ -121,8 +128,11 @@ extension _HomeSaveExport on _OsciHomePageState {
       channels.add(
         DigitalReportChannel(
           channel: channel,
-          label: _digitalChannelLabels[channel],
-          visible: controller.channelVisible[channel],
+          label: analog ? null : _digitalChannelLabels[channel],
+          visible: analog
+              ? (analogIndex < controller.analogChannelVisible.length &&
+                    controller.analogChannelVisible[analogIndex])
+              : controller.channelVisible[channel],
           frequencyHz: feature?.medianFrequencyHz,
           periodSeconds: feature?.medianPeriodSeconds,
           dutyPercent: feature?.dutyPercent,

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../digital_models.dart';
 import 'protocol_detector.dart';
 import 'protocol_models.dart';
 import 'signal_features.dart';
@@ -791,7 +792,7 @@ class SpiProtocolDetector
         clockIdleHigh: idleHigh,
       );
       warnings.add(
-        'D${candidate.channel} changes on the '
+        '${digitalChannelName(candidate.channel)} changes on the '
         '${candidate.alignment.launchesOnRisingEdge ? 'rising' : 'falling'} '
         'edge, which is the sampled edge of ${mode.label}; the line implies '
         '${implied.label}. Check that the master and every slave use the same '
@@ -813,19 +814,20 @@ class SpiProtocolDetector
     }
 
     final evidence = <String>[
-      'SCLK D${clockFeature.channel}: '
+      'SCLK ${digitalChannelName(clockFeature.channel)}: '
           '${_formatFrequency(clockFeature.medianFrequencyHz)}, '
           'jitter ${clockFeature.periodJitterPercent.toStringAsFixed(1)} %, '
           'duty ${clockFeature.dutyPercent.toStringAsFixed(1)} %',
-      'CS D${csFeature.channel}: ${activeLow ? 'active low' : 'active high'}, '
+      'CS ${digitalChannelName(csFeature.channel)}: '
+          '${activeLow ? 'active low' : 'active high'}, '
           '${transfers.length} frame(s), '
           '${(coverage * 100).toStringAsFixed(1)} % of SCLK edges framed',
-      'Data: ${selected.map((candidate) => 'D${candidate.channel} '
+      'Data: ${selected.map((candidate) => '${digitalChannelName(candidate.channel)} '
           '(${(candidate.alignment.launchAlignment * 100).toStringAsFixed(1)} % '
           'launch alignment)').join(', ')}',
       'Mode: ${mode.label}, sample edge '
           '${sampleOnRising ? 'rising' : 'falling'}, '
-          'derived from D${modeSource.channel}',
+          'derived from ${digitalChannelName(modeSource.channel)}',
       'Decoded ${decode.items.length} words in ${decode.frameCount} '
           'transfer(s), word length ${settings.wordLength} bit',
       if (selected.length > 1)

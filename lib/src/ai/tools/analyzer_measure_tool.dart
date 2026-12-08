@@ -1,4 +1,5 @@
-/// AnalyzerMeasure tool: measure times between edges of the D0–D15 lines.
+/// AnalyzerMeasure tool: measure times between edges of the D0–D15 and
+/// CH1–CH4 lines.
 ///
 /// The tool is a thin wrapper around the host's analyzer provider. The host
 /// owns the current digital acquisition; this file only validates arguments,
@@ -95,9 +96,10 @@ Tool<Map<String, dynamic>> createAnalyzerMeasureTool({
   return Tool<Map<String, dynamic>>(
     name: 'analyzer_measure',
     description:
-        'Measures timing on the data lines D0-D15 of the current digital '
-        '(MSO) acquisition. A line can be named by its Dn name or by its user '
-        'label. All times are in seconds and refer to the acquisition start, '
+        'Measures timing on the data lines D0-D15 and the analog channels '
+        'CH1-CH4 of the current acquisition. A line can be named by its Dn '
+        'or CHn name or by its user label. All times are in seconds and refer '
+        'to the acquisition start, '
         'which may be negative; the result reports the effective timing '
         'resolution, so state it when it limits the answer. Actions: '
         '"edge_times" — times of the requested edges on one line. When no '
@@ -133,14 +135,14 @@ Tool<Map<String, dynamic>> createAnalyzerMeasureTool({
         'channel': <String, dynamic>{
           'type': 'string',
           'description':
-              'Line A or the single line to measure, for example "D1", "1" '
-              'or the line label "CS". Required for every action.',
+              'Line A or the single line to measure, for example "D1", "1", '
+              '"CH1" or the line label "CS". Required for every action.',
         },
         'channel_b': <String, dynamic>{
           'type': 'string',
           'description':
-              'Line B for "edge_delta" and "edge_delay", for example "D2" or '
-              'the line label "MOSI".',
+              'Line B for "edge_delta" and "edge_delay", for example "D2", '
+              '"CH2" or the line label "MOSI".',
         },
         'edge': <String, dynamic>{
           'type': 'string',

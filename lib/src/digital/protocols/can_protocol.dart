@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../digital_models.dart';
 import 'protocol_detector.dart';
 import 'protocol_models.dart';
 import 'signal_features.dart';
@@ -193,8 +194,8 @@ class CanProtocolDecoder implements DigitalProtocolDecoder {
         secondary.pointCount <= 0 ||
         secondary.edgeCount == 0) {
       fallbackReason =
-          'D$secondaryChannel carries no signal data; the primary CAN line '
-          'was decoded alone.';
+          '${digitalChannelName(secondaryChannel)} carries no signal data; '
+          'the primary CAN line was decoded alone.';
     } else if (settings.polarity == CanPolarity.auto) {
       // A busy bus can spend more time dominant than recessive, so the idle
       // level alone cannot tell which line is CAN_H. Try both orientations
@@ -1268,7 +1269,7 @@ class CanProtocolDetector
     }
 
     final evidence = <String>[
-      'D${feature.channel}: '
+      '${digitalChannelName(feature.channel)}: '
           '${auto.standardRate ? 'standard' : 'non-standard'} bit rate '
           '${settings.bitRate} bit/s',
       'Bit period: ${auto.bitSamples.toStringAsFixed(2)} samples',
@@ -1334,7 +1335,8 @@ class CanProtocolDetector
     if (highAuto.bitSamples < 5) confidence *= 0.7;
 
     final evidence = <String>[
-      'D$highChannel/D$lowChannel differential pair (CAN_H/CAN_L)',
+      '${digitalChannelName(highChannel)}/${digitalChannelName(lowChannel)} '
+          'differential pair (CAN_H/CAN_L)',
       'Bit rate: ${highAuto.settings.bitRate} bit/s',
       'Bit period: ${highAuto.bitSamples.toStringAsFixed(2)} samples',
       'Decoded $frames frame(s), $crcOk with a valid CRC',

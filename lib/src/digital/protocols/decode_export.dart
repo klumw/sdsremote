@@ -6,6 +6,7 @@
 /// metadata.
 library;
 
+import '../digital_models.dart';
 import 'protocol_models.dart';
 
 /// Export format of the decode table.
@@ -41,7 +42,7 @@ String buildDecodeCsv(ProtocolDecodeResult decode, {List<int>? itemIndices}) {
         _number(item.endSeconds),
         _number(item.durationSeconds),
         item.protocol.label,
-        'D${item.channel}',
+        digitalChannelName(item.channel),
         item.role.label,
         _csv(item.label),
         item.value?.toString() ?? '',
@@ -85,7 +86,7 @@ String buildDecodeStateTable(
         _number(item.endSeconds),
         _number(item.durationSeconds),
         item.protocol.label,
-        'D${item.channel}',
+        digitalChannelName(item.channel),
         item.role.label,
         _tsv(item.label),
         item.value?.toString() ?? '',

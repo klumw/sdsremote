@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import '../digital/digital_models.dart';
 import '../digital/digital_waveform_painter.dart';
 import '../digital/protocols/protocol_models.dart';
-import '../waveform/waveform_models.dart' show ZoomState;
+import '../waveform/waveform_models.dart' show WaveformData, ZoomState;
 
 /// Digital chart with vertical drag-to-reposition, mouse wheel zoom and
 /// automatic hover time measurement.
@@ -46,6 +46,13 @@ class DigitalChart extends StatefulWidget {
     required this.onZoomChanged,
     required this.onPanXChanged,
     required this.onChannelRowChanged,
+    this.analogChannelCount = 0,
+    this.analogTraces = const <WaveformData?>[],
+    this.analogLogicTraces = const <DigitalTrace?>[],
+    this.analogChannelVisible = const <bool>[],
+    this.analogChannelOffsets = const <double>[],
+    this.showDigitalLanes = true,
+    this.onAnalogChannelRowChanged,
     this.decodeResult,
     this.decodeHighlightIndices = const <int>{},
   });
@@ -77,6 +84,30 @@ class DigitalChart extends StatefulWidget {
   final ValueChanged<double> onPanXChanged;
   final void Function(int channel, int targetRow) onChannelRowChanged;
 
+  /// Number of analog lanes shown above the digital lanes.
+  final int analogChannelCount;
+
+  /// Compressed analog waveforms, index 0 = CH1.
+  final List<WaveformData?> analogTraces;
+
+  /// Logic-level conversion of the analog lanes for the hover measurement.
+  final List<DigitalTrace?> analogLogicTraces;
+
+  /// Local visibility of the analog channels.
+  final List<bool> analogChannelVisible;
+
+  /// Analog lane positions inside the analog band.
+  final List<double> analogChannelOffsets;
+
+  /// Whether the 16 digital lane rows are part of the chart layout.
+  ///
+  /// Two-channel instruments have no digital lines; the analog lanes then
+  /// fill the complete lane area and the bus strip is hidden.
+  final bool showDigitalLanes;
+
+  /// Moves an analog channel to an analog lane row.
+  final void Function(int channel, int targetRow)? onAnalogChannelRowChanged;
+
   /// Zoom range applied by the mouse wheel.
   static const double minZoom = 1.0;
   static const double maxZoom = 16.0;
@@ -90,6 +121,7 @@ class _DigitalChartState extends State<DigitalChart> {
   static const double _scrollNotch = 120.0;
 
   int? _draggingChannel;
+  int? _draggingAnalogChannel;
   int? _draggingMarker;
   bool _draggingMarkerDistance = false;
   bool _draggingView = false;
@@ -105,6 +137,7 @@ class _DigitalChartState extends State<DigitalChart> {
   /// still report the pointer-down position.
   Offset? _pendingDragStart;
   int? _pendingDragChannel;
+  int? _pendingAnalogChannel;
 
   /// Zoom target of the current frame, so several wheel events within one
   /// frame compound instead of overwriting each other before the parent
@@ -152,26 +185,25 @@ class _DigitalChartState extends State<DigitalChart> {
     double laneHeight,
   ) {
     final double dx = event.localPosition.dx;
-    final int? channel = _hitTestChannel(
+    final lane = _hitTestLane(
       event.localPosition.dy,
       laneAreaHeight,
       laneHeight,
     );
-    final bool valid =
-        channel != null && dx >= DigitalWaveformPainter.labelGutter;
-    final int? nextChannel = valid ? channel : null;
-    final double? nextX = valid ? dx : null;
-    final DecodedItem? nextDecodeItem = widget.digitalEnabled
-        ? DigitalWaveformPainter.decodeItemAt(
-            result: widget.decodeResult,
-            local: event.localPosition,
-            size: size,
-            decodeTop: digitalMarkerBandHeight + laneAreaHeight,
-            tdDiv: widget.tdDiv,
-            trdl: widget.trdl,
-            zoom: widget.zoom,
-          )
+    final bool valid = lane != null && dx >= DigitalWaveformPainter.labelGutter;
+    final int? nextChannel = valid
+        ? (lane.analog ? digitalLaneCount + lane.channel : lane.channel)
         : null;
+    final double? nextX = valid ? dx : null;
+    final DecodedItem? nextDecodeItem = DigitalWaveformPainter.decodeItemAt(
+      result: widget.decodeResult,
+      local: event.localPosition,
+      size: size,
+      decodeTop: digitalMarkerBandHeight + laneAreaHeight,
+      tdDiv: widget.tdDiv,
+      trdl: widget.trdl,
+      zoom: widget.zoom,
+    );
     if (nextChannel == _hoverChannel &&
         identical(nextDecodeItem, _hoverDecodeItem) &&
         (nextX == null || _hoverX == null || (nextX - _hoverX!).abs() < 0.5)) {
@@ -200,22 +232,32 @@ class _DigitalChartState extends State<DigitalChart> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
+        // The bus strip decodes the digital lines; it has no meaning when the
+        // instrument has no digital lanes.
+        final display = widget.showDigitalLanes
+            ? widget.display
+            : widget.display.copyWith(busEnabled: false);
         final laneAreaHeight = math.max(
           0.0,
           size.height -
               digitalMarkerBandHeight -
               DigitalWaveformPainter.bottomStripHeightFor(
                 traces: widget.traces,
-                display: widget.display,
+                display: display,
                 decode: widget.decodeResult,
               ),
         );
-        final laneHeight = digitalLaneHeight(laneAreaHeight);
+        final laneHeight = digitalLaneHeight(
+          laneAreaHeight,
+          analogChannelCount: widget.analogChannelCount,
+          showDigitalLanes: widget.showDigitalLanes,
+        );
         return Listener(
           onPointerSignal: _onPointerSignal,
           child: MouseRegion(
             cursor:
                 _draggingChannel != null ||
+                    _draggingAnalogChannel != null ||
                     _draggingMarker != null ||
                     _draggingMarkerDistance ||
                     _draggingView ||
@@ -280,24 +322,35 @@ class _DigitalChartState extends State<DigitalChart> {
                 if (widget.zoom.zoomFactor > 1.0) {
                   final Offset start =
                       _panDownPosition ?? details.localPosition;
-                  final int? channel = _hitTestChannel(
+                  final lane = _hitTestLane(
                     start.dy,
                     laneAreaHeight,
                     laneHeight,
                   );
                   setState(() {
                     _pendingDragStart = start;
-                    _pendingDragChannel = channel;
+                    _pendingDragChannel = lane != null && !lane.analog
+                        ? lane.channel
+                        : null;
+                    _pendingAnalogChannel = lane != null && lane.analog
+                        ? lane.channel
+                        : null;
                   });
                   return;
                 }
-                final channel = _hitTestChannel(
+                final lane = _hitTestLane(
                   details.localPosition.dy,
                   laneAreaHeight,
                   laneHeight,
                 );
-                if (channel == null) return;
-                setState(() => _draggingChannel = channel);
+                if (lane == null) return;
+                setState(() {
+                  if (lane.analog) {
+                    _draggingAnalogChannel = lane.channel;
+                  } else {
+                    _draggingChannel = lane.channel;
+                  }
+                });
               },
               onPanUpdate: (details) {
                 final Offset? pendingStart = _pendingDragStart;
@@ -305,11 +358,15 @@ class _DigitalChartState extends State<DigitalChart> {
                   final Offset delta = details.localPosition - pendingStart;
                   if (delta.dx.abs() < 2.0 && delta.dy.abs() < 2.0) return;
                   final int? pendingChannel = _pendingDragChannel;
+                  final int? pendingAnalog = _pendingAnalogChannel;
                   setState(() {
                     _pendingDragStart = null;
                     _pendingDragChannel = null;
-                    if (pendingChannel != null &&
-                        delta.dy.abs() > delta.dx.abs()) {
+                    _pendingAnalogChannel = null;
+                    final bool vertical = delta.dy.abs() > delta.dx.abs();
+                    if (vertical && pendingAnalog != null) {
+                      _draggingAnalogChannel = pendingAnalog;
+                    } else if (vertical && pendingChannel != null) {
                       _draggingChannel = pendingChannel;
                     } else {
                       _draggingView = true;
@@ -348,16 +405,32 @@ class _DigitalChartState extends State<DigitalChart> {
                   }
                   return;
                 }
-                final channel = _draggingChannel;
                 final double laneY =
                     details.localPosition.dy - digitalMarkerBandHeight;
-                if (channel == null ||
-                    laneHeight <= 0 ||
-                    laneY < 0 ||
-                    laneY >= laneAreaHeight) {
+                if (laneHeight <= 0 || laneY < 0 || laneY >= laneAreaHeight) {
                   return;
                 }
-                final row = (laneY / laneHeight).floor().clamp(
+                final int? analogChannel = _draggingAnalogChannel;
+                if (analogChannel != null) {
+                  if (widget.analogChannelCount <= 0) return;
+                  final row = (laneY / laneHeight).floor().clamp(
+                    0,
+                    widget.analogChannelCount - 1,
+                  );
+                  widget.onAnalogChannelRowChanged?.call(analogChannel, row);
+                  return;
+                }
+                final channel = _draggingChannel;
+                if (channel == null) return;
+                final double digitalY =
+                    laneY -
+                    analogLaneBandHeight(
+                      laneAreaHeight,
+                      widget.analogChannelCount,
+                      showDigitalLanes: widget.showDigitalLanes,
+                    );
+                if (!widget.showDigitalLanes || digitalY < 0) return;
+                final row = (digitalY / laneHeight).floor().clamp(
                   0,
                   digitalLaneCount - 1,
                 );
@@ -379,11 +452,16 @@ class _DigitalChartState extends State<DigitalChart> {
                           tdDiv: widget.tdDiv,
                           trdl: widget.trdl,
                           zoom: widget.zoom,
-                          display: widget.display,
+                          display: display,
                           digitalEnabled: widget.digitalEnabled,
+                          showDigitalLanes: widget.showDigitalLanes,
                           // Copy so in-place label edits invalidate the
                           // painter's shouldRepaint comparison.
                           channelLabels: List<String?>.of(widget.channelLabels),
+                          analogChannelCount: widget.analogChannelCount,
+                          analogTraces: widget.analogTraces,
+                          analogChannelVisible: widget.analogChannelVisible,
+                          analogChannelOffsets: widget.analogChannelOffsets,
                           decodeResult: widget.decodeResult,
                           decodeHighlightIndices: widget.decodeHighlightIndices,
                         ),
@@ -402,8 +480,13 @@ class _DigitalChartState extends State<DigitalChart> {
                           tdDiv: widget.tdDiv,
                           trdl: widget.trdl,
                           zoom: widget.zoom,
-                          display: widget.display,
+                          display: display,
                           digitalEnabled: widget.digitalEnabled,
+                          showDigitalLanes: widget.showDigitalLanes,
+                          analogChannelCount: widget.analogChannelCount,
+                          analogLogicTraces: widget.analogLogicTraces,
+                          analogChannelVisible: widget.analogChannelVisible,
+                          analogChannelOffsets: widget.analogChannelOffsets,
                           // Copy so in-place marker edits invalidate the
                           // painter's shouldRepaint comparison.
                           markerTimes: List<double>.of(widget.markers),
@@ -428,6 +511,7 @@ class _DigitalChartState extends State<DigitalChart> {
 
   void _stopDrag() {
     if (_draggingChannel == null &&
+        _draggingAnalogChannel == null &&
         _draggingMarker == null &&
         !_draggingMarkerDistance &&
         !_draggingView &&
@@ -436,11 +520,13 @@ class _DigitalChartState extends State<DigitalChart> {
     }
     setState(() {
       _draggingChannel = null;
+      _draggingAnalogChannel = null;
       _draggingMarker = null;
       _draggingMarkerDistance = false;
       _draggingView = false;
       _pendingDragStart = null;
       _pendingDragChannel = null;
+      _pendingAnalogChannel = null;
     });
   }
 
@@ -537,10 +623,17 @@ class _DigitalChartState extends State<DigitalChart> {
   );
 
   /// Channel occupying the lane under [y], independent of its visibility so
-  /// hidden channels can be labelled too.
+  /// hidden channels can be labelled too. Only digital labels are editable.
   int? _channelAtLane(double y, double laneAreaHeight, double laneHeight) {
-    final double laneY = y - digitalMarkerBandHeight;
-    if (laneHeight <= 0 || laneY < 0 || laneY >= laneAreaHeight) return null;
+    if (!widget.showDigitalLanes) return null;
+    final double analogHeight = analogLaneBandHeight(
+      laneAreaHeight,
+      widget.analogChannelCount,
+      showDigitalLanes: widget.showDigitalLanes,
+    );
+    final double digitalHeight = laneAreaHeight - analogHeight;
+    final double laneY = y - digitalMarkerBandHeight - analogHeight;
+    if (laneHeight <= 0 || laneY < 0 || laneY >= digitalHeight) return null;
     final int row = (laneY / laneHeight).floor().clamp(0, digitalLaneCount - 1);
     for (var channel = 0; channel < 16; channel++) {
       final double offset = widget.channelOffsets[channel];
@@ -650,25 +743,57 @@ class _DigitalChartState extends State<DigitalChart> {
     return result?.trim();
   }
 
-  int? _hitTestChannel(double y, double height, double laneHeight) {
+  /// Lane under [y]: an analog row inside the analog band or a digital row.
+  ({int channel, bool analog})? _hitTestLane(
+    double y,
+    double laneAreaHeight,
+    double laneHeight,
+  ) {
     final double laneY = y - digitalMarkerBandHeight;
-    if (laneHeight <= 0 || laneY < 0 || laneY >= height) return null;
+    if (laneHeight <= 0 || laneY < 0 || laneY >= laneAreaHeight) return null;
+    final double analogHeight = analogLaneBandHeight(
+      laneAreaHeight,
+      widget.analogChannelCount,
+      showDigitalLanes: widget.showDigitalLanes,
+    );
+    if (laneY < analogHeight) {
+      int? best;
+      var bestDistance = laneHeight * 0.75;
+      for (var channel = 0; channel < widget.analogChannelCount; channel++) {
+        if (channel >= widget.analogChannelVisible.length ||
+            !widget.analogChannelVisible[channel]) {
+          continue;
+        }
+        final double offset = channel < widget.analogChannelOffsets.length
+            ? widget.analogChannelOffsets[channel]
+            : 0.0;
+        final double center = (channel + 0.5 + offset) * laneHeight;
+        final double distance = (laneY - center).abs();
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = channel;
+        }
+      }
+      return best == null ? null : (channel: best, analog: true);
+    }
+    final double digitalY = laneY - analogHeight;
+    final double digitalHeight = laneAreaHeight - analogHeight;
+    if (!widget.showDigitalLanes || digitalY < 0 || digitalY >= digitalHeight) {
+      return null;
+    }
     int? best;
     var bestDistance = laneHeight * 0.75;
     for (var channel = 0; channel < 16; channel++) {
       if (!widget.channelVisible[channel]) continue;
-      final center = digitalChannelCenterY(
-        channel,
-        height,
-        widget.channelOffsets[channel],
-      );
-      final distance = (laneY - center).abs();
+      final double center =
+          (channel + 0.5 + widget.channelOffsets[channel]) * laneHeight;
+      final double distance = (digitalY - center).abs();
       if (distance < bestDistance) {
         bestDistance = distance;
         best = channel;
       }
     }
-    return best;
+    return best == null ? null : (channel: best, analog: false);
   }
 }
 

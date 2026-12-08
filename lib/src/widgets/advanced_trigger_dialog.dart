@@ -15,6 +15,7 @@ Future<void> showAdvancedTriggerDialog(
   required AdvancedTriggerGateway gateway,
   required AdvancedTriggerSettings fallback,
   double levelToleranceVolts = 0.03,
+  int analogChannelCount = 4,
 }) {
   return showDialog<void>(
     context: context,
@@ -23,6 +24,7 @@ Future<void> showAdvancedTriggerDialog(
       gateway: gateway,
       fallback: fallback,
       levelToleranceVolts: levelToleranceVolts,
+      analogChannelCount: analogChannelCount,
     ),
   );
 }
@@ -34,11 +36,15 @@ class AdvancedTriggerDialog extends StatefulWidget {
     required this.gateway,
     required this.fallback,
     this.levelToleranceVolts = 0.03,
+    this.analogChannelCount = 4,
   });
 
   final AdvancedTriggerGateway gateway;
   final AdvancedTriggerSettings fallback;
   final double levelToleranceVolts;
+
+  /// Number of analog channels of the connected instrument (2 or 4).
+  final int analogChannelCount;
 
   @override
   State<AdvancedTriggerDialog> createState() => _AdvancedTriggerDialogState();
@@ -135,9 +141,10 @@ class _AdvancedTriggerDialogState extends State<AdvancedTriggerDialog> {
 
   void _applySettings(AdvancedTriggerSettings settings) {
     _type = settings.type;
-    _source = settings.type.isVideo && !settings.source.isAnalogChannel
-        ? TriggerSource.ch1
-        : settings.source;
+    final List<TriggerSource> sources = _sourceItems;
+    _source = sources.contains(settings.source)
+        ? settings.source
+        : sources.first;
     _mode = settings.mode;
     _coupling = settings.coupling;
     _slope = settings.slope == TriggerSlope.either
@@ -376,8 +383,8 @@ class _AdvancedTriggerDialogState extends State<AdvancedTriggerDialog> {
                   if (value == null) return;
                   setState(() {
                     _type = value;
-                    if (value.isVideo && !_source.isAnalogChannel) {
-                      _source = TriggerSource.ch1;
+                    if (value.isVideo && !_sourceItems.contains(_source)) {
+                      _source = _sourceItems.first;
                     }
                   });
                 },
@@ -612,10 +619,19 @@ class _AdvancedTriggerDialogState extends State<AdvancedTriggerDialog> {
     );
   }
 
+  List<TriggerSource> get _availableAnalogSources {
+    final int count = widget.analogChannelCount < 1
+        ? 1
+        : (widget.analogChannelCount > TriggerSource.channels.length
+              ? TriggerSource.channels.length
+              : widget.analogChannelCount);
+    return TriggerSource.channels.take(count).toList(growable: false);
+  }
+
   List<TriggerSource> get _sourceItems => _type.isVideo
-      ? TriggerSource.channels
+      ? _availableAnalogSources
       : <TriggerSource>[
-          ...TriggerSource.channels,
+          ..._availableAnalogSources,
           TriggerSource.external,
           TriggerSource.external5,
         ];

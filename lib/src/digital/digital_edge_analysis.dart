@@ -21,23 +21,33 @@ final RegExp _digitalChannelPattern = RegExp(
   caseSensitive: false,
 );
 
-/// Parses a digital channel token such as `D3`, `d3` or `3`.
+/// Pattern accepted for the analog channels: `CH1` … `CH4` or `C1` … `C4`.
+final RegExp _analogChannelPattern = RegExp(
+  r'^(?:CH|C)([1-4])$',
+  caseSensitive: false,
+);
+
+/// Parses a channel token such as `D3`, `d3`, `3`, `CH1` or `C2`.
 ///
-/// Returns the channel index (0 = D0) or `null` when the token is invalid.
+/// Digital tokens return the channel index (0 = D0). Analog tokens return
+/// their combined index in [analogChannelBaseIndex]–`19` (16 = CH1).
+/// Returns `null` when the token is invalid.
 int? parseDigitalChannelToken(Object? value) {
   if (value is num) {
     final index = value.toInt();
-    return index >= 0 && index <= 15 ? index : null;
+    return index >= 0 && index < digitalChannelCount ? index : null;
   }
   if (value is! String) return null;
-  final match = _digitalChannelPattern.firstMatch(value.trim());
+  final token = value.trim();
+  final analog = _analogChannelPattern.firstMatch(token);
+  if (analog != null) {
+    return channelIndexForAnalog(int.parse(analog.group(1)!) - 1);
+  }
+  final match = _digitalChannelPattern.firstMatch(token);
   if (match == null) return null;
   final index = int.parse(match.group(1)!);
-  return index >= 0 && index <= 15 ? index : null;
+  return index >= 0 && index < digitalChannelCount ? index : null;
 }
-
-/// Display name of a digital channel, for example `D3`.
-String digitalChannelName(int channel) => 'D$channel';
 
 /// Resolves a channel token or a user-assigned line label to a channel.
 ///

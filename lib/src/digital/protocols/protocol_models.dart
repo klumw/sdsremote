@@ -19,6 +19,25 @@ enum DigitalProtocol {
   final String label;
 }
 
+/// Protocols with a decoder in the Digital Panel, in display order.
+const List<DigitalProtocol> decodableDigitalProtocols = <DigitalProtocol>[
+  DigitalProtocol.i2s,
+  DigitalProtocol.i2c,
+  DigitalProtocol.spi,
+  DigitalProtocol.uart,
+  DigitalProtocol.can,
+];
+
+/// Protocols that decode with at most two signal lines.
+///
+/// A two-channel oscilloscope has no digital inputs, so the Digital Panel
+/// restricts decoding to these protocols on CH1 and CH2.
+const List<DigitalProtocol> twoChannelDigitalProtocols = <DigitalProtocol>[
+  DigitalProtocol.i2c,
+  DigitalProtocol.uart,
+  DigitalProtocol.can,
+];
+
 /// Logical role of a digital line inside a protocol.
 enum ProtocolRole {
   bitClock('Bit clock'),
@@ -57,7 +76,10 @@ class ProtocolAssignment {
 
   final DigitalProtocol protocol;
 
-  /// Digital channel index (D0-D15) per logical role.
+  /// Combined channel index per logical role.
+  ///
+  /// `0`–`15` are the digital lines D0–D15; `16`–`19` are the analog
+  /// channels CH1–CH4 after they were converted to logic levels.
   final Map<ProtocolRole, int> channels;
 
   /// Protocol-specific decode settings, for example word length or bit order.
@@ -114,7 +136,9 @@ class ProtocolAssignment {
         final channel = entry.value;
         if (role == null || channel is! num) continue;
         final index = channel.toInt();
-        if (index >= 0 && index <= 15) channels[role] = index;
+        if (index >= 0 && index < digitalChannelCount + maxAnalogChannelCount) {
+          channels[role] = index;
+        }
       }
     }
 
@@ -333,11 +357,19 @@ class DigitalCapture {
     required this.traces,
     required this.timebase,
     required this.sampleRate,
+    this.analogChannelCount = 0,
     this.raw,
   });
 
-  /// Render traces (possibly decimated). Index = digital channel.
+  /// Render traces (possibly decimated).
+  ///
+  /// Indices `0`–`15` are the digital lines D0–D15; indices `16`–`19` hold
+  /// the analog channels CH1–CH4 after conversion to logic levels. Only the
+  /// first [analogChannelCount] analog entries are part of the capture.
   final List<DigitalTrace?> traces;
+
+  /// Number of analog channels available in this capture (0, 2 or 4).
+  final int analogChannelCount;
 
   /// Time base shared by all channels.
   final DigitalTimebase? timebase;
@@ -351,40 +383,52 @@ class DigitalCapture {
   /// full sample resolution, while the render traces may be decimated.
   final DigitalRawData? raw;
 
-  int get channelCount => traces.length;
+  int get channelCount => digitalChannelCount + analogChannelCount;
 
   /// Whether [channel] carries data in this capture.
   bool isChannelPresent(int channel) {
-    if (channel < 0 || channel >= traces.length) return false;
-    if (traces[channel] != null) return true;
-    final payload = raw?.packedChannels[channel];
+    if (channel < 0 || channel >= channelCount) return false;
+    if (channel < traces.length && traces[channel] != null) return true;
+    final acquisition = raw;
+    if (acquisition == null || channel >= acquisition.packedChannels.length) {
+      return false;
+    }
+    final payload = acquisition.packedChannels[channel];
     return payload != null && payload.isNotEmpty;
   }
 
   /// Channels with data, in ascending order.
   List<int> get activeChannels => [
-    for (var channel = 0; channel < traces.length; channel++)
+    for (var channel = 0; channel < channelCount; channel++)
       if (isChannelPresent(channel)) channel,
   ];
 
   /// Level of [channel] at full-resolution [sample].
   ///
-  /// The packed payload is used when available; otherwise the level comes
-  /// from the (possibly decimated) render trace.
+  /// The packed digital payload is used when available; otherwise the level
+  /// comes from the (possibly decimated) render trace.
   bool levelAtSample(int channel, int sample) {
-    if (channel < 0 || channel >= traces.length) return false;
-    final payload = raw?.packedChannels[channel];
-    if (payload != null && payload.isNotEmpty) {
-      return digitalBitAt(payload, sample);
+    if (channel < 0 || channel >= channelCount) return false;
+    final acquisition = raw;
+    if (acquisition != null && channel < acquisition.packedChannels.length) {
+      final payload = acquisition.packedChannels[channel];
+      if (payload != null && payload.isNotEmpty) {
+        return digitalBitAt(payload, sample);
+      }
     }
-    return traces[channel]?.levelAtSample(sample) ?? false;
+    return channel < traces.length
+        ? (traces[channel]?.levelAtSample(sample) ?? false)
+        : false;
   }
 
   /// Number of original sample points of [channel].
   int pointCountFor(int channel) {
-    if (channel < 0 || channel >= traces.length) return 0;
-    final rawCount = raw?.pointCounts[channel] ?? 0;
-    if (rawCount > 0) return rawCount;
-    return traces[channel]?.pointCount ?? 0;
+    if (channel < 0 || channel >= channelCount) return 0;
+    final acquisition = raw;
+    if (acquisition != null && channel < acquisition.pointCounts.length) {
+      final rawCount = acquisition.pointCounts[channel];
+      if (rawCount > 0) return rawCount;
+    }
+    return channel < traces.length ? (traces[channel]?.pointCount ?? 0) : 0;
   }
 }

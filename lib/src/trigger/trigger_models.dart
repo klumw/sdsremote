@@ -1197,6 +1197,86 @@ class TriggerConfig {
     return copyWith(pattern: updated);
   }
 
+  /// Restricts the configuration to the channels of the connected instrument.
+  ///
+  /// Two-channel instruments have CH1 and CH2 only and no digital lines, so
+  /// trigger sources, pattern entries and serial sources outside that set are
+  /// moved to an available analog channel. A four-channel instrument keeps
+  /// every channel; [digitalChannelsAvailable] controls only the D0–D15 lines.
+  TriggerConfig restrictToChannels({
+    required int analogChannelCount,
+    required bool digitalChannelsAvailable,
+  }) {
+    final int analogCount = analogChannelCount < 1
+        ? 1
+        : (analogChannelCount > PatternChannel.analog.length
+              ? PatternChannel.analog.length
+              : analogChannelCount);
+    final List<TriggerSource> analogSources = TriggerSource.channels
+        .take(analogCount)
+        .toList(growable: false);
+    TriggerSource fallback(int index) =>
+        analogSources[index % analogSources.length];
+
+    TriggerSource restrictSource(TriggerSource source, int index) {
+      if (source.isDigital) {
+        return digitalChannelsAvailable ? source : fallback(index);
+      }
+      if (source.isAnalogChannel && !analogSources.contains(source)) {
+        return fallback(index);
+      }
+      return source;
+    }
+
+    SerialSource restrictSerialSource(SerialSource source, int index) {
+      final bool valid = source.isDigital
+          ? digitalChannelsAvailable
+          : source.analog != null && analogSources.contains(source.analog);
+      if (valid) return source;
+      return SerialSource.analog(
+        fallback(index),
+        source.thresholdVolts ?? 1.65,
+      );
+    }
+
+    final List<PatternEntry> pattern = <PatternEntry>[
+      for (final channel in PatternChannel.analog.take(analogCount))
+        PatternEntry(channel, stateFor(channel)),
+      if (digitalChannelsAvailable)
+        for (final channel in PatternChannel.digital)
+          PatternEntry(channel, stateFor(channel)),
+    ];
+
+    final SerialTriggerConfig serial = switch (this.serial) {
+      final I2cTriggerConfig config => config.copyWith(
+        scl: restrictSerialSource(config.scl, 0),
+        sda: restrictSerialSource(config.sda, 1),
+      ),
+      final SpiTriggerConfig config => config.copyWith(
+        clk: restrictSerialSource(config.clk, 0),
+        mosi: restrictSerialSource(config.mosi, 1),
+        miso: restrictSerialSource(config.miso, 0),
+        chipSelect: restrictSerialSource(config.chipSelect, 1),
+      ),
+      final UartTriggerConfig config => config.copyWith(
+        rx: restrictSerialSource(config.rx, 0),
+        tx: restrictSerialSource(config.tx, 1),
+      ),
+      final CanTriggerConfig config => config.copyWith(
+        canH: restrictSerialSource(config.canH, 0),
+      ),
+      final LinTriggerConfig config => config.copyWith(
+        source: restrictSerialSource(config.source, 0),
+      ),
+    };
+
+    return copyWith(
+      source: restrictSource(source, 0),
+      pattern: pattern,
+      serial: serial,
+    );
+  }
+
   /// Validates the configuration.
   ///
   /// [levelBounds] and [thresholdBounds] come from the channel scales; when

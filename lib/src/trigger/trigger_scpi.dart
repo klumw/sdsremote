@@ -103,12 +103,22 @@ abstract final class TriggerScpi {
   /// format. Digital states cannot be read back, so as soon as any digital
   /// channel takes part in the pattern all sixteen are written — otherwise
   /// values set on the front panel would survive next to the app's settings
-  /// and the two sources would mix.
-  static String renderPattern(TriggerConfig config) {
+  /// and the two sources would mix. [analogChannelCount] limits the analog
+  /// pairs on two-channel instruments; digital states are then omitted.
+  static String renderPattern(
+    TriggerConfig config, {
+    int analogChannelCount = 4,
+  }) {
+    final int analogCount = analogChannelCount < 1
+        ? 1
+        : (analogChannelCount > PatternChannel.analog.length
+              ? PatternChannel.analog.length
+              : analogChannelCount);
     final List<String> pairs = <String>[
-      for (final channel in PatternChannel.analog)
+      for (final channel in PatternChannel.analog.take(analogCount))
         '${channel.scpiToken},${config.stateFor(channel).scpiToken}',
-      if (config.hasDigitalPattern)
+      if (analogCount >= PatternChannel.analog.length &&
+          config.hasDigitalPattern)
         for (final channel in PatternChannel.digital)
           '${channel.scpiToken},${config.stateFor(channel).scpiToken}',
     ];

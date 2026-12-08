@@ -1,3 +1,4 @@
+import '../waveform/waveform_models.dart';
 import 'digital_converter.dart';
 import 'digital_models.dart';
 import 'protocols/can_protocol.dart';
@@ -20,6 +21,12 @@ class DigitalAcquisitionController {
 
   bool digitalEnabled = false;
 
+  /// Whether the connected instrument exposes the digital lines D0–D15.
+  ///
+  /// Two-channel instruments have no digital subsystem. The Digital Panel
+  /// then shows only the analog lanes and decodes with two-channel protocols.
+  bool digitalChannelsAvailable = true;
+
   /// Local channel selection (D0–D15), independent of the scope's `TRA`
   /// display state. Starts with every channel switched off; it survives view
   /// and connection changes and is restored from the preferences at startup.
@@ -30,6 +37,35 @@ class DigitalAcquisitionController {
   /// has no SCPI command for digital channel position.
   List<double> channelOffsets = List<double>.filled(16, 0.0);
   List<DigitalTrace?> traces = List<DigitalTrace?>.filled(16, null);
+
+  /// Number of analog channels of the connected instrument (2 or 4).
+  int analogChannelCount = 4;
+
+  /// Local analog channel selection (CH1–CH4), independent of the analog
+  /// waveform view's display toggles. Every channel starts visible so the
+  /// Digital panel shows each analog lane the scope provides.
+  List<bool> analogChannelVisible = List<bool>.filled(4, true);
+
+  /// Vertical position of each analog channel inside the analog lane band,
+  /// in lane-height units (0 = its default lane). Purely a local display
+  /// setting, like [channelOffsets] for the digital channels.
+  List<double> analogChannelOffsets = List<double>.filled(4, 0.0);
+
+  /// Converted analog lanes of the latest acquisition (index 0 = CH1).
+  List<WaveformData?> analogTraces = List<WaveformData?>.filled(4, null);
+
+  /// Logic-level conversion of the analog lanes for protocol decoding and
+  /// edge measurements (index 0 = CH1).
+  List<DigitalTrace?> analogLogicTraces = List<DigitalTrace?>.filled(4, null);
+
+  /// Combined D0–D15 + CH1–CH4 trace list shared with the protocol engine so
+  /// its feature cache can key on one stable list identity.
+  List<DigitalTrace?> protocolTraces = List<DigitalTrace?>.unmodifiable(
+    List<DigitalTrace?>.filled(
+      digitalChannelCount + maxAnalogChannelCount,
+      null,
+    ),
+  );
   DigitalTimebase? timebase;
   double tdDiv = 0.0;
   double trdl = 0.0;
@@ -77,19 +113,62 @@ class DigitalAcquisitionController {
 
   bool get hasAnyTrace => traces.any((trace) => trace != null);
 
+  bool get hasAnyAnalogTrace => analogTraces.any((trace) => trace != null);
+
+  /// Whether any digital or analog channel carries analysis data.
+  bool get hasAnyLogicTrace =>
+      traces.any((trace) => trace != null) ||
+      analogLogicTraces.any((trace) => trace != null);
+
   bool get allChannelsHidden => channelVisible.every((visible) => !visible);
+
+  /// Whether every analog channel of the connected instrument is hidden.
+  bool get allAnalogChannelsHidden {
+    for (
+      var channel = 0;
+      channel < analogChannelCount && channel < analogChannelVisible.length;
+      channel++
+    ) {
+      if (analogChannelVisible[channel]) return false;
+    }
+    return true;
+  }
 
   bool get hasSelection => channelVisible.any((visible) => visible);
 
   bool get hasCustomOffsets =>
       channelOffsets.any((offset) => offset.abs() > 1e-9);
 
+  bool get hasCustomAnalogOffsets {
+    for (
+      var channel = 0;
+      channel < analogChannelCount && channel < analogChannelOffsets.length;
+      channel++
+    ) {
+      if (analogChannelOffsets[channel].abs() > 1e-9) return true;
+    }
+    return false;
+  }
+
+  /// Whether at least one analog channel of the instrument is hidden.
+  bool get hasHiddenAnalogChannels {
+    for (
+      var channel = 0;
+      channel < analogChannelCount && channel < analogChannelVisible.length;
+      channel++
+    ) {
+      if (!analogChannelVisible[channel]) return true;
+    }
+    return false;
+  }
+
   /// Immutable view of the current traces and raw payloads for the protocol
   /// engine.
   DigitalCapture get protocolCapture => DigitalCapture(
-    traces: traces,
+    traces: protocolTraces,
     timebase: timebase,
     sampleRate: sampleRate,
+    analogChannelCount: analogChannelCount,
     raw: lastRaw,
   );
 
@@ -121,24 +200,37 @@ class DigitalAcquisitionController {
   void apply(DigitalRawData raw, {List<int>? channels}) {
     digitalEnabled = raw.digitalEnabled;
 
+    if (!raw.digitalEnabled) {
+      // The digital subsystem is off: the acquisition only contains analog
+      // lanes. Drop stale digital data so no analysis result refers to a
+      // record that is no longer valid.
+      traces = List<DigitalTrace?>.filled(16, null);
+      protocolDetection = null;
+      protocolDecode = null;
+    }
+
     if (raw.hasAnyPayload) {
       final built = DigitalConverter.buildTraces(raw);
-      if (channels == null) {
-        traces = List<DigitalTrace?>.unmodifiable(built);
-      } else {
-        final updated = List<DigitalTrace?>.from(traces);
-        for (final channel in channels) {
-          if (channel >= 0 && channel < updated.length) {
-            updated[channel] = built[channel];
+      if (raw.digitalEnabled) {
+        if (channels == null) {
+          traces = List<DigitalTrace?>.unmodifiable(built);
+        } else {
+          final updated = List<DigitalTrace?>.from(traces);
+          for (final channel in channels) {
+            if (channel >= 0 && channel < updated.length) {
+              updated[channel] = built[channel];
+            }
           }
+          traces = List<DigitalTrace?>.unmodifiable(updated);
         }
-        traces = List<DigitalTrace?>.unmodifiable(updated);
       }
       timebase = DigitalConverter.buildTimebase(raw);
       tdDiv = raw.timebase;
       trdl = raw.trdl;
       recordPoints = raw.recordPoints;
-      transferredPoints = raw.maxPointCount;
+      transferredPoints = raw.maxPointCount > 0
+          ? raw.maxPointCount
+          : raw.maxAnalogPointCount;
       acquiredAt = raw.acquiredAt;
       acquisitionGeneration++;
       lastRaw = raw;
@@ -146,9 +238,34 @@ class DigitalAcquisitionController {
       protocolDecode = null;
     }
 
-    sampleRate = raw.sampleRate;
+    // An empty analog payload list comes from an older or partial result that
+    // did not ask for analog channels; keep the cached lanes then.
+    if (raw.analogPackedChannels.isNotEmpty) {
+      analogTraces = List<WaveformData?>.unmodifiable(
+        DigitalConverter.buildAnalogTraces(raw),
+      );
+      final currentTimebase = timebase;
+      analogLogicTraces = List<DigitalTrace?>.unmodifiable(
+        currentTimebase == null
+            ? List<DigitalTrace?>.filled(maxAnalogChannelCount, null)
+            : DigitalConverter.buildAnalogLogicTraces(raw, currentTimebase),
+      );
+    }
+    _rebuildProtocolTraces();
+
+    sampleRate = raw.sampleRate > 0
+        ? raw.sampleRate
+        : (raw.analogSampleRate > 0 ? raw.analogSampleRate : sampleRate);
     if (raw.lowThreshold != null) lowThreshold = raw.lowThreshold!;
     if (raw.highThreshold != null) highThreshold = raw.highThreshold!;
+  }
+
+  /// Rebuilds the combined D0–D15 + CH1–CH4 list used by the protocol engine.
+  void _rebuildProtocolTraces() {
+    protocolTraces = List<DigitalTrace?>.unmodifiable(<DigitalTrace?>[
+      ...traces,
+      ...analogLogicTraces,
+    ]);
   }
 
   /// Clears the acquired data while keeping the device thresholds, the
@@ -160,6 +277,9 @@ class DigitalAcquisitionController {
   void clear() {
     digitalEnabled = false;
     traces = List<DigitalTrace?>.filled(16, null);
+    analogTraces = List<WaveformData?>.filled(4, null);
+    analogLogicTraces = List<DigitalTrace?>.filled(4, null);
+    _rebuildProtocolTraces();
     timebase = null;
     tdDiv = 0.0;
     trdl = 0.0;
@@ -247,6 +367,102 @@ class DigitalAcquisitionController {
     channelOffsets = List<double>.unmodifiable(updated);
   }
 
+  /// Sets the number of analog channels of the connected instrument.
+  void setAnalogChannelCount(int count) {
+    final int next = count < 0 ? 0 : (count > 4 ? 4 : count);
+    if (analogChannelCount == next) return;
+    analogChannelCount = next;
+    _sanitizeDecodeSettings();
+  }
+
+  /// Applies the channel count of the connected instrument.
+  ///
+  /// Four-channel models expose the digital subsystem; two-channel models
+  /// use the Digital Panel in analog-only mode.
+  void setInstrumentChannelCount(int count) {
+    setAnalogChannelCount(count);
+    final bool available = analogChannelCount >= 4;
+    if (digitalChannelsAvailable == available) return;
+    digitalChannelsAvailable = available;
+    _sanitizeDecodeSettings();
+    protocolDetection = null;
+    protocolDecode = null;
+  }
+
+  void setAnalogChannelVisible(int channel, bool visible) {
+    if (channel < 0 || channel >= analogChannelVisible.length) return;
+    final updated = List<bool>.from(analogChannelVisible);
+    updated[channel] = visible;
+    analogChannelVisible = List<bool>.unmodifiable(updated);
+  }
+
+  /// Selects or deselects the inclusive analog channel range [first]…[last].
+  void setAnalogChannelRangeVisible(int first, int last, bool visible) {
+    final updated = List<bool>.from(analogChannelVisible);
+    for (var channel = first; channel <= last; channel++) {
+      if (channel >= 0 && channel < updated.length) {
+        updated[channel] = visible;
+      }
+    }
+    analogChannelVisible = List<bool>.unmodifiable(updated);
+  }
+
+  /// Row currently occupied by analog [channel] inside the analog band.
+  int analogRowForChannel(int channel) {
+    if (channel < 0 || channel >= analogChannelOffsets.length) return channel;
+    final offset = analogChannelOffsets[channel];
+    if (!offset.isFinite) return channel;
+    return channel + offset.round();
+  }
+
+  /// Analog channel currently occupying [row], or null when the row is empty.
+  int? analogChannelAtRow(int row) {
+    for (
+      var channel = 0;
+      channel < analogChannelCount && channel < analogChannelOffsets.length;
+      channel++
+    ) {
+      if (analogRowForChannel(channel) == row) return channel;
+    }
+    return null;
+  }
+
+  /// Moves one analog channel to [targetRow] by swapping it with the channel
+  /// that currently occupies it, mirroring [moveChannelToRow].
+  void moveAnalogChannelToRow(int channel, int targetRow) {
+    if (channel < 0 ||
+        channel >= analogChannelCount ||
+        channel >= analogChannelOffsets.length) {
+      return;
+    }
+    final lastRow = analogChannelCount - 1;
+    if (lastRow < 0) return;
+    final clampedRow = targetRow.clamp(0, lastRow);
+    final currentRow = analogRowForChannel(channel);
+    if (clampedRow == currentRow) return;
+    final other = analogChannelAtRow(clampedRow);
+    if (other == null || other == channel) return;
+
+    final updated = List<double>.from(analogChannelOffsets);
+    updated[channel] = (clampedRow - channel).toDouble();
+    updated[other] = (currentRow - other).toDouble();
+    analogChannelOffsets = List<double>.unmodifiable(updated);
+  }
+
+  void resetAnalogChannelOffsets() {
+    analogChannelOffsets = List<double>.filled(4, 0.0);
+  }
+
+  /// Replaces the analog lane offsets, e.g. when restoring them at startup.
+  /// Invalid entries fall back to zero; a list of the wrong length is ignored.
+  void setAnalogChannelOffsets(List<double> offsets) {
+    if (offsets.length != analogChannelOffsets.length) return;
+    final updated = <double>[
+      for (final offset in offsets) offset.isFinite ? offset : 0.0,
+    ];
+    analogChannelOffsets = List<double>.unmodifiable(updated);
+  }
+
   /// Sets the time-zoom (local display only; the SCPI state is unchanged).
   void setDisplay(DigitalDisplaySettings settings) {
     display = settings;
@@ -259,9 +475,17 @@ class DigitalAcquisitionController {
     Set<DigitalProtocol>? protocols,
     double minConfidence = 0.0,
   }) {
+    Set<DigitalProtocol>? allowed = protocols;
+    if (!digitalChannelsAvailable) {
+      final Set<DigitalProtocol> analogOnly = twoChannelDigitalProtocols
+          .toSet();
+      allowed = protocols == null
+          ? analogOnly
+          : protocols.intersection(analogOnly);
+    }
     final detections = protocolEngine.detect(
       protocolCapture,
-      protocols: protocols,
+      protocols: allowed,
       minConfidence: minConfidence,
     );
     protocolDetection = detections.isEmpty ? null : detections.first;
@@ -272,6 +496,14 @@ class DigitalAcquisitionController {
   ///
   /// The caller owns widget state notification after this call.
   ProtocolDecodeResult? decodeProtocol(ProtocolAssignment assignment) {
+    if (!digitalChannelsAvailable &&
+        (!twoChannelDigitalProtocols.contains(assignment.protocol) ||
+            assignment.channels.values.any(
+              (channel) => channel < analogChannelBaseIndex,
+            ))) {
+      protocolDecode = null;
+      return null;
+    }
     final result = protocolEngine.decode(protocolCapture, assignment);
     protocolDecode = result;
     return result;
@@ -282,28 +514,72 @@ class DigitalAcquisitionController {
   ///
   /// The caller owns widget state notification after this call.
   void refreshProtocolView() {
+    _sanitizeDecodeSettings();
     final manual = decodeSettings.assignment;
     if (manual != null) {
-      protocolDecode = protocolEngine.decode(protocolCapture, manual);
+      protocolDecode = decodeProtocol(manual);
       return;
     }
     protocolDecode = null;
     if (!decodeSettings.autoDetect) return;
     final detections = protocolEngine.detect(
       protocolCapture,
-      protocols: <DigitalProtocol>{decodeSettings.protocol},
+      protocols: <DigitalProtocol>{_effectiveProtocol},
       minConfidence: 0.3,
     );
     protocolDetection = detections.isEmpty ? null : detections.first;
   }
 
+  /// Protocol configured for auto detection, restricted to the two-channel
+  /// set when the instrument has no digital lines.
+  DigitalProtocol get _effectiveProtocol =>
+      digitalChannelsAvailable ||
+          twoChannelDigitalProtocols.contains(decodeSettings.protocol)
+      ? decodeSettings.protocol
+      : twoChannelDigitalProtocols.first;
+
   /// Replaces the decode settings. The caller owns widget state notification.
   ///
   /// Auto detection and a manual assignment are mutually exclusive; if both
   /// arrive (for example from an old persisted value), auto detection wins.
+  /// On a two-channel instrument, assignments that use digital lines or a
+  /// protocol with more than two signal lines are dropped.
   void setDecodeSettings(DigitalDecodeSettings settings) {
     decodeSettings = settings.autoDetect && settings.assignment != null
         ? settings.copyWith(clearAssignment: true)
         : settings;
+    _sanitizeDecodeSettings();
+  }
+
+  /// Restricts the decode configuration to what a two-channel instrument can
+  /// decode, trimming a persisted manual assignment that uses digital lines.
+  void _sanitizeDecodeSettings() {
+    if (digitalChannelsAvailable) return;
+    final settings = decodeSettings;
+    final bool protocolAllowed = twoChannelDigitalProtocols.contains(
+      settings.protocol,
+    );
+    var assignment = settings.assignment;
+    if (assignment != null) {
+      final bool assignmentAllowed =
+          twoChannelDigitalProtocols.contains(assignment.protocol) &&
+          assignment.channels.values.every(
+            (channel) =>
+                channel >= analogChannelBaseIndex &&
+                channel < analogChannelBaseIndex + analogChannelCount,
+          );
+      if (!assignmentAllowed) assignment = null;
+    }
+    final sanitized = settings.copyWith(
+      protocol: protocolAllowed
+          ? settings.protocol
+          : twoChannelDigitalProtocols.first,
+      assignment: assignment,
+      clearAssignment: assignment == null && settings.assignment != null,
+    );
+    if (sanitized == settings) return;
+    decodeSettings = sanitized;
+    protocolDetection = null;
+    protocolDecode = null;
   }
 }

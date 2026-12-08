@@ -6,22 +6,98 @@ import 'package:flutter/material.dart';
 
 import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../waveform/waveform_measurements.dart' show formatTime;
-import '../waveform/waveform_models.dart' show ZoomState;
+import '../waveform/waveform_models.dart'
+    show WaveformData, ZoomState, waveformChannelColors;
 import 'digital_models.dart';
 import 'protocols/protocol_models.dart';
 
 /// Number of digital lanes in the chart.
 const int digitalLaneCount = 16;
 
-/// Height of one digital lane.
-double digitalLaneHeight(double height) => height / digitalLaneCount;
+/// Maximum number of analog lanes shown above the digital lanes.
+const int maxAnalogLaneCount = 4;
 
-/// Y coordinate of a channel's lane centre.
+/// Total number of lanes: the analog band plus the digital lanes.
+///
+/// Two-channel instruments have no digital lines; [showDigitalLanes] removes
+/// their rows so the analog band fills the chart.
+int digitalTotalLaneCount(
+  int analogChannelCount, {
+  bool showDigitalLanes = true,
+}) =>
+    (analogChannelCount < 0 ? 0 : analogChannelCount) +
+    (showDigitalLanes ? digitalLaneCount : 0);
+
+/// Height of one lane.
+///
+/// The analog band shares the row height with the digital lanes, so the
+/// chart keeps one common lane grid.
+double digitalLaneHeight(
+  double height, {
+  int analogChannelCount = 0,
+  bool showDigitalLanes = true,
+}) {
+  final int total = digitalTotalLaneCount(
+    analogChannelCount,
+    showDigitalLanes: showDigitalLanes,
+  );
+  return total <= 0 ? 0.0 : height / total;
+}
+
+/// Height of the analog lane band above the digital lanes.
+double analogLaneBandHeight(
+  double height,
+  int analogChannelCount, {
+  bool showDigitalLanes = true,
+}) =>
+    (analogChannelCount < 0 ? 0 : analogChannelCount) *
+    digitalLaneHeight(
+      height,
+      analogChannelCount: analogChannelCount,
+      showDigitalLanes: showDigitalLanes,
+    );
+
+/// Y coordinate of an analog channel's lane centre inside the analog band.
 ///
 /// [offset] is the local vertical position in lane-height units; 0 keeps the
 /// channel in its default lane.
-double digitalChannelCenterY(int channel, double height, double offset) =>
-    ((channel + 0.5) + offset) * digitalLaneHeight(height);
+double analogChannelCenterY(
+  int channel,
+  double height,
+  int analogChannelCount,
+  double offset, {
+  bool showDigitalLanes = true,
+}) =>
+    ((channel + 0.5) + offset) *
+    digitalLaneHeight(
+      height,
+      analogChannelCount: analogChannelCount,
+      showDigitalLanes: showDigitalLanes,
+    );
+
+/// Y coordinate of a digital channel's lane centre.
+///
+/// The analog band sits above the digital lanes, so the digital rows start
+/// after [analogChannelCount] lane heights. [offset] is relative to the
+/// channel's default lane inside the digital band.
+double digitalChannelCenterY(
+  int channel,
+  double height,
+  double offset, {
+  int analogChannelCount = 0,
+  bool showDigitalLanes = true,
+}) =>
+    analogLaneBandHeight(
+      height,
+      analogChannelCount,
+      showDigitalLanes: showDigitalLanes,
+    ) +
+    ((channel + 0.5) + offset) *
+        digitalLaneHeight(
+          height,
+          analogChannelCount: analogChannelCount,
+          showDigitalLanes: showDigitalLanes,
+        );
 
 /// Visible time range of the digital chart for [tdDiv] at [zoom].
 ({double min, double max}) digitalVisibleTimeRange(
@@ -87,7 +163,12 @@ class DigitalWaveformPainter extends CustomPainter {
     required this.zoom,
     required this.display,
     required this.digitalEnabled,
+    this.showDigitalLanes = true,
     required this.channelLabels,
+    this.analogChannelCount = 0,
+    this.analogTraces = const <WaveformData?>[],
+    this.analogChannelVisible = const <bool>[],
+    this.analogChannelOffsets = const <double>[],
     this.decodeResult,
     this.decodeHighlightIndices = const <int>{},
   });
@@ -102,8 +183,26 @@ class DigitalWaveformPainter extends CustomPainter {
   final DigitalDisplaySettings display;
   final bool digitalEnabled;
 
+  /// Whether the 16 digital lane rows are part of the chart layout.
+  ///
+  /// Two-channel instruments have no digital lines; the analog lanes then
+  /// fill the complete lane area and no D0–D15 labels are drawn.
+  final bool showDigitalLanes;
+
   /// Optional custom names shown next to the D0–D15 lane labels.
   final List<String?> channelLabels;
+
+  /// Number of analog channels shown above the digital lanes (0, 2 or 4).
+  final int analogChannelCount;
+
+  /// Compressed analog waveforms, index 0 = CH1.
+  final List<WaveformData?> analogTraces;
+
+  /// Local visibility of the analog channels, index 0 = CH1.
+  final List<bool> analogChannelVisible;
+
+  /// Analog lane positions inside the analog band, in lane-height units.
+  final List<double> analogChannelOffsets;
 
   /// Optional validated decode result shown in the strip below the lanes.
   final ProtocolDecodeResult? decodeResult;
@@ -270,8 +369,15 @@ class DigitalWaveformPainter extends CustomPainter {
     );
     final double laneBottom = laneTop + laneAreaHeight;
     final double busTop = laneBottom + decodeHeight;
-    _drawGrid(canvas, size, plotRect, laneTop, laneAreaHeight);
-    _drawLabels(canvas, size, laneTop, laneAreaHeight);
+    _drawGrid(
+      canvas,
+      size,
+      plotRect,
+      laneTop,
+      laneAreaHeight,
+      showDigitalLanes,
+    );
+    _drawLabels(canvas, size, laneTop, laneAreaHeight, showDigitalLanes);
     _drawTimeRuler(canvas, plotRect);
     if (decodeHeight > 0 || display.busEnabled) {
       _drawStripSeparator(canvas, size, laneBottom);
@@ -279,22 +385,24 @@ class DigitalWaveformPainter extends CustomPainter {
     if (decodeHeight > 0 && display.busEnabled) {
       _drawStripSeparator(canvas, size, busTop);
     }
+    // Analog lanes are independent of the digital mode; they are drawn from
+    // the same frozen frame and therefore share the time axis.
+    _drawAnalogTraces(
+      canvas,
+      plotRect,
+      laneTop,
+      laneAreaHeight,
+      showDigitalLanes,
+    );
 
-    if (!digitalEnabled) {
-      if (decodeHeight > 0) {
-        _drawDecodeEmpty(canvas, size, laneBottom);
-      }
-      if (display.busEnabled) {
-        _drawBusEmpty(canvas, size, busTop);
-      }
-      return;
-    }
     final tb = timebase;
-    if (tb == null ||
-        tb.pointCount <= 1 ||
-        tb.sampleInterval <= 0 ||
-        tdDiv <= 0 ||
-        plotRect.width <= 0) {
+    final bool timingAvailable =
+        tb != null &&
+        tb.pointCount > 1 &&
+        tb.sampleInterval > 0 &&
+        tdDiv > 0 &&
+        plotRect.width > 0;
+    if (!timingAvailable) {
       if (decodeHeight > 0) {
         _drawDecodeEmpty(canvas, size, laneBottom);
       }
@@ -310,37 +418,45 @@ class DigitalWaveformPainter extends CustomPainter {
 
     final int firstSample = _sampleAtTime(tb, visibleTMin);
     final int lastSample = _sampleAtTime(tb, visibleTMax);
-    final double laneHeight = digitalLaneHeight(laneAreaHeight);
+    final double laneHeight = digitalLaneHeight(
+      laneAreaHeight,
+      analogChannelCount: analogChannelCount,
+      showDigitalLanes: showDigitalLanes,
+    );
     final double amplitude = laneHeight * display.traceHeightFraction;
 
-    canvas.save();
-    canvas.clipRect(
-      Rect.fromLTWH(plotRect.left, laneTop, plotRect.width, laneAreaHeight),
-    );
-    for (var channel = 0; channel < 16; channel++) {
-      if (!channelVisible[channel]) continue;
-      final trace = traces[channel];
-      if (trace == null || trace.pointCount <= 1) continue;
-      _drawTrace(
-        canvas,
-        plotRect,
-        trace,
-        channel,
-        laneTop +
-            digitalChannelCenterY(
-              channel,
-              laneAreaHeight,
-              channelOffsets[channel],
-            ),
-        amplitude,
-        tb,
-        visibleTMin,
-        visibleTMax,
-        firstSample,
-        lastSample,
+    if (digitalEnabled && showDigitalLanes) {
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTWH(plotRect.left, laneTop, plotRect.width, laneAreaHeight),
       );
+      for (var channel = 0; channel < 16; channel++) {
+        if (!channelVisible[channel]) continue;
+        final trace = traces[channel];
+        if (trace == null || trace.pointCount <= 1) continue;
+        _drawTrace(
+          canvas,
+          plotRect,
+          trace,
+          channel,
+          laneTop +
+              digitalChannelCenterY(
+                channel,
+                laneAreaHeight,
+                channelOffsets[channel],
+                analogChannelCount: analogChannelCount,
+                showDigitalLanes: showDigitalLanes,
+              ),
+          amplitude,
+          tb,
+          visibleTMin,
+          visibleTMax,
+          firstSample,
+          lastSample,
+        );
+      }
+      canvas.restore();
     }
-    canvas.restore();
 
     if (decodeHeight > 0) {
       _drawDecodeStrip(
@@ -353,7 +469,11 @@ class DigitalWaveformPainter extends CustomPainter {
       );
     }
     if (display.busEnabled) {
-      _drawBusStrip(canvas, size, busTop, tb, visibleTMin, visibleTMax);
+      if (digitalEnabled) {
+        _drawBusStrip(canvas, size, busTop, tb, visibleTMin, visibleTMax);
+      } else {
+        _drawBusEmpty(canvas, size, busTop);
+      }
     }
   }
 
@@ -363,6 +483,7 @@ class DigitalWaveformPainter extends CustomPainter {
     Rect plotRect,
     double laneTop,
     double laneAreaHeight,
+    bool showDigitalLanes,
   ) {
     final major = Paint()
       ..color = Colors.white.withAlpha(77)
@@ -399,13 +520,24 @@ class DigitalWaveformPainter extends CustomPainter {
         major,
       );
     }
-    final double laneHeight = laneAreaHeight / 16;
-    for (var laneIndex = 1; laneIndex < 16; laneIndex++) {
+    final int analogCount = analogChannelCount;
+    final double laneHeight = digitalLaneHeight(
+      laneAreaHeight,
+      analogChannelCount: analogCount,
+      showDigitalLanes: showDigitalLanes,
+    );
+    final int totalLanes = digitalTotalLaneCount(
+      analogCount,
+      showDigitalLanes: showDigitalLanes,
+    );
+    for (var laneIndex = 1; laneIndex < totalLanes; laneIndex++) {
       final double y = laneTop + laneHeight * laneIndex;
+      final bool analogBoundary = analogCount > 0 && laneIndex == analogCount;
+      final bool digitalGroupBoundary = laneIndex == analogCount + 8;
       canvas.drawLine(
         Offset(plotRect.left, y),
         Offset(plotRect.right, y),
-        laneIndex == 8 ? groupSeparator : lane,
+        analogBoundary || digitalGroupBoundary ? groupSeparator : lane,
       );
     }
   }
@@ -483,10 +615,49 @@ class DigitalWaveformPainter extends CustomPainter {
     Size size,
     double laneTop,
     double laneAreaHeight,
+    bool showDigitalLanes,
   ) {
-    final double laneHeight = digitalLaneHeight(laneAreaHeight);
+    final int analogCount = analogChannelCount;
+    final double laneHeight = digitalLaneHeight(
+      laneAreaHeight,
+      analogChannelCount: analogCount,
+      showDigitalLanes: showDigitalLanes,
+    );
     final double fontSize = (laneHeight * 0.55).clamp(8.0, 11.0);
-    for (var channel = 0; channel < 16; channel++) {
+    for (var index = 0; index < analogCount; index++) {
+      final bool visible = index < analogChannelVisible.length
+          ? analogChannelVisible[index]
+          : false;
+      final Color color = waveformChannelColors[index].withAlpha(
+        visible ? 230 : 90,
+      );
+      final painter = TextPainter(
+        text: TextSpan(
+          text: 'CH${index + 1}',
+          style: TextStyle(
+            color: color,
+            fontSize: fontSize,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final double offset = index < analogChannelOffsets.length
+          ? analogChannelOffsets[index]
+          : 0.0;
+      final double centerY =
+          laneTop +
+          analogChannelCenterY(
+            index,
+            laneAreaHeight,
+            analogCount,
+            offset,
+            showDigitalLanes: showDigitalLanes,
+          );
+      painter.paint(canvas, Offset(6, centerY - painter.height / 2));
+    }
+    final int digitalLabels = showDigitalLanes ? digitalLaneCount : 0;
+    for (var channel = 0; channel < digitalLabels; channel++) {
       final visible = channelVisible[channel];
       final color = digitalChannelColors[channel].withAlpha(visible ? 230 : 90);
       final painter = TextPainter(
@@ -506,6 +677,8 @@ class DigitalWaveformPainter extends CustomPainter {
             channel,
             laneAreaHeight,
             channelOffsets[channel],
+            analogChannelCount: analogCount,
+            showDigitalLanes: showDigitalLanes,
           );
       painter.paint(canvas, Offset(6, centerY - painter.height / 2));
 
@@ -539,6 +712,129 @@ class DigitalWaveformPainter extends CustomPainter {
         Paint()..color = const Color(0xCC0A192F),
       );
       namePainter.paint(canvas, Offset(left, top));
+    }
+  }
+
+  /// Draws the analog channels as compressed lanes above the digital traces.
+  ///
+  /// Every lane auto-fits the visible voltage range of its channel so the
+  /// waveform fills the lane like a logic trace fills its row. A per-column
+  /// min/max envelope keeps peaks visible at any decimation.
+  void _drawAnalogTraces(
+    Canvas canvas,
+    Rect plotRect,
+    double laneTop,
+    double laneAreaHeight,
+    bool showDigitalLanes,
+  ) {
+    if (analogChannelCount <= 0 || analogTraces.isEmpty) return;
+    if (tdDiv <= 0 || plotRect.width <= 0 || laneAreaHeight <= 0) return;
+    final range = digitalVisibleTimeRange(tdDiv, trdl, zoom);
+    final double visibleSpan = range.max - range.min;
+    if (visibleSpan <= 0) return;
+    final double laneHeight = digitalLaneHeight(
+      laneAreaHeight,
+      analogChannelCount: analogChannelCount,
+      showDigitalLanes: showDigitalLanes,
+    );
+    final double amplitude = laneHeight * 0.7;
+    final int columns = math.max(2, plotRect.width.ceil());
+
+    for (var channel = 0; channel < analogChannelCount; channel++) {
+      if (channel >= analogChannelVisible.length ||
+          !analogChannelVisible[channel]) {
+        continue;
+      }
+      if (channel >= analogTraces.length) continue;
+      final WaveformData? data = analogTraces[channel];
+      if (data == null || data.points.length < 2) continue;
+
+      final double offset = channel < analogChannelOffsets.length
+          ? analogChannelOffsets[channel]
+          : 0.0;
+      final double centerY =
+          laneTop +
+          analogChannelCenterY(
+            channel,
+            laneAreaHeight,
+            analogChannelCount,
+            offset,
+            showDigitalLanes: showDigitalLanes,
+          );
+      final double laneTopY = centerY - laneHeight / 2;
+
+      final lows = Float64List(columns);
+      final highs = Float64List(columns);
+      for (var column = 0; column < columns; column++) {
+        lows[column] = double.infinity;
+        highs[column] = double.negativeInfinity;
+      }
+
+      final points = data.points;
+      final double dataSpan = points.last.$1 - points.first.$1;
+      final bool expandToDisplay =
+          dataSpan <= 0 || dataSpan < visibleSpan * 0.25;
+      var found = false;
+      for (var index = 0; index < points.length; index++) {
+        final double x = expandToDisplay
+            ? index / (points.length - 1) * plotRect.width
+            : (points[index].$1 - range.min) / visibleSpan * plotRect.width;
+        if (x < 0 || x >= plotRect.width) continue;
+        final int column = x.floor().clamp(0, columns - 1);
+        final double voltage = points[index].$2;
+        if (voltage < lows[column]) lows[column] = voltage;
+        if (voltage > highs[column]) highs[column] = voltage;
+        found = true;
+      }
+      if (!found) continue;
+
+      var minVoltage = double.infinity;
+      var maxVoltage = double.negativeInfinity;
+      for (var column = 0; column < columns; column++) {
+        if (highs[column] < lows[column]) continue;
+        if (lows[column] < minVoltage) minVoltage = lows[column];
+        if (highs[column] > maxVoltage) maxVoltage = highs[column];
+      }
+      if (!minVoltage.isFinite || !maxVoltage.isFinite) continue;
+      var padding = (maxVoltage - minVoltage) * 0.08;
+      if (padding <= 0) padding = 0.5;
+      final double vMin = minVoltage - padding;
+      final double vMax = maxVoltage + padding;
+      final double vMid = (vMin + vMax) / 2;
+      final double vRange = vMax - vMin;
+
+      double yFor(double voltage) =>
+          centerY - (voltage - vMid) / vRange * amplitude;
+
+      final path = Path();
+      var started = false;
+      for (var column = 0; column < columns; column++) {
+        if (highs[column] < lows[column]) continue;
+        final double x = plotRect.left + column + 0.5;
+        final double top = yFor(highs[column]);
+        final double bottom = yFor(lows[column]);
+        if (!started) {
+          path.moveTo(x, top);
+          started = true;
+        } else {
+          path.lineTo(x, top);
+        }
+        path.lineTo(x, bottom);
+      }
+      if (!started) continue;
+
+      final paint = Paint()
+        ..color = waveformChannelColors[channel].withAlpha(220)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round;
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTWH(plotRect.left, laneTopY, plotRect.width, laneHeight),
+      );
+      canvas.drawPath(path, paint);
+      canvas.restore();
     }
   }
 
@@ -1169,12 +1465,17 @@ class DigitalWaveformPainter extends CustomPainter {
         oldDelegate.zoom.panX != zoom.panX ||
         oldDelegate.display != display ||
         oldDelegate.digitalEnabled != digitalEnabled ||
+        oldDelegate.showDigitalLanes != showDigitalLanes ||
         !identical(oldDelegate.decodeResult, decodeResult) ||
         !setEquals(
           oldDelegate.decodeHighlightIndices,
           decodeHighlightIndices,
         ) ||
-        !listEquals(oldDelegate.channelLabels, channelLabels);
+        !listEquals(oldDelegate.channelLabels, channelLabels) ||
+        oldDelegate.analogChannelCount != analogChannelCount ||
+        !identical(oldDelegate.analogTraces, analogTraces) ||
+        !listEquals(oldDelegate.analogChannelVisible, analogChannelVisible) ||
+        !listEquals(oldDelegate.analogChannelOffsets, analogChannelOffsets);
   }
 }
 
@@ -1196,6 +1497,11 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     required this.zoom,
     required this.display,
     required this.digitalEnabled,
+    this.showDigitalLanes = true,
+    this.analogChannelCount = 0,
+    this.analogLogicTraces = const <DigitalTrace?>[],
+    this.analogChannelVisible = const <bool>[],
+    this.analogChannelOffsets = const <double>[],
     required this.markerTimes,
     required this.markerLabels,
     required this.markerDistanceFraction,
@@ -1214,6 +1520,22 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   final ZoomState zoom;
   final DigitalDisplaySettings display;
   final bool digitalEnabled;
+
+  /// Number of analog lanes above the digital lanes, so the digital lane
+  /// centres and heights use the same grid as the main painter.
+  final int analogChannelCount;
+
+  /// Whether the 16 digital lane rows are part of the chart layout.
+  final bool showDigitalLanes;
+
+  /// Logic-level conversion of the analog lanes, index 0 = CH1.
+  final List<DigitalTrace?> analogLogicTraces;
+
+  /// Local visibility of the analog lanes.
+  final List<bool> analogChannelVisible;
+
+  /// Analog lane positions inside the analog band.
+  final List<double> analogChannelOffsets;
   final List<double> markerTimes;
   final List<String?> markerLabels;
   final double markerDistanceFraction;
@@ -1283,11 +1605,23 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     final int? channel = hoverChannel;
     final double? x = hoverX;
     final DigitalTimebase? tb = timebase;
-    if (!digitalEnabled || channel == null || x == null || tb == null) return;
+    if (channel == null || x == null || tb == null) return;
     if (tb.pointCount <= 1 || tb.sampleInterval <= 0 || tdDiv <= 0) return;
-    if (channel < 0 || channel >= traces.length) return;
-    if (!channelVisible[channel]) return;
-    final DigitalTrace? trace = traces[channel];
+    final bool analog = channel >= digitalLaneCount;
+    final int laneChannel = analog ? channel - digitalLaneCount : channel;
+    if (!analog && (!digitalEnabled || !showDigitalLanes)) return;
+    final List<DigitalTrace?> laneTraces = analog ? analogLogicTraces : traces;
+    final List<bool> laneVisible = analog
+        ? analogChannelVisible
+        : channelVisible;
+    final List<double> laneOffsets = analog
+        ? analogChannelOffsets
+        : channelOffsets;
+    if (laneChannel < 0 || laneChannel >= laneTraces.length) return;
+    if (laneChannel >= laneVisible.length || !laneVisible[laneChannel]) {
+      return;
+    }
+    final DigitalTrace? trace = laneTraces[laneChannel];
     if (trace == null || trace.pointCount <= 1) return;
     if (x < plotRect.left) return;
 
@@ -1305,10 +1639,32 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     );
     if (pulse == null) return;
 
-    final double laneHeight = digitalLaneHeight(laneAreaHeight);
-    final double centerY =
-        laneTop +
-        digitalChannelCenterY(channel, laneAreaHeight, channelOffsets[channel]);
+    final double laneHeight = digitalLaneHeight(
+      laneAreaHeight,
+      analogChannelCount: analogChannelCount,
+      showDigitalLanes: showDigitalLanes,
+    );
+    final double centerY = analog
+        ? laneTop +
+              analogChannelCenterY(
+                laneChannel,
+                laneAreaHeight,
+                analogChannelCount,
+                laneChannel < laneOffsets.length
+                    ? laneOffsets[laneChannel]
+                    : 0.0,
+                showDigitalLanes: showDigitalLanes,
+              )
+        : laneTop +
+              digitalChannelCenterY(
+                laneChannel,
+                laneAreaHeight,
+                laneChannel < laneOffsets.length
+                    ? laneOffsets[laneChannel]
+                    : 0.0,
+                analogChannelCount: analogChannelCount,
+                showDigitalLanes: showDigitalLanes,
+              );
     final double amplitude = laneHeight * display.traceHeightFraction;
     final double topY = math.max(
       laneTop + 10.0,
@@ -1422,7 +1778,7 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
   ) {
     final DecodedItem? item = hoverDecodeItem;
     final ProtocolDecodeResult? result = decodeResult;
-    if (!digitalEnabled || item == null || result == null || tdDiv <= 0) {
+    if (item == null || result == null || tdDiv <= 0) {
       return;
     }
     final List<String> rowKeys = DigitalWaveformPainter.decodeRowKeys(result);
@@ -1757,6 +2113,11 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         oldDelegate.zoom.panX != zoom.panX ||
         oldDelegate.display != display ||
         oldDelegate.digitalEnabled != digitalEnabled ||
+        oldDelegate.showDigitalLanes != showDigitalLanes ||
+        oldDelegate.analogChannelCount != analogChannelCount ||
+        !identical(oldDelegate.analogLogicTraces, analogLogicTraces) ||
+        !listEquals(oldDelegate.analogChannelVisible, analogChannelVisible) ||
+        !listEquals(oldDelegate.analogChannelOffsets, analogChannelOffsets) ||
         !listEquals(oldDelegate.markerTimes, markerTimes) ||
         !listEquals(oldDelegate.markerLabels, markerLabels) ||
         oldDelegate.markerDistanceFraction != markerDistanceFraction ||

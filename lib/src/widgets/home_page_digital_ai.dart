@@ -24,14 +24,14 @@ extension _HomeDigitalAi on _OsciHomePageState {
     return labels;
   }
 
-  /// Error result when no digital acquisition with a time base is available.
+  /// Error result when no digital or analog acquisition is available.
   Map<String, dynamic>? _analyzerNoAcquisitionError() {
     final controller = _digitalController;
-    if (controller.lastRaw == null || !controller.hasAnyTrace) {
+    if (controller.lastRaw == null || !controller.hasAnyLogicTrace) {
       return <String, dynamic>{
         'error':
-            'No digital acquisition is available. Enable digital mode in the '
-            'Digital Panel, switch on the lines and press Refresh first.',
+            'No acquisition is available. Switch on at least one analog or '
+            'digital channel and press Refresh in the Digital Panel first.',
       };
     }
     if (controller.timebase == null) {
@@ -173,6 +173,10 @@ extension _HomeDigitalAi on _OsciHomePageState {
         channel++
       )
         if (controller.channelVisible[channel]) digitalChannelName(channel),
+      for (var analog = 0; analog < controller.analogChannelCount; analog++)
+        if (analog < controller.analogChannelVisible.length &&
+            controller.analogChannelVisible[analog])
+          digitalChannelName(channelIndexForAnalog(analog)),
     ];
     final timebase = controller.timebase;
     final (timeRangeStart, timeRangeEnd) = _acquisitionTimeRange(capture);
@@ -302,8 +306,8 @@ extension _HomeDigitalAi on _OsciHomePageState {
     if (invalid.isNotEmpty) {
       return <String, dynamic>{
         'error':
-            'Invalid line name(s): ${invalid.join(', ')}. Use D0 to D15 or '
-            'the line label. ${_availableLinesHint(capture)}',
+            'Invalid line name(s): ${invalid.join(', ')}. Use D0 to D15, '
+            'CH1 to CH4 or the line label. ${_availableLinesHint(capture)}',
       };
     }
     final requested = _resolveLineTokens(request.channels);
@@ -359,8 +363,8 @@ extension _HomeDigitalAi on _OsciHomePageState {
     if (invalid.isNotEmpty) {
       return <String, dynamic>{
         'error':
-            'Invalid line name(s): ${invalid.join(', ')}. Use D0 to D15 or '
-            'the line label. ${_availableLinesHint(capture)}',
+            'Invalid line name(s): ${invalid.join(', ')}. Use D0 to D15, '
+            'CH1 to CH4 or the line label. ${_availableLinesHint(capture)}',
       };
     }
     final active = capture.activeChannels;
@@ -430,8 +434,8 @@ extension _HomeDigitalAi on _OsciHomePageState {
         },
         'hint':
             'No protocol is decoded for the current acquisition. Enable auto '
-            'detection or assign the protocol in the Digital Panel, then '
-            'press Refresh.',
+            'detection or assign the protocol (analog channels are available '
+            'as CH1-CH4) in the Digital Panel, then press Refresh.',
       };
     }
     final boundary = _decodeBoundaryForAi(
@@ -466,9 +470,9 @@ extension _HomeDigitalAi on _OsciHomePageState {
     if (channel == null) {
       return <String, dynamic>{
         'error':
-            'Invalid line "${request.channel ?? ''}". Use D0 to D15, a '
-            'protocol role (SCLK, CS, MOSI, MISO, RX, TX) or the line label. '
-            '${_availableLinesHint(capture)}',
+            'Invalid line "${request.channel ?? ''}". Use D0 to D15, CH1 to '
+            'CH4, a protocol role (SCLK, CS, MOSI, MISO, RX, TX) or the line '
+            'label. ${_availableLinesHint(capture)}',
       };
     }
     final channelB = request.channelB == null
@@ -477,8 +481,8 @@ extension _HomeDigitalAi on _OsciHomePageState {
     if (request.channelB != null && channelB == null) {
       return <String, dynamic>{
         'error':
-            'Invalid line B "${request.channelB}". Use D0 to D15, a protocol '
-            'role or the line label. ${_availableLinesHint(capture)}',
+            'Invalid line B "${request.channelB}". Use D0 to D15, CH1 to CH4, '
+            'a protocol role or the line label. ${_availableLinesHint(capture)}',
       };
     }
     final (timeRangeStart, timeRangeEnd) = _acquisitionTimeRange(capture);

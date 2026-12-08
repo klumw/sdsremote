@@ -36,6 +36,8 @@ Future<void> showTriggerSetupPanel(
   TriggerLevelBounds Function(TriggerSource source)? levelBoundsFor,
   TriggerLevelBounds? thresholdBounds,
   List<String?> channelLabels = const <String?>[],
+  int analogChannelCount = 4,
+  bool digitalChannelsAvailable = true,
   bool isOnline = true,
   Duration pollInterval = const Duration(seconds: 3),
 }) {
@@ -52,6 +54,8 @@ Future<void> showTriggerSetupPanel(
       levelBoundsFor: levelBoundsFor,
       thresholdBounds: thresholdBounds,
       channelLabels: channelLabels,
+      analogChannelCount: analogChannelCount,
+      digitalChannelsAvailable: digitalChannelsAvailable,
       isOnline: isOnline,
       pollInterval: pollInterval,
     ),
@@ -71,6 +75,8 @@ class TriggerSetupPanel extends StatefulWidget {
     this.levelBoundsFor,
     this.thresholdBounds,
     this.channelLabels = const <String?>[],
+    this.analogChannelCount = 4,
+    this.digitalChannelsAvailable = true,
     this.isOnline = true,
     this.pollInterval = const Duration(seconds: 3),
   });
@@ -99,6 +105,12 @@ class TriggerSetupPanel extends StatefulWidget {
 
   /// User labels of D0–D15 from the digital panel.
   final List<String?> channelLabels;
+
+  /// Number of analog channels of the connected instrument (2 or 4).
+  final int analogChannelCount;
+
+  /// Whether the instrument exposes the digital lines D0–D15.
+  final bool digitalChannelsAvailable;
 
   final bool isOnline;
   final Duration pollInterval;
@@ -132,11 +144,24 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
 
   Timer? _pollTimer;
 
+  /// Analog channels that can be used as trigger sources.
+  int get _availableAnalogCount => widget.analogChannelCount < 1
+      ? 1
+      : (widget.analogChannelCount > PatternChannel.analog.length
+            ? PatternChannel.analog.length
+            : widget.analogChannelCount);
+
+  TriggerConfig _restrictTriggerConfig(TriggerConfig config) =>
+      config.restrictToChannels(
+        analogChannelCount: _availableAnalogCount,
+        digitalChannelsAvailable: widget.digitalChannelsAvailable,
+      );
+
   @override
   void initState() {
     super.initState();
-    _draft = widget.snapshot.config;
-    _lastLoaded = widget.snapshot.config;
+    _draft = _restrictTriggerConfig(widget.snapshot.config);
+    _lastLoaded = _draft;
     _levelAnchorVolts = _draft.levelVolts;
     _warnings = List<String>.of(widget.snapshot.warnings);
     _activeTypeToken = widget.snapshot.activeTypeToken;
@@ -428,7 +453,7 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
             key: const ValueKey('trigger-source'),
             label: 'Source',
             value: _draft.source,
-            items: TriggerSource.values,
+            items: _edgeSources,
             labelOf: _edgeSourceLabel,
             enabled: !_busy,
             onChanged: (source) {
@@ -563,6 +588,8 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
       TriggerPatternEditor(
         config: _draft,
         channelLabels: widget.channelLabels,
+        analogChannelCount: _availableAnalogCount,
+        digitalChannelsAvailable: widget.digitalChannelsAvailable,
         onChanged: _busy ? (_) {} : _setDraft,
       ),
     );
@@ -575,6 +602,8 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
         config: _draft,
         onChanged: _busy ? (_) {} : _setDraft,
         channelLabels: widget.channelLabels,
+        analogChannelCount: _availableAnalogCount,
+        digitalChannelsAvailable: widget.digitalChannelsAvailable,
       ),
     );
   }
@@ -712,6 +741,15 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
       source == TriggerSource.external ||
       source == TriggerSource.external5;
 
+  /// Trigger sources available on the connected instrument.
+  List<TriggerSource> get _edgeSources => <TriggerSource>[
+    ...TriggerSource.channels.take(_availableAnalogCount),
+    TriggerSource.external,
+    TriggerSource.external5,
+    TriggerSource.line,
+    if (widget.digitalChannelsAvailable) ...TriggerSource.digital,
+  ];
+
   /// Source label with the digital-panel label of a D0-D15 line.
   String _edgeSourceLabel(TriggerSource source) {
     final int? channel = source.digitalChannel;
@@ -760,27 +798,30 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
     TriggerSnapshot snapshot, {
     bool keepAnalog = true,
   }) {
-    final TriggerConfig config = snapshot.config;
+    final TriggerConfig config = _restrictTriggerConfig(snapshot.config);
     if (config.type != TriggerType.pattern ||
         _draft.type != TriggerType.pattern) {
       return config;
     }
     TriggerConfig merged = config;
     if (keepAnalog) {
-      for (final channel in PatternChannel.analog) {
+      for (final channel in PatternChannel.analog.take(_availableAnalogCount)) {
         merged = merged.withPatternState(channel, _draft.stateFor(channel));
       }
     }
-    for (final channel in PatternChannel.digital) {
-      merged = merged.withPatternState(channel, _draft.stateFor(channel));
+    if (widget.digitalChannelsAvailable) {
+      for (final channel in PatternChannel.digital) {
+        merged = merged.withPatternState(channel, _draft.stateFor(channel));
+      }
     }
-    return merged;
+    return _restrictTriggerConfig(merged);
   }
 
   void _setDraft(TriggerConfig next, {bool clearsReadOnly = false}) {
+    final TriggerConfig restricted = _restrictTriggerConfig(next);
     setState(() {
-      _draft = next;
-      _dirty = next != _lastLoaded;
+      _draft = restricted;
+      _dirty = restricted != _lastLoaded;
       if (clearsReadOnly) _readOnly = false;
       _externalChange = false;
       _errors = const <String>[];
@@ -858,12 +899,16 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
 
   /// Adopts a successful apply into the draft and the synchronised state.
   void _adoptApplyResult(TriggerApplyResult result) {
-    final TriggerConfig verified = result.verified?.config ?? _draft;
+    final TriggerConfig verified = _restrictTriggerConfig(
+      result.verified?.config ?? _draft,
+    );
     // Keep the pattern the user set: the read-back cannot represent the
     // digital states and may report stale analog ones.
-    final TriggerConfig adopted = verified.type == TriggerType.pattern
-        ? verified.copyWith(pattern: _draft.pattern)
-        : verified;
+    final TriggerConfig adopted = _restrictTriggerConfig(
+      verified.type == TriggerType.pattern
+          ? verified.copyWith(pattern: _draft.pattern)
+          : verified,
+    );
     _draft = adopted;
     _lastLoaded = adopted;
     _levelAnchorVolts = adopted.levelVolts;

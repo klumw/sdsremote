@@ -39,7 +39,7 @@ class DigitalReportChannel {
     required this.pointCount,
   });
 
-  /// Digital channel index (0 = D0).
+  /// Combined channel index (0 = D0, 16 = CH1).
   final int channel;
 
   /// Optional user-assigned lane name.
@@ -252,7 +252,7 @@ class DigitalReport {
               data: [
                 for (final channel in data.channels)
                   [
-                    'D${channel.channel}',
+                    digitalChannelName(channel.channel),
                     _text(channel.label) ?? 'N/A',
                     channel.visible ? 'yes' : 'no',
                     _fmtFrequency(channel.frequencyHz),
@@ -339,7 +339,9 @@ class DigitalReport {
       if (data.channels.isNotEmpty)
         [
           'Channels with data',
-          data.channels.map((channel) => 'D${channel.channel}').join(', '),
+          data.channels
+              .map((channel) => digitalChannelName(channel.channel))
+              .join(', '),
         ],
     ];
     return rows;
@@ -540,7 +542,7 @@ class DigitalReport {
     for (final entry in _orderedChannels(assignment).entries) {
       rows.add([
         protocolRoleDisplayLabel(entry.key, assignment),
-        'D${entry.value}',
+        digitalChannelName(entry.value),
       ]);
     }
     rows.addAll(_settingRows(assignment));

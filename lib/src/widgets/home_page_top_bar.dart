@@ -22,6 +22,7 @@ class HomePageTopBar extends StatelessWidget {
     required this.digitalAcquired,
     required this.isAcquiringDigital,
     required this.showDigital,
+    required this.digitalAnalogOnly,
     required this.digitalAvailable,
     required this.isOnline,
     required this.isAcquiring,
@@ -59,6 +60,7 @@ class HomePageTopBar extends StatelessWidget {
   final bool digitalAcquired;
   final bool isAcquiringDigital;
   final bool showDigital;
+  final bool digitalAnalogOnly;
   final bool digitalAvailable;
   final bool isOnline;
   final bool isAcquiring;
@@ -263,7 +265,9 @@ class HomePageTopBar extends StatelessWidget {
                 ? const AnimatedSyncIcon(size: 25, color: Colors.white)
                 : const Icon(Icons.stairs, size: 25),
             tooltip: digitalAvailable
-                ? 'Digital channels (D0-D15)'
+                ? (digitalAnalogOnly
+                      ? 'Digital panel (analog channels only)'
+                      : 'Digital channels (D0-D15)')
                 : 'Digital mode is not available on this instrument',
             onPressed:
                 (digitalAvailable &&

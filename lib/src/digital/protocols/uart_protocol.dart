@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../digital_models.dart';
 import 'protocol_detector.dart';
 import 'protocol_models.dart';
 import 'signal_features.dart';
@@ -975,7 +976,8 @@ class UartProtocolDetector
       }
 
       final evidence = <String>[
-        'D${feature.channel}: idle ${settings.idleHigh ? 'high' : 'low'}, '
+        '${digitalChannelName(feature.channel)}: '
+            'idle ${settings.idleHigh ? 'high' : 'low'}, '
             '${uartFrameFormatLabel(settings)} at ${settings.baudRate} bit/s',
         'Bit period: ${samplesPerBit.toStringAsFixed(2)} samples',
         'Decoded ${decode.items.length} frame(s) from ${auto.startEdges} '

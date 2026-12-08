@@ -204,6 +204,7 @@ extension _HomeConnection on _OsciHomePageState {
           _firmwareCompatibility = firmwareCompatibility;
           _sdsDeviceContext = _sdsDeviceContext?.withInstrumentModel(model);
           _numChannels = chsChannels ?? channelCountForModel(model);
+          _digitalController.setInstrumentChannelCount(_numChannels);
           if (_selectedChannel > _numChannels) _selectedChannel = 1;
           if (modelChanged) {
             _digitalSupported = null;
@@ -211,7 +212,9 @@ extension _HomeConnection on _OsciHomePageState {
             _digitalController.clear();
           }
           if (_numChannels < 4) {
-            _digitalSupported = false;
+            // Two-channel models have no digital subsystem, but the Digital
+            // Panel still shows their analog channels in analog-only mode.
+            _digitalSupported = null;
             _digitalAcquired = false;
             _digitalController.clear();
           }
@@ -251,9 +254,9 @@ extension _HomeConnection on _OsciHomePageState {
   Future<void> _probeDigitalSupport({bool force = false}) async {
     if (!mounted) return;
     if (_numChannels < 4) {
-      if (_digitalSupported != false) {
+      if (_digitalSupported != null) {
         _setState(() {
-          _digitalSupported = false;
+          _digitalSupported = null;
           _digitalAcquired = false;
           _digitalController.clear();
         });

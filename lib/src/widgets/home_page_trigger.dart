@@ -12,6 +12,13 @@ extension _HomeTrigger on _OsciHomePageState {
     query: _queryTriggerInstrument,
   );
 
+  /// Analog channels the trigger editors may offer.
+  int get _triggerAnalogChannelCount => _numChannels >= 4 ? 4 : 2;
+
+  /// Whether the digital lines D0–D15 can be trigger sources.
+  bool get _triggerDigitalChannelsAvailable =>
+      _digitalController.digitalChannelsAvailable;
+
   /// Queries the instrument for the trigger driver.
   ///
   /// The instrument is resolved on every call, so a reconnect does not leave
@@ -42,7 +49,10 @@ extension _HomeTrigger on _OsciHomePageState {
     } on Object catch (error) {
       _showErrorSnackBar('Could not read the trigger: $error');
       snapshot = TriggerSnapshot(
-        config: _triggerConfig ?? TriggerConfig.defaults,
+        config: (_triggerConfig ?? TriggerConfig.defaults).restrictToChannels(
+          analogChannelCount: _triggerAnalogChannelCount,
+          digitalChannelsAvailable: _triggerDigitalChannelsAvailable,
+        ),
         activeTypeToken: _triggerActiveTypeToken,
         warnings: <String>['Could not read the trigger: $error'],
       );
@@ -61,6 +71,8 @@ extension _HomeTrigger on _OsciHomePageState {
       levelBoundsFor: _triggerLevelBoundsFor,
       thresholdBounds: _triggerThresholdBounds,
       channelLabels: _digitalChannelLabels,
+      analogChannelCount: _triggerAnalogChannelCount,
+      digitalChannelsAvailable: _triggerDigitalChannelsAvailable,
     );
     if (mounted) _setState(() {});
   }
@@ -82,7 +94,11 @@ extension _HomeTrigger on _OsciHomePageState {
           instrument.queryString(command, maxLen: maxLen, timeout: timeout),
       write: (command) => instrument.writeString(command),
     );
-    final TriggerConfig config = _triggerConfig ?? TriggerConfig.defaults;
+    final TriggerConfig config = (_triggerConfig ?? TriggerConfig.defaults)
+        .restrictToChannels(
+          analogChannelCount: _triggerAnalogChannelCount,
+          digitalChannelsAvailable: _triggerDigitalChannelsAvailable,
+        );
     final TriggerSource source = config.source.isAnalogChannel
         ? config.source
         : TriggerSource.ch1;
@@ -113,13 +129,16 @@ extension _HomeTrigger on _OsciHomePageState {
       gateway: gateway,
       fallback: fallback,
       levelToleranceVolts: tolerance,
+      analogChannelCount: _triggerAnalogChannelCount,
     );
   }
 
   /// Reads the trigger state and stores it for the side-panel summary.
   Future<TriggerSnapshot> _readTriggerConfig() async {
-    final TriggerSnapshot snapshot = _withCachedDigitalPattern(
-      await _triggerDriverInstance.read(serialBus: _triggerSerialBus),
+    final TriggerSnapshot snapshot = _restrictTriggerSnapshot(
+      _withCachedDigitalPattern(
+        await _triggerDriverInstance.read(serialBus: _triggerSerialBus),
+      ),
     );
     if (mounted) {
       _setState(() {
@@ -139,8 +158,8 @@ extension _HomeTrigger on _OsciHomePageState {
   /// the reply contained, and the `trigger_settings` tool omits the rest and
   /// marks the digital states as unavailable.
   Future<TriggerSnapshot> _readTriggerConfigForAi() async {
-    final TriggerSnapshot snapshot = await _triggerDriverInstance.read(
-      serialBus: _triggerSerialBus,
+    final TriggerSnapshot snapshot = _restrictTriggerSnapshot(
+      await _triggerDriverInstance.read(serialBus: _triggerSerialBus),
     );
     if (mounted) {
       _setState(() {
@@ -152,12 +171,26 @@ extension _HomeTrigger on _OsciHomePageState {
     return snapshot;
   }
 
+  /// Drops trigger sources the connected instrument does not provide.
+  TriggerSnapshot _restrictTriggerSnapshot(TriggerSnapshot snapshot) =>
+      TriggerSnapshot(
+        config: snapshot.config.restrictToChannels(
+          analogChannelCount: _triggerAnalogChannelCount,
+          digitalChannelsAvailable: _triggerDigitalChannelsAvailable,
+        ),
+        activeTypeToken: snapshot.activeTypeToken,
+        warnings: snapshot.warnings,
+        reportedPatternChannels: snapshot.reportedPatternChannels,
+        rawPatternResponse: snapshot.rawPatternResponse,
+      );
+
   /// Restores the digital states the app wrote last.
   ///
   /// The instrument does not report them through `TRPA?`, so an unfilled
   /// snapshot would otherwise reset the rows to don't-care on every open.
   TriggerSnapshot _withCachedDigitalPattern(TriggerSnapshot snapshot) {
-    if (snapshot.config.type != TriggerType.pattern ||
+    if (!_triggerDigitalChannelsAvailable ||
+        snapshot.config.type != TriggerType.pattern ||
         _triggerDigitalPattern.isEmpty) {
       return snapshot;
     }
@@ -176,7 +209,10 @@ extension _HomeTrigger on _OsciHomePageState {
 
   /// Remembers the digital states that were sent to the instrument.
   void _rememberDigitalPattern(TriggerConfig config) {
-    if (config.type != TriggerType.pattern) return;
+    if (!_triggerDigitalChannelsAvailable ||
+        config.type != TriggerType.pattern) {
+      return;
+    }
     _triggerDigitalPattern.clear();
     for (final channel in PatternChannel.digital) {
       _triggerDigitalPattern[channel] = config.stateFor(channel);
@@ -191,16 +227,20 @@ extension _HomeTrigger on _OsciHomePageState {
         errors: <String>['Device is offline.'],
       );
     }
+    final TriggerConfig effective = config.restrictToChannels(
+      analogChannelCount: _triggerAnalogChannelCount,
+      digitalChannelsAvailable: _triggerDigitalChannelsAvailable,
+    );
     // The instrument snaps levels and thresholds to steps of about 1/50 of a
     // division (2 V/div reads 1.5 V back as 1.52 V). Serial sources may sit
     // on channels with a larger scale than the edge source, so widen the
     // tolerance to the largest one in use.
     double tolerance = math.max(
       0.01,
-      (_deviceParams?.vdivFor(config.source.channelKey) ?? 2.0) * 0.03,
+      (_deviceParams?.vdivFor(effective.source.channelKey) ?? 2.0) * 0.03,
     );
-    if (config.type == TriggerType.serial) {
-      for (final SerialSource source in config.serial.sources) {
+    if (effective.type == TriggerType.serial) {
+      for (final SerialSource source in effective.serial.sources) {
         if (source.isDigital) continue;
         final double sourceVdiv =
             _deviceParams?.vdivFor(source.analog?.channelKey) ?? 2.0;
@@ -208,14 +248,15 @@ extension _HomeTrigger on _OsciHomePageState {
       }
     }
     final TriggerApplyResult result = await _triggerDriverInstance.apply(
-      config,
+      effective,
+      analogChannelCount: _triggerAnalogChannelCount,
       levelToleranceVolts: tolerance,
     );
-    if (result.success) _rememberDigitalPattern(config);
+    if (result.success) _rememberDigitalPattern(effective);
     final TriggerSnapshot? verified = result.verified;
     if (verified != null && mounted) {
       _setState(() {
-        _triggerConfig = verified.config;
+        _triggerConfig = _restrictTriggerSnapshot(verified).config;
         _triggerActiveTypeToken = verified.activeTypeToken;
         _triggerSerialBus = verified.config.serial.bus;
       });

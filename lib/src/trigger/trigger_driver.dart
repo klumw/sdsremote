@@ -187,6 +187,7 @@ class TriggerDriver {
   /// precision would reject every level that is not on the grid.
   Future<TriggerApplyResult> apply(
     TriggerConfig config, {
+    int analogChannelCount = 4,
     double levelToleranceVolts = 1e-6,
   }) async {
     final List<TriggerValidationError> validation = config.validate();
@@ -265,7 +266,10 @@ class TriggerDriver {
 
     final List<String> commands = config.type == TriggerType.pattern
         ? <String>[
-            TriggerScpi.renderPattern(config),
+            TriggerScpi.renderPattern(
+              config,
+              analogChannelCount: analogChannelCount,
+            ),
             TriggerScpi.renderMode(config.mode),
           ]
         : TriggerScpi.renderApply(config);
@@ -802,6 +806,11 @@ class TriggerDriver {
       case TriggerType.pattern:
         if (actual.patternLogic != requested.patternLogic) return false;
         for (final channel in verified.reportedPatternChannels) {
+          // A two-channel instrument may still report the unused CH3/CH4
+          // pairs. Only compare what the requested configuration contains.
+          if (!requested.pattern.any((entry) => entry.channel == channel)) {
+            continue;
+          }
           if (actual.stateFor(channel) != requested.stateFor(channel)) {
             return false;
           }

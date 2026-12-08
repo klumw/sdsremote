@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../digital_models.dart';
 import 'protocol_detector.dart';
 import 'protocol_models.dart';
 import 'signal_features.dart';
@@ -777,15 +778,15 @@ class I2sProtocolDetector
       );
     }
     final evidence = <String>[
-      'BCLK D${bclkFeature.channel}: '
+      'BCLK ${digitalChannelName(bclkFeature.channel)}: '
           '${_formatFrequency(bclkFeature.medianFrequencyHz)}, '
           'jitter ${bclkFeature.periodJitterPercent.toStringAsFixed(1)} %, '
           'duty ${bclkFeature.dutyPercent.toStringAsFixed(1)} %',
-      'WS D${wsFeature.channel}: '
+      'WS ${digitalChannelName(wsFeature.channel)}: '
           '${_formatFrequency(wsFeature.medianFrequencyHz)}, '
           'BCLK/WS = $frameBits',
       'WS edges aligned to BCLK: ${(wsAlignment * 100).toStringAsFixed(1)} %',
-      'Data D${dataCandidate.channel}: '
+      'Data ${digitalChannelName(dataCandidate.channel)}: '
           '${(dataCandidate.alignment.launchAlignment * 100).toStringAsFixed(1)} % '
           'of edges on the launching BCLK edge',
       'Decoded ${decode.items.length} words '
