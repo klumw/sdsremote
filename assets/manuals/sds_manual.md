@@ -2371,7 +2371,8 @@ The header above the chart summarizes the acquisition:
 * **Refresh** — reads the visible data lines from the scope and redraws the chart. While the transfer runs, the button shows the current line and the progress (`Reading D3 (4/8)`), and a progress bar appears below the header.
 * **AI Agent** — the AI button at the far right opens the [Digital Panel AI assistant](#97-digital-panel-ai-assistant).
   It is dimmed until an AI provider is configured.
-* **Overlays** — when digital mode is off, the chart offers **Enable digital mode**; when all lines are hidden it asks you to switch one on; when a capture returned no data it offers **Refresh**. Acquisition errors are shown in a red card at the bottom of the chart.
+* **Overlays** — when all lines are hidden the chart asks you to switch one on; when a capture returned no data it offers **Refresh**.
+  Acquisition errors are shown in a red card at the bottom of the chart.
 
 ### 9.3 Chart Controls
 

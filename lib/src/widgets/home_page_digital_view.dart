@@ -114,19 +114,6 @@ extension _HomeDigitalView on _OsciHomePageState {
                     ),
                   ),
                 ),
-                if (!controller.digitalEnabled &&
-                    !controller.isAcquiringDigital)
-                  _buildDigitalOverlayCard(
-                    title: 'Digital mode is off',
-                    message:
-                        'Enable digital mode on the oscilloscope to acquire '
-                        'D0–D15.',
-                    action: FilledButton(
-                      key: const ValueKey('digital-enable'),
-                      onPressed: () => unawaited(_setDigitalEnabled(true)),
-                      child: const Text('Enable digital mode'),
-                    ),
-                  ),
                 if (controller.digitalEnabled &&
                     controller.allChannelsHidden &&
                     !controller.isAcquiringDigital)
