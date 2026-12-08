@@ -203,13 +203,23 @@ class VoiceCommandCapture {
   }
 
   void _finishUtterance() {
+    finishPendingUtterance();
+  }
+
+  /// Completes the utterance that is currently being spoken.
+  ///
+  /// Emits it when it contains enough speech. This lets a caller stop the
+  /// microphone without waiting for the silence detector. Returns true when an
+  /// utterance was emitted.
+  bool finishPendingUtterance() {
+    if (_closed || !_speechActive) return false;
     final hasEnoughSpeech = _voicedSamples >= _minimumVoicedSamples;
     final utterance = _utterance.takeBytes();
     _resetSpeechState(clearPreRoll: true);
     _samplesSinceSpeech = 0;
-    if (hasEnoughSpeech && utterance.isNotEmpty) {
-      onUtterance(utterance);
-    }
+    if (!hasEnoughSpeech || utterance.isEmpty) return false;
+    onUtterance(utterance);
+    return true;
   }
 
   void _appendPreRoll(Uint8List frame) {

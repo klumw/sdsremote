@@ -31,9 +31,49 @@ extension _HomeAcquisition on _OsciHomePageState {
   /// chat) instead of switching to the waveform view. Background refreshes
   /// triggered by an AI scope command use it so the acquisition never
   /// navigates the user away from the conversation.
-  Future<void> _acquireWaveform({bool keepPanels = false}) {
+  ///
+  /// [fullMemory] overrides the full-memory switch for this acquisition.
+  /// Setting controls that refresh the view (for example the timebase step
+  /// buttons) pass `false` so they stay responsive.
+  Future<void> _acquireWaveform({
+    bool keepPanels = false,
+    bool? fullMemory,
+  }) async {
     _dismissTimelapsePlayback();
-    return _acquisitionOrchestrator.acquireWaveform(keepPanels: keepPanels);
+    await _acquisitionOrchestrator.acquireWaveform(
+      keepPanels: keepPanels,
+      fullMemory: fullMemory,
+    );
+    if (mounted) _recomputePhaseDelays();
+  }
+
+  /// Enables or disables the full-memory transfer for explicit waveform
+  /// acquisitions and persists the choice.
+  void _setFullMemoryTransfer(bool enabled) {
+    if (_acquisitionController.fullMemoryTransfer == enabled) return;
+    _setState(() => _acquisitionController.fullMemoryTransfer = enabled);
+    unawaited(AppPreferences.setBool('waveform_full_memory', enabled));
+  }
+
+  /// Cancels a running full-memory transfer.
+  void _cancelWaveformTransfer() {
+    _acquisitionController.cancelWaveformTransfer();
+    _setState(() {});
+  }
+
+  /// Progress of the running full-memory transfer, or `null` when no such
+  /// transfer is active.
+  ({int done, int total, DateTime startedAt, bool cancelled})?
+  get _waveformTransferProgress {
+    final controller = _acquisitionController;
+    final startedAt = controller.waveformTransferStartedAt;
+    if (!controller.waveformTransferRunning || startedAt == null) return null;
+    return (
+      done: controller.waveformTransferDone,
+      total: controller.waveformTransferTotal,
+      startedAt: startedAt,
+      cancelled: controller.waveformCancelRequested,
+    );
   }
 
   /// Measurements of the channels currently enabled for display.

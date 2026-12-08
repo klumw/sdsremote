@@ -165,7 +165,7 @@ class DigitalAcquisition {
       // (NP=0) and decimate locally for rendering instead.
       savedTransferSetup = await session.saveTransferSetup();
       try {
-        await activeInstr.writeString('WFSU SP,1,NP,0,FP,0');
+        await activeInstr.writeWaveformTransferSetup('WFSU SP,1,NP,0,FP,0');
       } catch (e) {
         AppLogger().error('Digital WFSU setup failed: $e');
       }
@@ -220,7 +220,7 @@ class DigitalAcquisition {
 
       AppLogger().info(
         'Digital transfer: TDIV=$timebase, DI:SARA=$sampleRate, '
-        'SANU? D0=$recordPoints, transferred=$transferredPoints, '
+        'SANU?=$recordPoints, transferred=$transferredPoints, '
         'sparsing=$sparsing, selected=${selected.join(',')}, '
         'points=${pointCounts.join(',')}, '
         'bytes=${packed.map((p) => p?.length ?? 0).join(',')}',
@@ -299,7 +299,10 @@ class DigitalAcquisition {
 
   Future<int> _queryRecordPoints(Vxi11Instrument instr) async {
     try {
-      final raw = (await instr.queryString('SANU? D0')).trim();
+      // No channel argument: `SANU? D0` returns the same record length but
+      // queues -108 "Parameter not allowed" on the SDS1104X-E, which would
+      // overflow the error queue over time.
+      final raw = (await instr.queryString('SANU?')).trim();
       return ScpiParser.parseSanu(raw).$1;
     } catch (_) {
       return 0;

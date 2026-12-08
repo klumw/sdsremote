@@ -4,6 +4,11 @@ part of 'home_page.dart';
 
 extension _HomeChrome on _OsciHomePageState {
   Widget _buildMainContent() {
+    // A full-memory transfer replaces the regular view while it runs: the
+    // previous capture has been cleared and the transfer can take several
+    // seconds, so the progress and the Cancel button need the center stage.
+    final transfer = _waveformTransferProgress;
+    if (transfer != null) return _buildFullMemoryTransferView(transfer);
     if (_activePanel != ActivePanel.none) {
       return switch (_activePanel) {
         ActivePanel.help => _buildHelpWindow(),
@@ -19,6 +24,159 @@ extension _HomeChrome on _OsciHomePageState {
     if (_waveformAcquired) return _buildWaveformAnalysisView();
     if (_screenshot != null) return _buildPhysicalPanel();
     return _buildWelcomeScreen();
+  }
+
+  /// Progress panel of a running full-memory waveform transfer.
+  ///
+  /// [transfer] reports the transferred payload bytes across all channels.
+  /// `DAT2` sends one byte per sample, so the byte count equals the point
+  /// count and can be shown directly.
+  Widget _buildFullMemoryTransferView(
+    ({int done, int total, DateTime startedAt, bool cancelled}) transfer,
+  ) {
+    final total = transfer.total;
+    final done = transfer.done;
+    final double? progress = total > 0 ? (done / total).clamp(0.0, 1.0) : null;
+    final elapsed = DateTime.now().difference(transfer.startedAt);
+    String? remaining;
+    if (done > 0 && total > done && elapsed.inMilliseconds > 0) {
+      final bytesPerSecond = done / (elapsed.inMilliseconds / 1000.0);
+      if (bytesPerSecond > 0) {
+        final seconds = ((total - done) / bytesPerSecond).round().clamp(
+          0,
+          3600,
+        );
+        remaining = 'About $seconds s remaining';
+      }
+    }
+    final percent = progress == null ? null : (progress * 100).round();
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: SectionFrame(
+        title: 'Full memory acquisition',
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const AnimatedSyncIcon(size: 22, color: Colors.amberAccent),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Reading the complete acquisition memory',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (percent != null)
+                      Text(
+                        '$percent %',
+                        style: const TextStyle(
+                          color: Colors.amberAccent,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 8,
+                    backgroundColor: const Color(0xFF172A45),
+                    color: Colors.amberAccent,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        total > 0
+                            ? '${_formatPointCount(done)} of '
+                                  '${_formatPointCount(total)} points'
+                            : 'Waiting for the transfer setup...',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    if (remaining != null)
+                      Text(
+                        remaining,
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('full-memory-cancel'),
+                    onPressed: transfer.cancelled
+                        ? null
+                        : _cancelWaveformTransfer,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.amberAccent,
+                      disabledForegroundColor: Colors.white38,
+                      side: BorderSide(
+                        color: transfer.cancelled
+                            ? const Color(0xFF475569)
+                            : Colors.amberAccent,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                    icon: transfer.cancelled
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.stop_circle_outlined, size: 18),
+                    label: Text(
+                      transfer.cancelled ? 'Cancelling...' : 'Cancel',
+                    ),
+                  ),
+                ),
+                if (transfer.cancelled) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Stopping the transfer and restoring the trigger mode.',
+                    style: TextStyle(color: Colors.white38, fontSize: 11),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Formats a point count for the transfer progress, e.g. `14.0 Mpts`.
+  String _formatPointCount(int points) {
+    if (points >= 1000000) {
+      return '${(points / 1000000).toStringAsFixed(2)} Mpts';
+    }
+    if (points >= 1000) {
+      return '${(points / 1000).toStringAsFixed(1)} kpts';
+    }
+    return '$points pts';
   }
 
   Widget _buildTopBar() {
@@ -46,6 +204,7 @@ extension _HomeChrome on _OsciHomePageState {
           _canSaveBodeReport ||
           _canSaveDigitalReport,
       canExportWaveform: _canExportWaveform,
+      labNoteHasText: _labNoteText.trim().isNotEmpty,
       loggerIcon: _buildDlButtonIcon(),
       onAcquireScreenshot: _acquireScreenshot,
       onAcquireWaveform: _acquireWaveform,
@@ -53,6 +212,9 @@ extension _HomeChrome on _OsciHomePageState {
       onTogglePanel: _togglePanel,
       onShowNews: _showNewsDialog,
       onOpenSettings: () => _showConfigDialog(context),
+      onOpenScpiConsole: () => unawaited(_openScpiConsole()),
+      onOpenLabNotes: () => unawaited(_openLabNotes()),
+      onToggleLabNoteMicrophone: () => unawaited(_toggleLabNoteDictation()),
       onSave: _saveCurrentView,
       onShowExport: _showWaveformExportDialog,
     );

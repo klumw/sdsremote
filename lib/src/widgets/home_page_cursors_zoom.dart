@@ -393,6 +393,25 @@ extension _HomeCursorsZoom on _OsciHomePageState {
       return;
     }
 
+    // Marker handles are grabbed directly at the top of the chart.
+    if (_draggingMarkerIndex == null &&
+        _findMarkerHandle(localPos, size) != null) {
+      if (_hoveredCursorType != 'marker') {
+        _setState(() => _hoveredCursorType = 'marker');
+      }
+      return;
+    }
+
+    // Gate edges can be grabbed whenever the gate is active, regardless of
+    // the cursor switches; they use the same horizontal-resize pointer as the
+    // vertical cursor lines.
+    if (_findGateEdge(relX, size) != null) {
+      if (_hoveredCursorType != 'x') {
+        _setState(() => _hoveredCursorType = 'x');
+      }
+      return;
+    }
+
     if (!_cursorState.cursorsXEnabled && !_cursorState.cursorsYEnabled) {
       if (_hoveredCursorType != null) {
         _setState(() => _hoveredCursorType = null);

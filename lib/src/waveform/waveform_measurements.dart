@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import '../instrument/measurement.dart'
     show defaultMeasurementFractionDigits, formatMeasurementValue;
+import 'measurement_gate.dart';
 import 'waveform_converter.dart';
 
 /// Default upper bound for the number of samples used for a measurement.
@@ -86,6 +87,20 @@ class WaveformMeasurements {
   final double? overshootPercent;
   final double? undershootPercent;
 
+  /// Signed area under the waveform in volt-seconds, integrated with the
+  /// trapezoidal rule over the measured window.
+  final double? areaVoltSeconds;
+
+  /// Area of the parts above and below 0 V.
+  final double? positiveAreaVoltSeconds;
+  final double? negativeAreaVoltSeconds;
+
+  /// Mean voltage, RMS and area of one cycle, averaged over the detected
+  /// periods.
+  final double? cycleMeanVolts;
+  final double? cycleRmsVolts;
+  final double? cycleAreaVoltSeconds;
+
   /// Number of mid-level edges detected after hysteresis filtering.
   final int risingEdgeCount;
   final int fallingEdgeCount;
@@ -124,6 +139,12 @@ class WaveformMeasurements {
     this.fallTimeSeconds,
     this.overshootPercent,
     this.undershootPercent,
+    this.areaVoltSeconds,
+    this.positiveAreaVoltSeconds,
+    this.negativeAreaVoltSeconds,
+    this.cycleMeanVolts,
+    this.cycleRmsVolts,
+    this.cycleAreaVoltSeconds,
     this.risingEdgeCount = 0,
     this.fallingEdgeCount = 0,
     required this.sampleCount,
@@ -193,6 +214,7 @@ WaveformMeasurements measureWaveform({
   double hysteresisRatio = 0.05,
   double maxPeriodRelativeStdDev = 0.2,
   int maxAnalysisPoints = defaultMaxAnalysisPoints,
+  MeasurementGate gate = const MeasurementGate(),
 }) {
   if (points.isEmpty) {
     return WaveformMeasurements(
@@ -201,9 +223,9 @@ WaveformMeasurements measureWaveform({
       notes: const ['no samples'],
     );
   }
-  final series = _PointSeries(
-    points,
-    _strideFor(points.length, maxAnalysisPoints),
+  final series = _GatedSeries(
+    _PointSeries(points, _strideFor(points.length, maxAnalysisPoints)),
+    gate,
   );
   return _measureSeries(
     channel: channel,
@@ -241,6 +263,7 @@ WaveformMeasurements measureRawChannel({
   double hysteresisRatio = 0.05,
   double maxPeriodRelativeStdDev = 0.2,
   int maxAnalysisPoints = defaultMaxAnalysisPoints,
+  MeasurementGate gate = const MeasurementGate(),
 }) {
   if (rawData.isEmpty) {
     return WaveformMeasurements(
@@ -251,14 +274,17 @@ WaveformMeasurements measureRawChannel({
       notes: const ['no samples'],
     );
   }
-  final series = _RawSeries(
-    rawData,
-    vdiv: vdiv,
-    voffset: voffset,
-    sampleRate: sampleRate,
-    sampleIntervalSeconds: sampleIntervalSeconds,
-    leadingSamplesToSkip: leadingSamplesToSkip,
-    stride: _strideFor(rawData.length, maxAnalysisPoints),
+  final series = _GatedSeries(
+    _RawSeries(
+      rawData,
+      vdiv: vdiv,
+      voffset: voffset,
+      sampleRate: sampleRate,
+      sampleIntervalSeconds: sampleIntervalSeconds,
+      leadingSamplesToSkip: leadingSamplesToSkip,
+      stride: _strideFor(rawData.length, maxAnalysisPoints),
+    ),
+    gate,
   );
   return _measureSeries(
     channel: channel,
@@ -313,6 +339,12 @@ WaveformChannelStatistics measureChannelStatistics(
   add('fallTimeSeconds', (m) => m.fallTimeSeconds);
   add('overshootPercent', (m) => m.overshootPercent);
   add('undershootPercent', (m) => m.undershootPercent);
+  add('areaVoltSeconds', (m) => m.areaVoltSeconds);
+  add('positiveAreaVoltSeconds', (m) => m.positiveAreaVoltSeconds);
+  add('negativeAreaVoltSeconds', (m) => m.negativeAreaVoltSeconds);
+  add('cycleMeanVolts', (m) => m.cycleMeanVolts);
+  add('cycleRmsVolts', (m) => m.cycleRmsVolts);
+  add('cycleAreaVoltSeconds', (m) => m.cycleAreaVoltSeconds);
   add('risingEdgeCount', (m) => m.risingEdgeCount.toDouble());
   add('fallingEdgeCount', (m) => m.fallingEdgeCount.toDouble());
   add('periodCount', (m) => m.periodCount.toDouble());
@@ -387,6 +419,12 @@ WaveformMeasurements aggregateWaveformMeasurements(
     fallTimeSeconds: value('fallTimeSeconds'),
     overshootPercent: value('overshootPercent'),
     undershootPercent: value('undershootPercent'),
+    areaVoltSeconds: value('areaVoltSeconds'),
+    positiveAreaVoltSeconds: value('positiveAreaVoltSeconds'),
+    negativeAreaVoltSeconds: value('negativeAreaVoltSeconds'),
+    cycleMeanVolts: value('cycleMeanVolts'),
+    cycleRmsVolts: value('cycleRmsVolts'),
+    cycleAreaVoltSeconds: value('cycleAreaVoltSeconds'),
     risingEdgeCount: count('risingEdgeCount'),
     fallingEdgeCount: count('fallingEdgeCount'),
     sampleCount: count('sampleCount'),
@@ -425,6 +463,7 @@ WaveformMeasurements _measureSeries({
   final notes = <String>[];
   final n = series.length;
   final hasTimeAxis = series.sampleIntervalSeconds != null;
+  final areaMetrics = _areaMetrics(series);
 
   if (!hasTimeAxis) {
     notes.add('sample interval unavailable; periodic measurements unavailable');
@@ -489,6 +528,9 @@ WaveformMeasurements _measureSeries({
       vRms: vRms,
       vTop: vMax,
       vBase: vMin,
+      areaVoltSeconds: areaMetrics.area,
+      positiveAreaVoltSeconds: areaMetrics.positive,
+      negativeAreaVoltSeconds: areaMetrics.negative,
       sampleCount: sampleCount,
       sampleIntervalSeconds: series.sampleIntervalSeconds,
       notes: notes,
@@ -524,6 +566,9 @@ WaveformMeasurements _measureSeries({
       vRms: vRms,
       vTop: vTop,
       vBase: vBase,
+      areaVoltSeconds: areaMetrics.area,
+      positiveAreaVoltSeconds: areaMetrics.positive,
+      negativeAreaVoltSeconds: areaMetrics.negative,
       sampleCount: sampleCount,
       sampleIntervalSeconds: series.sampleIntervalSeconds,
       notes: notes,
@@ -544,6 +589,7 @@ WaveformMeasurements _measureSeries({
   final periods = <double>[];
   final dutyRatios = <double>[];
   final pulseWidths = <double>[];
+  final cycleWindows = <(double, double)>[];
 
   double? prevT;
   double? prevV;
@@ -605,6 +651,7 @@ WaveformMeasurements _measureSeries({
               periods.add(period);
               dutyRatios.add(highDuration / period);
               pulseWidths.add(highDuration);
+              cycleWindows.add((cycleStart, tCross));
             }
           }
         }
@@ -690,6 +737,7 @@ WaveformMeasurements _measureSeries({
       fallbackPeriods.add(period);
       fallbackDuties.add(high / period);
       fallbackHighs.add(high);
+      cycleWindows.add((crossings[i].time, crossings[i + 2].time));
     }
     if (fallbackPeriods.isEmpty && intervals.length == 1) {
       fallbackHalfPeriod = 2 * intervals.first.duration;
@@ -783,6 +831,8 @@ WaveformMeasurements _measureSeries({
     notes.add('no measurable 10–90 % falling transition');
   }
 
+  final cycleMetrics = _cycleMetrics(series, cycleWindows);
+
   return WaveformMeasurements(
     channel: channel,
     verticalScaleVoltsPerDiv: verticalScaleVoltsPerDiv,
@@ -807,6 +857,12 @@ WaveformMeasurements _measureSeries({
     fallTimeSeconds: fallTime,
     overshootPercent: (vMax - vTop) / amplitude * 100,
     undershootPercent: (vBase - vMin) / amplitude * 100,
+    areaVoltSeconds: areaMetrics.area,
+    positiveAreaVoltSeconds: areaMetrics.positive,
+    negativeAreaVoltSeconds: areaMetrics.negative,
+    cycleMeanVolts: cycleMetrics.mean,
+    cycleRmsVolts: cycleMetrics.rms,
+    cycleAreaVoltSeconds: cycleMetrics.area,
     risingEdgeCount: risingTimes.length,
     fallingEdgeCount: fallingTimes.length,
     sampleCount: sampleCount,
@@ -1044,6 +1100,185 @@ class _RawSeries implements _SampleSeries {
     _raw[_start + index * stride],
     _vdiv,
     _voffset,
+  );
+}
+
+/// [_SampleSeries] restricted to the samples inside a [MeasurementGate].
+class _GatedSeries implements _SampleSeries {
+  _GatedSeries(this._base, MeasurementGate gate) {
+    if (!gate.isActive || _base.length == 0) {
+      _start = 0;
+      _end = _base.length - 1;
+      return;
+    }
+    final first = _base.timeAt(0);
+    final last = _base.timeAt(_base.length - 1);
+    final (startTime, endTime) = gate.resolve(first, last);
+    _start = _lowerBoundTime(_base, startTime);
+    _end = _upperBoundTime(_base, endTime) - 1;
+  }
+
+  final _SampleSeries _base;
+  late final int _start;
+  late final int _end;
+
+  @override
+  int get length => _end < _start ? 0 : _end - _start + 1;
+
+  @override
+  int get sourceSampleCount => _base.sourceSampleCount;
+
+  @override
+  int get stride => _base.stride;
+
+  @override
+  double? get sampleIntervalSeconds => _base.sampleIntervalSeconds;
+
+  @override
+  double timeAt(int index) => _base.timeAt(_start + index);
+
+  @override
+  double voltageAt(int index) => _base.voltageAt(_start + index);
+}
+
+/// First sample whose time is at or after [time].
+int _lowerBoundTime(_SampleSeries series, double time) {
+  var low = 0;
+  var high = series.length;
+  while (low < high) {
+    final middle = (low + high) >> 1;
+    if (series.timeAt(middle) < time) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+/// First sample whose time is after [time].
+int _upperBoundTime(_SampleSeries series, double time) {
+  var low = 0;
+  var high = series.length;
+  while (low < high) {
+    final middle = (low + high) >> 1;
+    if (series.timeAt(middle) <= time) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+/// Trapezoidal area values of one analysis window.
+class _AreaMetrics {
+  const _AreaMetrics({this.area, this.positive, this.negative, this.duration});
+
+  final double? area;
+  final double? positive;
+  final double? negative;
+  final double? duration;
+
+  bool get hasData => duration != null;
+}
+
+/// Integrates voltage over time with the trapezoidal rule.
+_AreaMetrics _areaMetrics(_SampleSeries series) {
+  var area = 0.0;
+  var positive = 0.0;
+  var negative = 0.0;
+  var duration = 0.0;
+  double? previousTime;
+  double? previousVoltage;
+  for (var i = 0; i < series.length; i++) {
+    final voltage = series.voltageAt(i);
+    if (!voltage.isFinite) continue;
+    final time = series.timeAt(i);
+    if (!time.isFinite) continue;
+    if (previousVoltage != null) {
+      final dt = time - previousTime!;
+      if (dt > 0) {
+        area += (previousVoltage + voltage) / 2 * dt;
+        positive +=
+            (math.max(previousVoltage, 0) + math.max(voltage, 0)) / 2 * dt;
+        negative +=
+            (math.min(previousVoltage, 0) + math.min(voltage, 0)) / 2 * dt;
+        duration += dt;
+      }
+    }
+    previousTime = time;
+    previousVoltage = voltage;
+  }
+  if (duration <= 0) return const _AreaMetrics();
+  return _AreaMetrics(
+    area: area,
+    positive: positive,
+    negative: negative,
+    duration: duration,
+  );
+}
+
+/// Mean/RMS/area of the detected cycles.
+class _CycleMetrics {
+  const _CycleMetrics({this.mean, this.rms, this.area});
+
+  final double? mean;
+  final double? rms;
+  final double? area;
+}
+
+/// Averages mean, RMS and area over [windows].
+///
+/// Each window is integrated sample by sample with the same trapezoidal rule
+/// as [_areaMetrics]; the values are then averaged over the complete cycles.
+_CycleMetrics _cycleMetrics(
+  _SampleSeries series,
+  List<(double, double)> windows,
+) {
+  if (windows.isEmpty || series.sampleIntervalSeconds == null) {
+    return const _CycleMetrics();
+  }
+  final means = <double>[];
+  final rmsValues = <double>[];
+  final areas = <double>[];
+  for (final (start, end) in windows) {
+    final first = _lowerBoundTime(series, start);
+    final last = _upperBoundTime(series, end) - 1;
+    if (last <= first) continue;
+    var sum = 0.0;
+    var sumSquares = 0.0;
+    var area = 0.0;
+    var duration = 0.0;
+    double? previousTime;
+    double? previousVoltage;
+    for (var i = first; i <= last; i++) {
+      final voltage = series.voltageAt(i);
+      if (!voltage.isFinite) continue;
+      final time = series.timeAt(i);
+      if (previousVoltage != null) {
+        final dt = time - previousTime!;
+        if (dt > 0) {
+          sum += (previousVoltage + voltage) / 2 * dt;
+          sumSquares +=
+              (previousVoltage * previousVoltage + voltage * voltage) / 2 * dt;
+          area += (previousVoltage + voltage) / 2 * dt;
+          duration += dt;
+        }
+      }
+      previousTime = time;
+      previousVoltage = voltage;
+    }
+    if (duration <= 0) continue;
+    means.add(sum / duration);
+    rmsValues.add(math.sqrt(sumSquares / duration));
+    areas.add(area);
+  }
+  if (means.isEmpty) return const _CycleMetrics();
+  return _CycleMetrics(
+    mean: _mean(means),
+    rms: _mean(rmsValues),
+    area: _mean(areas),
   );
 }
 

@@ -47,6 +47,7 @@ class DigitalChart extends StatefulWidget {
     required this.onPanXChanged,
     required this.onChannelRowChanged,
     this.decodeResult,
+    this.decodeHighlightIndices = const <int>{},
   });
 
   final List<DigitalTrace?> traces;
@@ -63,6 +64,10 @@ class DigitalChart extends StatefulWidget {
   final double markerDistanceFraction;
   final List<String?> channelLabels;
   final ProtocolDecodeResult? decodeResult;
+
+  /// Indices of decoded elements that match the protocol search.
+  final Set<int> decodeHighlightIndices;
+
   final void Function(int markerIndex, double time) onMarkerMoved;
   final ValueChanged<int> onMarkerDeleted;
   final ValueChanged<double> onMarkerDistanceMoved;
@@ -380,6 +385,7 @@ class _DigitalChartState extends State<DigitalChart> {
                           // painter's shouldRepaint comparison.
                           channelLabels: List<String?>.of(widget.channelLabels),
                           decodeResult: widget.decodeResult,
+                          decodeHighlightIndices: widget.decodeHighlightIndices,
                         ),
                         child: const SizedBox.expand(),
                       ),

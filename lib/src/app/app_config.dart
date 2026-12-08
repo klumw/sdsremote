@@ -107,8 +107,8 @@ const int secretReferencesSchemaVersion = 1;
 
 enum ActivePanel { none, help, chat, profiles, dataLogger, macroRecorder, bode }
 
-/// Actions the user can take when closing with unsaved macro changes.
-enum UnsavedMacroAction { save, discard }
+/// Actions the user can take when closing with unsaved changes.
+enum UnsavedChangesAction { save, discard }
 
 /// Identifies a physical knob on the oscilloscope for the generic
 /// [_handleKnobChanged] and [_handleKnobTapped] methods.

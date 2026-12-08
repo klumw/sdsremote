@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../waveform/waveform_mask.dart';
+import '../waveform/measurement_gate.dart';
 import '../waveform/waveform_measurements.dart';
+import '../waveform/waveform_relationship.dart';
 import '../waveform/waveform_models.dart';
 import 'section_frame.dart';
 
@@ -45,6 +47,16 @@ const Map<String, String> measurementExplanations = {
   'Pulse max': 'Longest high pulse width in the analysed record.',
   'Pulse σ': 'Standard deviation of the high pulse widths.',
   'Jitter σ': 'Standard deviation of the measured periods (period jitter).',
+  'Area':
+      'Signed area under the waveform (volt-seconds), integrated over the '
+      'measurement gate.',
+  '+Area': 'Area of the waveform above 0 V.',
+  '−Area': 'Area of the waveform below 0 V.',
+  'Cycle mean': 'Mean voltage of one cycle, averaged over all complete cycles.',
+  'Cycle RMS':
+      'Root-mean-square voltage of one cycle, averaged over all complete '
+      'cycles.',
+  'Cycle area': 'Area of one cycle, averaged over all complete cycles.',
   'Periods': 'Number of complete periods used for the periodic measurements.',
   'Samples': 'Number of samples that contributed to the measurement.',
   'Δt': 'Effective interval between the analysed samples.',
@@ -120,6 +132,18 @@ class WaveformMeasurementPanel extends StatefulWidget {
   /// Optimizes the timebase for frequency analysis. Null disables the button.
   final VoidCallback? onOptimizeFrequencyAnalysis;
 
+  /// Horizontal measurement gate of the current acquisition.
+  final MeasurementGate gate;
+
+  /// Applies a new gate. Null hides the gate controls.
+  final ValueChanged<MeasurementGate>? onGateChanged;
+
+  /// Phase and delay per channel relative to [phaseReferenceChannel].
+  final Map<String, PhaseDelayResult> phaseDelays;
+
+  /// Channel the phase and delay values refer to.
+  final String? phaseReferenceChannel;
+
   const WaveformMeasurementPanel({
     super.key,
     required this.measurements,
@@ -141,6 +165,10 @@ class WaveformMeasurementPanel extends StatefulWidget {
     this.triggerSourceChannel,
     this.onOptimizeTimeDomain,
     this.onOptimizeFrequencyAnalysis,
+    this.gate = const MeasurementGate(),
+    this.onGateChanged,
+    this.phaseDelays = const {},
+    this.phaseReferenceChannel,
   });
 
   @override
@@ -152,6 +180,9 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
   bool _pwmMode = false;
   bool _showDetails = false;
   bool _collapsed = false;
+
+  /// Local gate values while a slider is dragged; committed on release.
+  late bool _gateEnabled;
 
   /// Selected history entry per channel: `'current'`, `'mean'`, `'min'`,
   /// `'max'` or `'1'` … `'4'`.
@@ -188,6 +219,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     super.initState();
     _toleranceValue = widget.maskSettings.toleranceValue;
     _timeTolerance = widget.maskSettings.timeToleranceSeconds;
+    _gateEnabled = widget.gate.enabled;
   }
 
   @override
@@ -206,6 +238,9 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     if (oldWidget.acquisitionGeneration != widget.acquisitionGeneration) {
       // A new acquisition always brings the live values back into view.
       _historySelection.clear();
+    }
+    if (oldWidget.gate != widget.gate) {
+      _gateEnabled = widget.gate.enabled;
     }
     _pruneHistorySelections();
   }
@@ -329,6 +364,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
           _buildHeader(),
           if (!_collapsed) ...[
             _buildChannelCards(),
+            if (widget.phaseDelays.isNotEmpty) _buildPhaseDelayBar(),
             if (widget.maskAvailable) _buildMaskBar(),
           ],
         ],
@@ -353,12 +389,15 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
           const SizedBox(width: 16),
           _ModeButton(
             label: 'Measurements',
+            tooltip: 'Show the standard measurement values for each channel',
             selected: !_pwmMode,
             onTap: () => setState(() => _pwmMode = false),
           ),
           const SizedBox(width: 6),
           _ModeButton(
             label: 'PWM',
+            tooltip:
+                'Show PWM values such as duty cycle, pulse width and jitter',
             selected: _pwmMode,
             onTap: () => setState(() => _pwmMode = true),
           ),
@@ -383,13 +422,50 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
                   const SizedBox(width: 6),
                   _buildOptimizeButton(
                     'Time-Domain Analysis',
+                    'Set the timebase so about four periods of the trigger '
+                        'source fill the chart',
                     widget.onOptimizeTimeDomain,
                   ),
                   const SizedBox(width: 6),
                   _buildOptimizeButton(
                     'Frequency-Analysis',
+                    'Set the timebase so enough periods are visible for the '
+                        'frequency analysis',
                     widget.onOptimizeFrequencyAnalysis,
                   ),
+                  if (widget.onGateChanged != null) ...[
+                    const SizedBox(width: 12),
+                    const Icon(
+                      Icons.linear_scale,
+                      size: 15,
+                      color: Colors.blueAccent,
+                    ),
+                    const SizedBox(width: 4),
+                    const Text(
+                      'Gate',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 0.7,
+                      child: Tooltip(
+                        message:
+                            'Limit the analysis to the shaded gate window; '
+                            'drag the blue lines in the chart to set its start '
+                            'and end',
+                        child: Switch(
+                          value: _gateEnabled,
+                          activeThumbColor: Colors.blueAccent,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          onChanged: (value) => _emitGate(enabled: value),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -397,7 +473,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
           const SizedBox(width: 16),
           if (widget.onClearHistory != null) ...[
             IconButton(
-              tooltip: 'Clear history',
+              tooltip: 'Delete the stored measurement history of all channels',
               onPressed: _hasHistory ? _clearHistory : null,
               icon: Icon(
                 Icons.delete_sweep,
@@ -409,7 +485,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
           ],
           if (widget.onRippleNoise != null)
             IconButton(
-              tooltip: 'Ripple & Noise measurement',
+              tooltip: 'Measure ripple and noise on the current acquisition',
               onPressed: widget.onRippleNoise,
               icon: const Icon(
                 Icons.graphic_eq,
@@ -417,22 +493,27 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
                 color: Colors.white70,
               ),
             ),
-          TextButton.icon(
-            onPressed: () => setState(() => _showDetails = !_showDetails),
-            icon: Icon(
-              _showDetails ? Icons.expand_less : Icons.expand_more,
-              size: 16,
-            ),
-            label: Text(_showDetails ? 'Less' : 'Details'),
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white70,
-              textStyle: const TextStyle(fontSize: 12),
+          Tooltip(
+            message: _showDetails
+                ? 'Hide the extended measurement values'
+                : 'Show the extended measurement values',
+            child: TextButton.icon(
+              onPressed: () => setState(() => _showDetails = !_showDetails),
+              icon: Icon(
+                _showDetails ? Icons.expand_less : Icons.expand_more,
+                size: 16,
+              ),
+              label: Text(_showDetails ? 'Less' : 'Details'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white70,
+                textStyle: const TextStyle(fontSize: 12),
+              ),
             ),
           ),
           IconButton(
             tooltip: _collapsed
-                ? 'Expand measurements'
-                : 'Collapse measurements',
+                ? 'Expand the measurement panel'
+                : 'Collapse the measurement panel',
             onPressed: () => setState(() => _collapsed = !_collapsed),
             icon: Icon(
               _collapsed ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
@@ -445,9 +526,14 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     );
   }
 
-  Widget _buildOptimizeButton(String label, VoidCallback? onPressed) {
+  Widget _buildOptimizeButton(
+    String label,
+    String tooltip,
+    VoidCallback? onPressed,
+  ) {
     return _ModeButton(
       label: label,
+      tooltip: tooltip,
       selected: false,
       onTap: onPressed,
       pressEffect: true,
@@ -613,7 +699,9 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     final entries = _historyEntries(channel);
     return PopupMenuButton<String>(
       key: ValueKey('history-menu-$channel'),
-      tooltip: 'History',
+      tooltip:
+          'Select the current value, an aggregate or a previous '
+          'acquisition',
       padding: EdgeInsets.zero,
       menuPadding: _historyMenuPadding,
       onSelected: (value) => setState(() => _historySelection[channel] = value),
@@ -638,6 +726,7 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     ..._channelSettingMetrics(m),
     ('Vpp', _formatVoltage(m.vPp)),
     ('RMS', _formatVoltage(m.vRms)),
+    ('Area', _formatArea(m.areaVoltSeconds)),
     ('Frequency', _formatFrequency(m.frequencyHz)),
     ('Duty', _formatPercent(m.dutyPercent)),
     ('Rise', _formatSeconds(m.riseTimeSeconds)),
@@ -678,6 +767,11 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     ('Vmean', _formatVoltage(m.vMean)),
     ('Top', _formatVoltage(m.vTop)),
     ('Base', _formatVoltage(m.vBase)),
+    ('+Area', _formatArea(m.positiveAreaVoltSeconds)),
+    ('−Area', _formatArea(m.negativeAreaVoltSeconds)),
+    ('Cycle mean', _formatVoltage(m.cycleMeanVolts)),
+    ('Cycle RMS', _formatVoltage(m.cycleRmsVolts)),
+    ('Cycle area', _formatArea(m.cycleAreaVoltSeconds)),
     ('Pulse', _formatSeconds(m.pulseWidthSeconds)),
     ('Periods', '${m.periodCount}'),
     ('Samples', '${m.sampleCount}'),
@@ -700,12 +794,91 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
     ('Fall', _formatSeconds(m.fallTimeSeconds)),
     ('Overshoot', _formatPercent(m.overshootPercent)),
     ('Undershoot', _formatPercent(m.undershootPercent)),
+    ('Area', _formatArea(m.areaVoltSeconds)),
+    ('Cycle mean', _formatVoltage(m.cycleMeanVolts)),
+    ('Cycle RMS', _formatVoltage(m.cycleRmsVolts)),
+    ('Cycle area', _formatArea(m.cycleAreaVoltSeconds)),
     ('Rising edges', '${m.risingEdgeCount}'),
     ('Falling edges', '${m.fallingEdgeCount}'),
     ('Periods', '${m.periodCount}'),
     ('Samples', '${m.sampleCount}'),
     ('Δt', _formatSeconds(m.sampleIntervalSeconds)),
   ];
+
+  void _emitGate({bool? enabled}) {
+    final gate = MeasurementGate(
+      enabled: enabled ?? _gateEnabled,
+      startFraction: widget.gate.startFraction,
+      endFraction: widget.gate.endFraction,
+    ).normalized();
+    setState(() => _gateEnabled = gate.enabled);
+    widget.onGateChanged?.call(gate);
+  }
+
+  /// Compact bar for phase and delay relative to the reference channel.
+  Widget _buildPhaseDelayBar() {
+    final reference = widget.phaseReferenceChannel?.toUpperCase();
+    final entries =
+        widget.phaseDelays.entries
+            .where((entry) => widget.measurements.containsKey(entry.key))
+            .toList()
+          ..sort((a, b) => a.key.compareTo(b.key));
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SectionFrame(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.compare_arrows,
+                size: 15,
+                color: Colors.purpleAccent,
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                'Phase / Delay',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (reference != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  'vs $reference',
+                  style: const TextStyle(color: Colors.white38, fontSize: 10),
+                ),
+              ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    for (final entry in entries)
+                      _MetricCell(
+                        label: entry.key.toUpperCase(),
+                        value:
+                            '${_formatPhase(entry.value.phaseDegrees)} · '
+                            '${_formatSeconds(entry.value.delaySeconds)}',
+                        explanation: _phaseDelayExplanation,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static const String _phaseDelayExplanation =
+      'Phase and delay of this channel relative to the reference channel '
+      '(the trigger source). A positive delay means the channel arrives after '
+      'the reference.';
 
   Widget _buildMaskBar() {
     final settings = widget.maskSettings;
@@ -738,22 +911,31 @@ class _WaveformMeasurementPanelState extends State<WaveformMeasurementPanel> {
                 // 30% smaller than the default Material switch.
                 Transform.scale(
                   scale: 0.7,
-                  child: Switch(
-                    value: settings.enabled,
-                    onChanged: (value) => _emitMaskSettings(enabled: value),
-                    activeThumbColor: Colors.redAccent,
-                    activeTrackColor: Colors.redAccent.withValues(alpha: 0.4),
+                  child: Tooltip(
+                    message:
+                        'Compare the live trace against a tolerance band '
+                        'around the reference',
+                    child: Switch(
+                      value: settings.enabled,
+                      onChanged: (value) => _emitMaskSettings(enabled: value),
+                      activeThumbColor: Colors.redAccent,
+                      activeTrackColor: Colors.redAccent.withValues(alpha: 0.4),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 _ModeButton(
                   label: '% Vpp',
+                  tooltip:
+                      'Set the mask tolerance as a percentage of the '
+                      'reference Vpp',
                   selected: settings.usePercent,
                   onTap: () => _switchToleranceMode(true),
                 ),
                 const SizedBox(width: 4),
                 _ModeButton(
                   label: 'V',
+                  tooltip: 'Set the mask tolerance in volts',
                   selected: !settings.usePercent,
                   onTap: () => _switchToleranceMode(false),
                 ),
@@ -930,12 +1112,14 @@ class _MetricCell extends StatelessWidget {
 /// A small selectable label used for the mode and tolerance switches.
 class _ModeButton extends StatefulWidget {
   final String label;
+  final String tooltip;
   final bool selected;
   final VoidCallback? onTap;
   final bool pressEffect;
 
   const _ModeButton({
     required this.label,
+    required this.tooltip,
     required this.selected,
     this.onTap,
     this.pressEffect = false,
@@ -952,49 +1136,52 @@ class _ModeButtonState extends State<_ModeButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
     final pressed = widget.pressEffect && _pressed;
-    return InkWell(
-      onTap: widget.onTap,
-      onHighlightChanged: widget.pressEffect
-          ? (value) => setState(() => _pressed = value)
-          : null,
-      borderRadius: BorderRadius.circular(6),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 80),
-        curve: Curves.easeOut,
-        transform: Matrix4.translationValues(0, pressed ? 1.5 : 0, 0),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: widget.selected
-              ? Colors.blueAccent.withValues(alpha: 0.2)
-              : (pressed
-                    ? Colors.blueAccent.withValues(alpha: 0.18)
-                    : Colors.transparent),
-          border: Border.all(
+    return Tooltip(
+      message: widget.tooltip,
+      child: InkWell(
+        onTap: widget.onTap,
+        onHighlightChanged: widget.pressEffect
+            ? (value) => setState(() => _pressed = value)
+            : null,
+        borderRadius: BorderRadius.circular(6),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 80),
+          curve: Curves.easeOut,
+          transform: Matrix4.translationValues(0, pressed ? 1.5 : 0, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
             color: widget.selected
-                ? Colors.blueAccent
+                ? Colors.blueAccent.withValues(alpha: 0.2)
                 : (pressed
-                      ? Colors.blueAccent
-                      : (enabled ? Colors.white24 : Colors.white12)),
+                      ? Colors.blueAccent.withValues(alpha: 0.18)
+                      : Colors.transparent),
+            border: Border.all(
+              color: widget.selected
+                  ? Colors.blueAccent
+                  : (pressed
+                        ? Colors.blueAccent
+                        : (enabled ? Colors.white24 : Colors.white12)),
+            ),
+            borderRadius: BorderRadius.circular(6),
+            boxShadow: pressed
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      offset: const Offset(0, 2),
+                      blurRadius: 2,
+                    ),
+                  ],
           ),
-          borderRadius: BorderRadius.circular(6),
-          boxShadow: pressed
-              ? null
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    offset: const Offset(0, 2),
-                    blurRadius: 2,
-                  ),
-                ],
-        ),
-        child: Text(
-          widget.label,
-          style: TextStyle(
-            color: widget.selected
-                ? Colors.blueAccent
-                : (enabled ? Colors.white54 : Colors.white24),
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              color: widget.selected
+                  ? Colors.blueAccent
+                  : (enabled ? Colors.white54 : Colors.white24),
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
       ),
@@ -1027,3 +1214,14 @@ String _formatSeconds(double? value) => value == null
 
 String _formatPercent(double? value) =>
     value == null ? '—' : '${value.toStringAsFixed(1)} %';
+
+String _formatArea(double? value) => value == null
+    ? '—'
+    : formatMeasurementValue(
+        value,
+        'V·s',
+        fractionDigits: _channelParameterFractionDigits,
+      );
+
+String _formatPhase(double? value) =>
+    value == null ? '—' : '${value.toStringAsFixed(1)}°';

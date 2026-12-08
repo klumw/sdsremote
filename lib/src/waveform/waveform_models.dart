@@ -338,3 +338,14 @@ class AcquisitionException implements Exception {
   @override
   String toString() => 'AcquisitionException: $command – $reason';
 }
+
+/// Signals that the user cancelled a running waveform acquisition.
+///
+/// The transfer has already been terminated and the trigger mode restored, so
+/// callers do not need to run any recovery of their own.
+class WaveformAcquisitionCancelled implements Exception {
+  const WaveformAcquisitionCancelled();
+
+  @override
+  String toString() => 'Waveform acquisition cancelled';
+}

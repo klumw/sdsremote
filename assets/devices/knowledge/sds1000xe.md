@@ -319,9 +319,23 @@ REC, REFS, STO, STST, *TRG, VPOS, VTCL, WAIT, VERT, MEGS
 
 Other commands returned different errors and remain in the package until their
 documented parameter syntax is verified: `STPN` (blocks the instrument without
-USB storage), `PFDS`, `CSVS`, `FORM:DATA`, `OUTP`, `SANU`, `CRST`, `PACU`,
-`INTS`, `PFST`, `TRPA`, `WFSU`, `ARWV`, `BSWV`, `B1:DC*`, `DCPA`, `FTIM?` and
-`TRSPI:DATA`.
+USB storage), `PFDS`, `CSVS`, `FORM:DATA`, `OUTP`, `CRST`, `PACU`, `INTS`,
+`PFST`, `TRPA`, `ARWV`, `BSWV`, `B1:DC*`, `DCPA`, `FTIM?` and `TRSPI:DATA`.
+
+### 10.2 Verified firmware quirks (SDS1104X-E, firmware 8.1.6.1.37R17)
+
+- **`SANU?` has no channel argument.** `SANU? C1` and `SANU? D0` return the
+  same record length as the parameter-free query, but they also queue
+  `-108,"Parameter not allowed"`. Every read adds an entry; repeated reads
+  eventually overflow the error queue (`-350,"Queue overflow"`), which
+  surfaced as a long error list in the Acquire Setup dialog. Use `SANU?`.
+- **`WFSU` always reports -108 even though it works.** Every
+  `WFSU SP,<n>,NP,<n>,FP,<n>` write applies the values (confirmed via `WFSU?`)
+  but queues `-108,"Parameter not allowed"`, independent of the parameter
+  values and of the acquisition mode. Do not retry the command and do not
+  treat the entry as a failed transfer. The application drains this known
+  entry with `Vxi11Instrument.writeWaveformTransferSetup`; other queue entries
+  are logged instead of being discarded.
 
 ## 11. References
 

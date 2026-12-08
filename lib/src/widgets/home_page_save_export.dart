@@ -444,6 +444,43 @@ extension _HomeSaveExport on _OsciHomePageState {
     }
   }
 
+  /// Asks whether a full-memory record should really be written as CSV.
+  ///
+  /// A 14 Mpts record produces a CSV with several hundred megabytes; the
+  /// conversion runs as one large string and blocks the UI for many seconds.
+  Future<bool> _confirmLargeRecordSave(int points) async {
+    final formatted = points >= 1000000
+        ? '${(points / 1000000).toStringAsFixed(1)} million'
+        : '$points';
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF172A45),
+        title: const Text(
+          'Save full record?',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: Text(
+          'The acquisition contains $formatted points per channel. The CSV '
+          'file can be several hundred megabytes and takes a while to write. '
+          'The PDF report is created as usual.',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
   /// Saves the waveform measurement report (PDF) and the CSV data.
   ///
   /// The chart is captured only as the report image; no standalone image file
@@ -454,22 +491,46 @@ extension _HomeSaveExport on _OsciHomePageState {
       if (prefix == null) return; // user cancelled
       final csvBaseName = prefix.isNotEmpty ? prefix : 'waveform_data';
 
+      // A full-memory record turns the CSV into hundreds of megabytes and
+      // takes a long time to build. Ask before spending that time and memory.
+      final raw = _lastRawData;
+      final transferredPoints = [
+        raw?.ch1Raw?.length ?? 0,
+        raw?.ch2Raw?.length ?? 0,
+        raw?.ch3Raw?.length ?? 0,
+        raw?.ch4Raw?.length ?? 0,
+      ].fold(0, (a, b) => a > b ? a : b);
+      if (transferredPoints > 2000000) {
+        final proceed = await _confirmLargeRecordSave(transferredPoints);
+        if (proceed != true) return;
+      }
+
       final report = await _writeWaveformReportPdf(
         reportName: prefix.isEmpty ? null : prefix,
       );
       final reportName = report.fileName;
 
-      // Build waveform CSV using the extracted pure function.
-      final csvContent = buildWaveformCsv(
-        ch1: _waveformCh1,
-        ch2: _waveformCh2,
-        ch3: _waveformCh3,
-        ch4: _waveformCh4,
-        params: _deviceParams!,
-        deviceName: _deviceName ?? _ipAddress,
-        cursorState: _cursorState,
-        channelCount: _numChannels,
-      );
+      // Build the CSV from the full transferred record when it is available.
+      // The display channels are already decimated 2:1; the raw bytes keep
+      // every transferred point, including the first samples that the display
+      // drops as a leading transient.
+      final csvContent = raw != null
+          ? buildWaveformCsvFromRaw(
+              raw: raw,
+              deviceName: _deviceName ?? _ipAddress,
+              cursorState: _cursorState,
+              channelCount: _numChannels,
+            )
+          : buildWaveformCsv(
+              ch1: _waveformCh1,
+              ch2: _waveformCh2,
+              ch3: _waveformCh3,
+              ch4: _waveformCh4,
+              params: _deviceParams!,
+              deviceName: _deviceName ?? _ipAddress,
+              cursorState: _cursorState,
+              channelCount: _numChannels,
+            );
 
       final csvDir = await AppPaths.getOrCreateWaveformCsvDir();
       final csvFile = await AppPaths.getUniqueFilePath(
@@ -480,8 +541,18 @@ extension _HomeSaveExport on _OsciHomePageState {
       await csvFile.writeAsString(csvContent);
       final csvName = csvFile.uri.pathSegments.last;
 
+      final int sparsing = raw?.sparsing ?? 1;
       if (mounted) {
-        _showInfoSnackBar('Saved $reportName + $csvName');
+        if (sparsing > 1) {
+          _showInfoSnackBar(
+            'Saved $reportName + $csvName. The scope sparsed the transfer '
+            '1:$sparsing; the CSV contains all transferred points.',
+            backgroundColor: Colors.orange,
+            duration: const Duration(seconds: 6),
+          );
+        } else {
+          _showInfoSnackBar('Saved $reportName + $csvName');
+        }
       }
     } catch (e) {
       _showErrorSnackBar('Save failed: $e');
@@ -546,10 +617,13 @@ extension _HomeSaveExport on _OsciHomePageState {
       chartKey: chartKey,
       params: params,
       measurements: _acquiredMeasurements(),
+      phaseDelays: _phaseDelays,
+      markers: _analogMarkers,
       readSpectrum: _spectrumForReport,
       comparison: _comparison,
       maskResult: _maskSettings.enabled ? _maskResult : null,
       agentAnalysis: agentAnalysis,
+      labNote: _labNoteText.trim().isEmpty ? null : _labNoteText,
       reportName: reportName,
       deviceName: _deviceName ?? _ipAddress,
     );
@@ -571,7 +645,16 @@ extension _HomeSaveExport on _OsciHomePageState {
     }
     final request = await showDialog<WaveformExportRequest>(
       context: context,
-      builder: (_) => WaveformExportDialog(channels: channels.keys.toList()),
+      builder: (_) => WaveformExportDialog(
+        channels: channels.keys.toList(),
+        transferSparsing: _lastRawData?.sparsing ?? 1,
+        transferPoints: [
+          _lastRawData?.ch1Raw?.length ?? 0,
+          _lastRawData?.ch2Raw?.length ?? 0,
+          _lastRawData?.ch3Raw?.length ?? 0,
+          _lastRawData?.ch4Raw?.length ?? 0,
+        ].fold(0, (a, b) => a > b ? a : b),
+      ),
     );
     if (request == null || !mounted) return;
     await _performWaveformExport(request);
@@ -583,8 +666,26 @@ extension _HomeSaveExport on _OsciHomePageState {
         request: request,
         channels: _acquiredWaveformChannels(),
         measurements: _acquiredMeasurements(),
+        raw: _lastRawData,
+        deviceName: _deviceName ?? _ipAddress,
+        cursorState: _cursorState,
+        channelCount: _numChannels,
+        phaseDelays: _phaseDelays,
         defaultSampleRate: _deviceParams?.sampleRate ?? 1000,
-        showInfo: _showInfoSnackBar,
+        showInfo: (message) {
+          final sparsing = _lastRawData?.sparsing ?? 1;
+          if (request.format == WaveformExportFormat.waveformCsv &&
+              sparsing > 1) {
+            _showInfoSnackBar(
+              '$message The scope sparsed the transfer 1:$sparsing; the CSV '
+              'contains all transferred points.',
+              backgroundColor: Colors.orange,
+              duration: const Duration(seconds: 6),
+            );
+          } else {
+            _showInfoSnackBar(message);
+          }
+        },
       );
     } catch (e) {
       _showErrorSnackBar('Export failed: $e');

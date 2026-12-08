@@ -162,6 +162,12 @@ extension _HomeWaveformView on _OsciHomePageState {
                         history: _measurementHistory(),
                         acquisitionGeneration: _acquisitionGeneration,
                         onClearHistory: _clearChannelMeasurementHistory,
+                        gate: _measurementGate,
+                        onGateChanged: _onMeasurementGateChanged,
+                        phaseDelays: _phaseDelays,
+                        phaseReferenceChannel: _phaseReferenceChannel(
+                          _enabledLiveChannels(),
+                        ),
                         // The mask is derived from the reference; without a
                         // visible reference there is nothing to compare and
                         // the mask bar at the bottom is hidden as well.
@@ -205,6 +211,8 @@ extension _HomeWaveformView on _OsciHomePageState {
                       if (channel != null) _spectrumChannel = channel;
                     }),
                     onSettingsChanged: _onSpectrumSettingsChanged,
+                    onResetAveraging: () =>
+                        unawaited(_resetSpectrumAveraging()),
                     onLogFrequencyChanged: (value) =>
                         _setState(() => _spectrumLogFrequency = value),
                     plotKey: _spectrumKey,
@@ -293,6 +301,10 @@ extension _HomeWaveformView on _OsciHomePageState {
                     ? SystemMouseCursors.resizeRow
                     : _hoveredCursorType == 'info'
                     ? SystemMouseCursors.move
+                    : _hoveredCursorType == 'marker'
+                    ? (_draggingMarkerIndex != null
+                          ? SystemMouseCursors.grabbing
+                          : SystemMouseCursors.grab)
                     : SystemMouseCursors.basic,
                 onHover: _onCursorHover,
                 child: Listener(
@@ -300,12 +312,15 @@ extension _HomeWaveformView on _OsciHomePageState {
                   onPointerSignal: (event) =>
                       _onWaveformWheelZoom(event, constraints.maxWidth),
                   child: GestureDetector(
+                    // Right-clicking a marker opens its context menu.
+                    onSecondaryTapUp: _onWaveformSecondaryTapUp,
                     // Both modes share the same pan gesture; the dispatcher
                     // decides between aligning the reference and dragging a
                     // cursor.
                     onPanStart: _onWaveformPanStart,
                     onPanUpdate: _onWaveformPanUpdate,
                     onPanEnd: _onWaveformPanEnd,
+                    onPanCancel: _onWaveformPanCancel,
                     child: Stack(
                       children: [
                         RepaintBoundary(
@@ -324,7 +339,10 @@ extension _HomeWaveformView on _OsciHomePageState {
                               diffVisible: _diffVisible,
                               mathTraces: mathTraces,
                               maskBand: _maskBand,
-                              maskVisible: _maskSettings.enabled,
+                              // The mask is derived from the reference, so it
+                              // disappears together with a hidden reference
+                              // even while the mask test stays enabled.
+                              maskVisible: _maskSettings.enabled && _refVisible,
                               maskViolations:
                                   _maskResult?.violationPoints ?? const [],
                               params: _deviceParams!,
@@ -337,6 +355,36 @@ extension _HomeWaveformView on _OsciHomePageState {
                             child: const SizedBox.expand(),
                           ),
                         ),
+                        if (_measurementGate.isActive)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                painter: MeasurementGatePainter(
+                                  gate: _measurementGate,
+                                  params: _deviceParams!,
+                                  zoom: _zoomState,
+                                  dataTMin: dataTMin,
+                                  dataTMax: dataTMax,
+                                ),
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                          ),
+                        if (_analogMarkers.isNotEmpty)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                painter: WaveformMarkerPainter(
+                                  markers: List<WaveformMarker>.of(
+                                    _analogMarkers,
+                                  ),
+                                  params: _deviceParams!,
+                                  zoom: _zoomState,
+                                ),
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                          ),
                         if (_histogramController.isVisible &&
                             _deviceParams != null)
                           Positioned.fill(

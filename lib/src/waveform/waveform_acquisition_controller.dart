@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../core/logger.dart';
 import '../instrument/vertical_scale.dart';
+import 'measurement_gate.dart';
 import 'waveform_measurements.dart';
 import 'waveform_models.dart';
 
@@ -29,6 +30,41 @@ class WaveformAcquisitionController {
   bool isAcquiring = false;
   bool isAcquiringWaveform = false;
   Uint8List? screenshot;
+
+  /// Whether the next explicit waveform acquisition transfers the complete
+  /// acquisition memory (up to 14 Mpts) instead of the chart-sized excerpt.
+  ///
+  /// Background refreshes (AI commands, auto capture) always use the regular
+  /// transfer so they stay fast.
+  bool fullMemoryTransfer = false;
+
+  /// Progress of a running full-memory transfer, in transferred bytes of all
+  /// channels. [waveformTransferTotal] is zero outside a full-memory transfer.
+  bool waveformTransferRunning = false;
+  int waveformTransferDone = 0;
+  int waveformTransferTotal = 0;
+
+  /// Wall-clock start of the running full-memory transfer, used for the
+  /// estimated remaining time.
+  DateTime? waveformTransferStartedAt;
+
+  /// Set by the Cancel button; polled by the acquisition between read chunks.
+  bool waveformCancelRequested = false;
+
+  /// Requests cancellation of the running full-memory transfer.
+  void cancelWaveformTransfer() {
+    if (!waveformTransferRunning) return;
+    waveformCancelRequested = true;
+  }
+
+  /// Clears the progress state after a transfer finished or failed.
+  void resetWaveformTransfer() {
+    waveformTransferRunning = false;
+    waveformTransferDone = 0;
+    waveformTransferTotal = 0;
+    waveformTransferStartedAt = null;
+    waveformCancelRequested = false;
+  }
 
   /// Time the current [screenshot] was captured, shown in the PDF report.
   DateTime? screenshotCapturedAt;
@@ -114,45 +150,10 @@ class WaveformAcquisitionController {
     WaveformMeasurements?,
     WaveformMeasurements?,
   )
-  measureRawChannels(WaveformRawData raw) {
-    /// Effective interval between the transferred samples of a channel.
-    ///
-    /// With WFSU sparsing the record contains only every `sparsing`-th
-    /// acquisition sample, so the spacing is `sparsing / sampleRate`. This
-    /// mirrors `WaveformConverter.computeTimeAxis` and avoids stretching a
-    /// short sparsed record over the 14-division display window, which would
-    /// scale every measured frequency down by the sparsing factor.
-    double? sampleIntervalFor(int rawLength) {
-      if (rawLength < 2) return null;
-      return raw.effectiveSampleRate > 0 ? 1 / raw.effectiveSampleRate : null;
-    }
-
-    WaveformMeasurements? measure(
-      String channel,
-      Uint8List? data,
-      double? vdiv,
-      double? voffset,
-    ) {
-      if (data == null || vdiv == null || voffset == null || data.isEmpty) {
-        return null;
-      }
-      return measureRawChannel(
-        channel: channel,
-        rawData: data,
-        vdiv: vdiv,
-        voffset: voffset,
-        sampleRate: raw.effectiveSampleRate,
-        sampleIntervalSeconds: sampleIntervalFor(data.length),
-      );
-    }
-
-    return (
-      measure('ch1', raw.ch1Raw, raw.vdivCh1, raw.voffsetCh1),
-      measure('ch2', raw.ch2Raw, raw.vdivCh2, raw.voffsetCh2),
-      measure('ch3', raw.ch3Raw, raw.vdivCh3, raw.voffsetCh3),
-      measure('ch4', raw.ch4Raw, raw.vdivCh4, raw.voffsetCh4),
-    );
-  }
+  measureRawChannels(
+    WaveformRawData raw, {
+    MeasurementGate gate = const MeasurementGate(),
+  }) => measureRawChannelsOf(raw, gate: gate);
 
   /// Writes the latest waveform measurements to the debug log.
   void logWaveformMeasurements() {
@@ -332,3 +333,90 @@ class WaveformAcquisitionController {
     historyCh4.clear();
   }
 }
+
+/// Measures all acquired channels of [raw] without display decimation.
+///
+/// This is the top-level form of [WaveformAcquisitionController.measureRawChannels],
+/// so a full-memory acquisition can run it with `Isolate.run`: the arguments
+/// and the [WaveformMeasurements] results are plain values that can be sent
+/// between isolates. A 14 Mpts record would otherwise block the UI for about
+/// two seconds after the transfer.
+(
+  WaveformMeasurements?,
+  WaveformMeasurements?,
+  WaveformMeasurements?,
+  WaveformMeasurements?,
+)
+measureRawChannelsOf(
+  WaveformRawData raw, {
+  MeasurementGate gate = const MeasurementGate(),
+}) {
+  /// Effective interval between the transferred samples of a channel.
+  ///
+  /// With WFSU sparsing the record contains only every `sparsing`-th
+  /// acquisition sample, so the spacing is `sparsing / sampleRate`. This
+  /// mirrors `WaveformConverter.computeTimeAxis` and avoids stretching a
+  /// short sparsed record over the 14-division display window, which would
+  /// scale every measured frequency down by the sparsing factor.
+  double? sampleIntervalFor(int rawLength) {
+    if (rawLength < 2) return null;
+    return raw.effectiveSampleRate > 0 ? 1 / raw.effectiveSampleRate : null;
+  }
+
+  WaveformMeasurements? measure(
+    String channel,
+    Uint8List? data,
+    double? vdiv,
+    double? voffset,
+  ) {
+    if (data == null || vdiv == null || voffset == null || data.isEmpty) {
+      return null;
+    }
+    return measureRawChannel(
+      channel: channel,
+      rawData: data,
+      vdiv: vdiv,
+      voffset: voffset,
+      sampleRate: raw.effectiveSampleRate,
+      sampleIntervalSeconds: sampleIntervalFor(data.length),
+      gate: gate,
+    );
+  }
+
+  return (
+    measure('ch1', raw.ch1Raw, raw.vdivCh1, raw.voffsetCh1),
+    measure('ch2', raw.ch2Raw, raw.vdivCh2, raw.voffsetCh2),
+    measure('ch3', raw.ch3Raw, raw.vdivCh3, raw.voffsetCh3),
+    measure('ch4', raw.ch4Raw, raw.vdivCh4, raw.voffsetCh4),
+  );
+}
+
+/// Argument for [measureRawChannelsForIsolate].
+///
+/// All fields are plain values, so the request can be sent to a background
+/// isolate. The measurement must not be started with a closure created in an
+/// instance method that also declares the transfer-progress callback: Dart
+/// then shares one closure context between both closures, and the progress
+/// callback pulls the home page (and its Timers) into the isolate message.
+class RawMeasurementRequest {
+  const RawMeasurementRequest({required this.raw, required this.gate});
+
+  final WaveformRawData raw;
+  final MeasurementGate gate;
+}
+
+/// Top-level isolate entry point for the full-memory measurement.
+///
+/// Use with `compute(measureRawChannelsForIsolate, request)` from the
+/// orchestrator. A top-level callback plus a sendable argument avoids sending
+/// any closure context from the UI layer; `Isolate.run` with a closure next to
+/// the progress callback fails with "Illegal argument in isolate message:
+/// object is unsendable - _Timer".
+(
+  WaveformMeasurements?,
+  WaveformMeasurements?,
+  WaveformMeasurements?,
+  WaveformMeasurements?,
+)
+measureRawChannelsForIsolate(RawMeasurementRequest request) =>
+    measureRawChannelsOf(request.raw, gate: request.gate);

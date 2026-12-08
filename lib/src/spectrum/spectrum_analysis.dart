@@ -26,6 +26,7 @@ SpectrumResult computeSpectrum(SpectrumRequest request) {
       channel,
       request.sampleRate,
       request.settings,
+      request.previousPower[channel.label],
     );
     if (trace != null) traces.add(trace);
   }
@@ -36,6 +37,7 @@ SpectrumTrace? _analyzeChannel(
   SpectrumChannelInput channel,
   double sampleRate,
   SpectrumSettings settings,
+  SpectrumPowerState? previous,
 ) {
   final raw = channel.raw;
   if (raw.isEmpty || channel.vdiv <= 0 || sampleRate <= 0) return null;
@@ -51,55 +53,109 @@ SpectrumTrace? _analyzeChannel(
     limit = settings.fftSize;
   }
   final int usable = available < limit ? available : limit;
-  final fftSize = _largestPowerOfTwo(usable);
+  final int fftSize;
+  if (settings.welch && settings.fftSize == 0) {
+    // Leave room for several overlapping segments when the size is automatic.
+    final target = available ~/ 4 < 8 ? 8 : available ~/ 4;
+    final bounded = target < limit ? target : limit;
+    fftSize = _largestPowerOfTwo(bounded);
+  } else {
+    fftSize = _largestPowerOfTwo(usable);
+  }
   if (fftSize < 8) return null;
 
   final windowInfo = buildWindow(settings.window, fftSize);
-  final samples = Float64List(fftSize);
-  for (var i = 0; i < fftSize; i++) {
-    samples[i] = WaveformConverter.toVoltage(
-      raw[skip + i],
-      channel.vdiv,
-      channel.voffset,
-    );
-  }
-
-  if (settings.removeDc) {
-    var mean = 0.0;
-    for (final value in samples) {
-      mean += value;
-    }
-    mean /= fftSize;
-    for (var i = 0; i < fftSize; i++) {
-      samples[i] -= mean;
-    }
-  }
-
-  for (var i = 0; i < fftSize; i++) {
-    samples[i] *= windowInfo.coefficients[i];
-  }
-
-  final squared = SpectrumFft(fftSize).squaredMagnitudes(samples);
   final binCount = fftSize ~/ 2 + 1;
   final fullScale = 128.0 * channel.vdiv / 25.0;
   final binWidthHz = sampleRate / fftSize;
+  final amplitudeScale = 1.0 / (fftSize * windowInfo.coherentGain);
+  final powerScale = 1.0 / (fftSize * windowInfo.sumSquares);
+
+  final summedPowers = Float64List(binCount);
+  final samples = Float64List(fftSize);
+  final step = settings.welch ? fftSize ~/ 2 : fftSize;
+  var segments = 0;
+  const maxSegments = 64;
+  while (segments < maxSegments) {
+    final start = skip + segments * step;
+    if (start + fftSize > raw.length) break;
+
+    for (var i = 0; i < fftSize; i++) {
+      samples[i] = WaveformConverter.toVoltage(
+        raw[start + i],
+        channel.vdiv,
+        channel.voffset,
+      );
+    }
+    if (settings.removeDc) {
+      var mean = 0.0;
+      for (final value in samples) {
+        mean += value;
+      }
+      mean /= fftSize;
+      for (var i = 0; i < fftSize; i++) {
+        samples[i] -= mean;
+      }
+    }
+    for (var i = 0; i < fftSize; i++) {
+      samples[i] *= windowInfo.coefficients[i];
+    }
+
+    final squared = SpectrumFft(fftSize).squaredMagnitudes(samples);
+    for (var k = 0; k < binCount; k++) {
+      final isEdge = k == 0 || k == fftSize ~/ 2;
+      final factor = isEdge ? 1.0 : 2.0;
+      summedPowers[k] += squared[k] * factor * powerScale;
+    }
+    segments++;
+    if (!settings.welch) break;
+  }
+  if (segments == 0) return null;
+
+  final currentPowers = Float64List(binCount);
+  for (var k = 0; k < binCount; k++) {
+    currentPowers[k] = summedPowers[k] / segments;
+  }
+
+  var powers = currentPowers;
+  var acquisitionCount = 1;
+  final compatiblePrevious =
+      previous != null &&
+      previous.powers.length == binCount &&
+      (previous.fullScaleVolts == 0 || previous.fullScaleVolts == fullScale) &&
+      (previous.sampleRate == 0 || previous.sampleRate == sampleRate);
+  if (compatiblePrevious && settings.averaging != SpectrumAveraging.off) {
+    final combined = Float64List(binCount);
+    final previousCount = previous.count < 1 ? 1 : previous.count;
+    for (var k = 0; k < binCount; k++) {
+      final prior = previous.powers[k];
+      final current = currentPowers[k];
+      combined[k] = switch (settings.averaging) {
+        SpectrumAveraging.average =>
+          (prior * previousCount + current) / (previousCount + 1),
+        SpectrumAveraging.peakHold => math.max(prior, current),
+        SpectrumAveraging.minHold => math.min(prior, current),
+        SpectrumAveraging.off => current,
+      };
+    }
+    powers = combined;
+    acquisitionCount = previousCount + 1;
+  }
 
   final frequencies = Float64List(binCount);
   final amplitudes = Float64List(binCount);
   final dbfs = Float64List(binCount);
   final levels = Float64List(binCount);
-  final powers = Float64List(binCount);
-
-  final amplitudeScale = 1.0 / (fftSize * windowInfo.coherentGain);
-  final powerScale = 1.0 / (fftSize * windowInfo.sumSquares);
 
   for (var k = 0; k < binCount; k++) {
     frequencies[k] = k * binWidthHz;
     final isEdge = k == 0 || k == fftSize ~/ 2;
     final factor = isEdge ? 1.0 : 2.0;
-    final magnitude = math.sqrt(squared[k]);
-    amplitudes[k] = magnitude * factor * amplitudeScale;
-    powers[k] = squared[k] * factor * powerScale;
+    final squaredValue = powers[k] / (factor * powerScale);
+    amplitudes[k] =
+        math.sqrt(squaredValue < 0 ? 0 : squaredValue) *
+        factor *
+        amplitudeScale;
     dbfs[k] = _amplitudeToDbfs(amplitudes[k], fullScale);
     levels[k] = _levelFromBin(
       amplitude: amplitudes[k],
@@ -144,6 +200,9 @@ SpectrumTrace? _analyzeChannel(
     enbwHz: windowInfo.enbwBins * binWidthHz,
     dbfs: dbfs,
     amplitudesVpk: amplitudes,
+    powers: powers,
+    acquisitionCount: acquisitionCount,
+    welchSegments: segments,
     peaks: peaks,
     metrics: metrics,
   );

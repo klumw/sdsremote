@@ -51,7 +51,9 @@ extension _HomeCaptureTools on _OsciHomePageState {
         _digitalController.isAcquiringDigital) {
       return;
     }
-    await _acquireWaveform();
+    // Timebase stepping is a quick view refresh; keep the regular transfer
+    // even when full memory is enabled.
+    await _acquireWaveform(fullMemory: false);
   }
 
   /// Opens the timelapse settings and saved-run dialog.

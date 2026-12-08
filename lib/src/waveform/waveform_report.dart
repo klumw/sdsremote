@@ -9,6 +9,7 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:markdown/markdown.dart' as md;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -17,7 +18,9 @@ import '../spectrum/windows.dart';
 import 'waveform_compare.dart';
 import 'waveform_mask.dart';
 import 'waveform_measurements.dart';
+import 'waveform_marker.dart';
 import 'waveform_models.dart';
+import 'waveform_relationship.dart';
 
 /// Generates a PDF report for the currently displayed waveform.
 class WaveformReport {
@@ -32,10 +35,13 @@ class WaveformReport {
     required Uint8List chartImageBytes,
     required DeviceParams params,
     required Map<String, WaveformMeasurements> measurements,
+    Map<String, PhaseDelayResult> phaseDelays = const {},
+    List<WaveformMarker> markers = const <WaveformMarker>[],
     ComparisonMetrics? comparison,
     MaskResult? maskResult,
     SpectrumResult? spectrum,
     String? agentAnalysis,
+    String? labNote,
     String? reportName,
     String deviceName = '',
     DateTime? timestamp,
@@ -190,6 +196,99 @@ class WaveformReport {
                   ],
               ],
             ),
+            pw.SizedBox(height: 16),
+            pw.Header(
+              text: 'Area, Cycles and Phase',
+              level: 2,
+              textStyle: pw.TextStyle(
+                fontSize: 14,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            pw.SizedBox(height: 8),
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              headerAlignment: pw.Alignment.centerLeft,
+              cellAlignment: pw.Alignment.centerLeft,
+              columnWidths: {
+                0: const pw.FlexColumnWidth(0.8),
+                1: const pw.FlexColumnWidth(1.2),
+                2: const pw.FlexColumnWidth(1.0),
+                3: const pw.FlexColumnWidth(1.0),
+                4: const pw.FlexColumnWidth(1.1),
+                5: const pw.FlexColumnWidth(1.1),
+                6: const pw.FlexColumnWidth(1.1),
+                7: const pw.FlexColumnWidth(0.9),
+                8: const pw.FlexColumnWidth(1.1),
+              },
+              headers: [
+                'CH',
+                'Area',
+                '+Area',
+                '-Area',
+                'Cycle mean',
+                'Cycle RMS',
+                'Cycle area',
+                'Phase',
+                'Delay',
+              ],
+              data: [
+                for (final entry in ordered)
+                  [
+                    entry.key.toUpperCase(),
+                    _fmtArea(entry.value.areaVoltSeconds),
+                    _fmtArea(entry.value.positiveAreaVoltSeconds),
+                    _fmtArea(entry.value.negativeAreaVoltSeconds),
+                    _fmtVoltage(entry.value.cycleMeanVolts),
+                    _fmtVoltage(entry.value.cycleRmsVolts),
+                    _fmtArea(entry.value.cycleAreaVoltSeconds),
+                    phaseDelays[entry.key] == null
+                        ? 'N/A'
+                        : '${phaseDelays[entry.key]!.phaseDegrees.toStringAsFixed(1)} deg',
+                    phaseDelays[entry.key] == null
+                        ? 'N/A'
+                        : _fmtTime(phaseDelays[entry.key]!.delaySeconds),
+                  ],
+              ],
+            ),
+          ],
+          if (markers.isNotEmpty) ...[
+            pw.Header(
+              text: 'Named Markers',
+              level: 2,
+              textStyle: pw.TextStyle(
+                fontSize: 14,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            pw.SizedBox(height: 8),
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              headerAlignment: pw.Alignment.centerLeft,
+              cellAlignment: pw.Alignment.centerLeft,
+              columnWidths: {
+                0: const pw.FlexColumnWidth(0.5),
+                1: const pw.FlexColumnWidth(2.0),
+                2: const pw.FlexColumnWidth(1.2),
+                3: const pw.FlexColumnWidth(1.2),
+              },
+              headers: ['#', 'Name', 'Time', 'Delta'],
+              data: [
+                for (var index = 0; index < markers.length; index++)
+                  [
+                    '${index + 1}',
+                    _asciiSafe(markers[index].displayLabel(index)),
+                    _fmtTime(markers[index].timeSeconds),
+                    index == 0
+                        ? 'N/A'
+                        : _fmtTime(
+                            markers[index].timeSeconds -
+                                markers[index - 1].timeSeconds,
+                          ),
+                  ],
+              ],
+            ),
+            pw.SizedBox(height: 16),
           ],
           pw.SizedBox(height: 24),
 
@@ -232,6 +331,7 @@ class WaveformReport {
           pw.SizedBox(height: 12),
           ..._referenceRows(comparison, maskResult),
           ..._agentAnalysisSection(agentAnalysis),
+          ..._labNoteSection(labNote),
         ],
       ),
     );
@@ -540,6 +640,218 @@ class WaveformReport {
     ];
   }
 
+  /// Renders the Markdown lab note of the measurement.
+  ///
+  /// The PDF's built-in fonts only support ASCII, so the note is normalized
+  /// first. Headings, lists, emphasis, inline code and code blocks keep their
+  /// structure; tables fall back to plain text.
+  static List<pw.Widget> _labNoteSection(String? note) {
+    final text = note?.trim();
+    if (text == null || text.isEmpty) return const <pw.Widget>[];
+    final safeText = _truncateLabNote(_asciiSafe(text));
+    final nodes = md.Document(
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+    ).parseLines(safeText.split('\n'));
+    final blocks = _labNoteBlocks(nodes);
+    return [
+      pw.SizedBox(height: 24),
+      pw.Header(
+        text: 'Lab Notes',
+        level: 1,
+        textStyle: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 12),
+      if (blocks.isEmpty) pw.Text('The lab note is empty.') else ...blocks,
+    ];
+  }
+
+  static String _truncateLabNote(String text, {int maxCharacters = 12000}) {
+    if (text.length <= maxCharacters) return text;
+    return '${text.substring(0, maxCharacters).trimRight()}\n\n'
+        '[Lab note truncated]';
+  }
+
+  static List<pw.Widget> _labNoteBlocks(List<md.Node> nodes) {
+    final widgets = <pw.Widget>[];
+    for (final node in nodes) {
+      if (node is md.Text) {
+        final text = node.text.trim();
+        if (text.isNotEmpty) {
+          widgets.add(pw.Text(text, style: const pw.TextStyle(fontSize: 10)));
+          widgets.add(pw.SizedBox(height: 4));
+        }
+        continue;
+      }
+      if (node is! md.Element) continue;
+
+      switch (node.tag) {
+        case 'h1':
+        case 'h2':
+        case 'h3':
+        case 'h4':
+        case 'h5':
+        case 'h6':
+          final level = int.tryParse(node.tag.substring(1)) ?? 6;
+          final size = switch (level) {
+            1 => 15.0,
+            2 => 13.0,
+            3 => 12.0,
+            4 => 11.0,
+            _ => 10.0,
+          };
+          widgets.add(pw.SizedBox(height: 8));
+          widgets.add(
+            _labNoteInline(
+              node.children ?? const <md.Node>[],
+              style: pw.TextStyle(
+                fontSize: size,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+          );
+          widgets.add(pw.SizedBox(height: 4));
+        case 'p':
+          widgets.add(
+            _labNoteInline(
+              node.children ?? const <md.Node>[],
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+          );
+          widgets.add(pw.SizedBox(height: 6));
+        case 'ul':
+        case 'ol':
+          widgets.addAll(_labNoteList(node, ordered: node.tag == 'ol'));
+          widgets.add(pw.SizedBox(height: 6));
+        case 'pre':
+          widgets.add(_labNoteCode(node.textContent));
+          widgets.add(pw.SizedBox(height: 6));
+        case 'blockquote':
+          widgets.add(
+            pw.Container(
+              padding: const pw.EdgeInsets.only(left: 8),
+              decoration: const pw.BoxDecoration(
+                border: pw.Border(
+                  left: pw.BorderSide(width: 2, color: PdfColors.grey400),
+                ),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: _labNoteBlocks(node.children ?? const <md.Node>[]),
+              ),
+            ),
+          );
+          widgets.add(pw.SizedBox(height: 6));
+        case 'hr':
+          widgets.add(pw.Divider());
+        case 'table':
+          // Tables are rare in notes; keep their text instead of dropping it.
+          widgets.add(
+            pw.Text(node.textContent, style: const pw.TextStyle(fontSize: 9)),
+          );
+          widgets.add(pw.SizedBox(height: 6));
+        default:
+          widgets.addAll(_labNoteBlocks(node.children ?? const <md.Node>[]));
+      }
+    }
+    return widgets;
+  }
+
+  static List<pw.Widget> _labNoteList(
+    md.Element list, {
+    required bool ordered,
+  }) {
+    final widgets = <pw.Widget>[];
+    var number = 1;
+    for (final item in list.children ?? const <md.Node>[]) {
+      if (item is! md.Element || item.tag != 'li') continue;
+      final marker = ordered ? '${number++}.' : '-';
+      final inline = <md.Node>[];
+      final nested = <md.Element>[];
+      for (final child in item.children ?? const <md.Node>[]) {
+        if (child is md.Element && (child.tag == 'ul' || child.tag == 'ol')) {
+          nested.add(child);
+        } else {
+          inline.add(child);
+        }
+      }
+      widgets.add(
+        pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.SizedBox(
+              width: 14,
+              child: pw.Text(marker, style: const pw.TextStyle(fontSize: 10)),
+            ),
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  _labNoteInline(
+                    inline,
+                    style: const pw.TextStyle(fontSize: 10),
+                  ),
+                  for (final child in nested)
+                    ..._labNoteList(child, ordered: child.tag == 'ol'),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      widgets.add(pw.SizedBox(height: 2));
+    }
+    return widgets;
+  }
+
+  static pw.Widget _labNoteInline(
+    List<md.Node> nodes, {
+    required pw.TextStyle style,
+  }) {
+    final spans = <pw.InlineSpan>[];
+
+    void walk(md.Node node, pw.TextStyle current) {
+      if (node is md.Text) {
+        spans.add(pw.TextSpan(text: node.text, style: current));
+        return;
+      }
+      if (node is! md.Element) return;
+      var next = current;
+      switch (node.tag) {
+        case 'strong':
+          next = current.copyWith(fontWeight: pw.FontWeight.bold);
+        case 'em':
+          next = current.copyWith(fontStyle: pw.FontStyle.italic);
+        case 'code':
+          next = current.copyWith(
+            font: pw.Font.courier(),
+            fontSize: (current.fontSize ?? 10) - 0.5,
+          );
+        case 'del':
+          next = current.copyWith(decoration: pw.TextDecoration.lineThrough);
+      }
+      for (final child in node.children ?? const <md.Node>[]) {
+        walk(child, next);
+      }
+    }
+
+    for (final node in nodes) {
+      walk(node, style);
+    }
+    return pw.RichText(text: pw.TextSpan(children: spans));
+  }
+
+  static pw.Widget _labNoteCode(String text) {
+    return pw.Container(
+      width: double.infinity,
+      padding: const pw.EdgeInsets.all(6),
+      color: PdfColors.grey200,
+      child: pw.Text(
+        text.trimRight(),
+        style: pw.TextStyle(font: pw.Font.courier(), fontSize: 8.5),
+      ),
+    );
+  }
+
   /// Splits the analysis into page-safe paragraphs without interpreting
   /// Markdown. The PDF's built-in font only supports ASCII.
   static List<String> _analysisParagraphs(String text) {
@@ -603,6 +915,9 @@ class WaveformReport {
 
   static String _fmtVoltage(double? value) =>
       value == null ? 'N/A' : '${value.toStringAsFixed(4)} V';
+
+  static String _fmtArea(double? value) =>
+      value == null || !value.isFinite ? 'N/A' : _fmtSi(value, 'V s');
 
   static String _fmtPercent(double? value) =>
       value == null ? 'N/A' : '${value.toStringAsFixed(1)} %';

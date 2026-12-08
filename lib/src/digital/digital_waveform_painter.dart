@@ -89,6 +89,7 @@ class DigitalWaveformPainter extends CustomPainter {
     required this.digitalEnabled,
     required this.channelLabels,
     this.decodeResult,
+    this.decodeHighlightIndices = const <int>{},
   });
 
   final List<DigitalTrace?> traces;
@@ -106,6 +107,9 @@ class DigitalWaveformPainter extends CustomPainter {
 
   /// Optional validated decode result shown in the strip below the lanes.
   final ProtocolDecodeResult? decodeResult;
+
+  /// Indices into [decodeResult.items] that match the protocol search.
+  final Set<int> decodeHighlightIndices;
 
   /// Number of horizontal time divisions in the chart.
   static const int hDivisions = 14;
@@ -678,12 +682,19 @@ class DigitalWaveformPainter extends CustomPainter {
         if (right - left < 0.75) continue;
 
         final Color color = _decodeItemColor(item);
+        final bool highlighted = decodeHighlightIndices.contains(index);
         final RRect box = RRect.fromRectAndRadius(
           Rect.fromLTRB(left + 1.0, top, right - 1.0, bottom),
           const Radius.circular(radius),
         );
-        fill.color = color.withAlpha(28);
-        outline.color = color.withAlpha(220);
+        fill.color = (highlighted ? Colors.yellowAccent : color).withAlpha(
+          highlighted ? 70 : 28,
+        );
+        outline
+          ..color = (highlighted ? Colors.yellowAccent : color).withAlpha(
+            highlighted ? 255 : 220,
+          )
+          ..strokeWidth = highlighted ? 2.0 : 1.2;
         canvas.drawRRect(box, fill);
         canvas.drawRRect(box, outline);
 
@@ -1159,6 +1170,10 @@ class DigitalWaveformPainter extends CustomPainter {
         oldDelegate.display != display ||
         oldDelegate.digitalEnabled != digitalEnabled ||
         !identical(oldDelegate.decodeResult, decodeResult) ||
+        !setEquals(
+          oldDelegate.decodeHighlightIndices,
+          decodeHighlightIndices,
+        ) ||
         !listEquals(oldDelegate.channelLabels, channelLabels);
   }
 }

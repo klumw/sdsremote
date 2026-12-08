@@ -48,6 +48,13 @@ class SpectrumController extends ChangeNotifier {
   int _generation = 0;
   bool _disposed = false;
 
+  /// Power spectrum of the previous computations, per channel.
+  ///
+  /// Only used by the average, peak-hold and min-hold modes; cleared whenever
+  /// the settings change so a new configuration starts with a clean trace.
+  final Map<String, SpectrumPowerState> _powerStates =
+      <String, SpectrumPowerState>{};
+
   /// Channel selected in the spectrum view.
   String channel = 'ch1';
 
@@ -202,6 +209,8 @@ class SpectrumController extends ChangeNotifier {
 
     if (_disposed || generation != _generation) return;
     _result = result;
+    if (result != null) _updatePowerStates(result);
+    if (result == null) _powerStates.clear();
     _loading = false;
     if (result != null &&
         result.traceFor(channel) == null &&
@@ -215,6 +224,18 @@ class SpectrumController extends ChangeNotifier {
   void applySettings(SpectrumSettings settings) {
     _settings = settings;
     _result = null;
+    // A new window, FFT size, unit or averaging mode invalidates the
+    // accumulated power spectrum.
+    _powerStates.clear();
+    _notify();
+  }
+
+  /// Clears the accumulated average/hold trace without changing the settings.
+  void resetAveraging() {
+    _powerStates.clear();
+    _result = null;
+    _loading = false;
+    _generation++;
     _notify();
   }
 
@@ -236,6 +257,8 @@ class SpectrumController extends ChangeNotifier {
     'spectrum_peak_count': _settings.peakCount,
     'spectrum_harmonic_count': _settings.harmonicCount,
     'spectrum_skip_samples': _settings.leadingSamplesToSkip,
+    'spectrum_welch': _settings.welch,
+    'spectrum_averaging': _settings.averaging.name,
   };
 
   /// Loads the persisted spectrum settings.
@@ -243,6 +266,7 @@ class SpectrumController extends ChangeNotifier {
     const defaults = SpectrumSettings();
     final windowName = await AppPreferences.getString('spectrum_window');
     final unitName = await AppPreferences.getString('spectrum_unit');
+    final averagingName = await AppPreferences.getString('spectrum_averaging');
     final window = windowName == null
         ? defaults.window
         : SpectrumWindow.values.firstWhere(
@@ -254,6 +278,12 @@ class SpectrumController extends ChangeNotifier {
         : SpectrumUnit.values.firstWhere(
             (value) => value.name == unitName,
             orElse: () => defaults.unit,
+          );
+    final averaging = averagingName == null
+        ? defaults.averaging
+        : SpectrumAveraging.values.firstWhere(
+            (value) => value.name == averagingName,
+            orElse: () => defaults.averaging,
           );
 
     final settings = SpectrumSettings(
@@ -276,6 +306,8 @@ class SpectrumController extends ChangeNotifier {
       leadingSamplesToSkip:
           await AppPreferences.getInt('spectrum_skip_samples') ??
           defaults.leadingSamplesToSkip,
+      welch: await AppPreferences.getBool('spectrum_welch') ?? defaults.welch,
+      averaging: averaging,
     );
 
     _settings = settings;
@@ -286,6 +318,7 @@ class SpectrumController extends ChangeNotifier {
   /// Drops the cached result without invalidating in-flight computations.
   void clearResultSilently() {
     _result = null;
+    _powerStates.clear();
   }
 
   /// Invalidates the cached result and any in-flight computation.
@@ -338,8 +371,34 @@ class SpectrumController extends ChangeNotifier {
       channels: channels,
       sampleRate: effectiveSampleRate,
       settings: _settings,
+      previousPower: _settings.averaging == SpectrumAveraging.off
+          ? const <String, SpectrumPowerState>{}
+          : Map<String, SpectrumPowerState>.of(_powerStates),
     );
-    return compute(computeSpectrum, request);
+    final result = await compute(computeSpectrum, request);
+    return result;
+  }
+
+  /// Stores the power spectrum of [result] for the next average/hold step.
+  void _updatePowerStates(SpectrumResult result) {
+    if (_settings.averaging == SpectrumAveraging.off) {
+      _powerStates.clear();
+      return;
+    }
+    final next = <String, SpectrumPowerState>{};
+    for (final trace in result.traces) {
+      final powers = trace.powers;
+      if (powers == null) continue;
+      next[trace.channel] = SpectrumPowerState(
+        powers: powers,
+        count: trace.acquisitionCount,
+        fullScaleVolts: trace.fullScaleVolts,
+        sampleRate: trace.sampleRate,
+      );
+    }
+    _powerStates
+      ..clear()
+      ..addAll(next);
   }
 
   void _notify() {

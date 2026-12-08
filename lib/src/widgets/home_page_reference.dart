@@ -355,15 +355,27 @@ extension _HomeReference on _OsciHomePageState {
   }
 
   /// Pan dispatcher: with "Move Reference" armed the drag aligns the
-  /// reference, otherwise it drags a cursor.
+  /// reference, on a marker handle it moves that marker, on an active gate
+  /// edge it moves that edge, otherwise it drags a cursor.
   void _onWaveformPanStart(DragStartDetails details) {
     if (_refMoving && _refVisible && _startRefDrag(details)) return;
+    if (_draggingCursorInfo) return;
+    if (_startMarkerDrag(details)) return;
+    if (_startGateDrag(details)) return;
     _onCursorDragStart(details);
   }
 
   void _onWaveformPanUpdate(DragUpdateDetails details) {
     if (_draggingRef) {
       _updateRefDrag(details);
+      return;
+    }
+    if (_draggingMarkerIndex != null) {
+      _updateMarkerDrag(details);
+      return;
+    }
+    if (_gateDragEdge != null) {
+      _updateGateDrag(details);
       return;
     }
     _onCursorDragUpdate(details);
@@ -374,7 +386,21 @@ extension _HomeReference on _OsciHomePageState {
       _draggingRef = false;
       return;
     }
+    if (_draggingMarkerIndex != null) {
+      _endMarkerDrag();
+      return;
+    }
+    if (_gateDragEdge != null) {
+      _endGateDrag();
+      return;
+    }
     _onCursorDragEnd(details);
+  }
+
+  void _onWaveformPanCancel() {
+    if (_draggingMarkerIndex != null) {
+      _endMarkerDrag();
+    }
   }
 
   /// Starts a reference drag. Returns false when the gesture belongs to the

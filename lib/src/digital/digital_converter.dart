@@ -8,7 +8,7 @@ class DigitalConverter {
 
   /// Builds the time base shared by all digital channels.
   ///
-  /// `SANU? D0` does not report a trigger position, so the record is centred
+  /// `SANU?` does not report a trigger position, so the record is centred
   /// on `TRDL` — the same fallback the analog converter uses when no trigger
   /// position is known. When the record length equals the 14-division display
   /// span (the normal case), this matches the oscilloscope screen.

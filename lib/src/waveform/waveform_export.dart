@@ -1,5 +1,8 @@
 /// Waveform export formats: LTspice PWL, WAV, VCD and clipboard TSV.
 ///
+/// [WaveformExportFormat.waveformCsv] is the full transferred-record CSV; it
+/// needs the raw acquisition rather than the display points.
+///
 /// The module is Flutter-free and performs no I/O. All builders take the
 /// displayed `(time, voltage)` points and return the file content as text or
 /// bytes; the UI layer writes the files.
@@ -8,9 +11,10 @@ library;
 import 'dart:typed_data';
 
 import 'waveform_measurements.dart';
+import 'waveform_relationship.dart';
 
 /// Supported waveform export targets.
-enum WaveformExportFormat { ltspicePwl, wav, vcd, clipboard }
+enum WaveformExportFormat { ltspicePwl, wav, vcd, waveformCsv, clipboard }
 
 /// User selection made in the waveform export dialog.
 class WaveformExportRequest {
@@ -173,15 +177,20 @@ String buildVcd(
 ///
 /// Missing values are empty cells so the text pastes cleanly into a
 /// spreadsheet.
-String buildClipboardText(Map<String, WaveformMeasurements> measurements) {
+String buildClipboardText(
+  Map<String, WaveformMeasurements> measurements, {
+  Map<String, PhaseDelayResult> phaseDelays = const {},
+}) {
   final buffer = StringBuffer()
     ..writeln(
       'Channel\tVpp (V)\tRMS (V)\tFrequency (Hz)\tDuty (%)\t'
-      'Rise (s)\tFall (s)\tOvershoot (%)',
+      'Rise (s)\tFall (s)\tOvershoot (%)\tArea (V·s)\t'
+      'Cycle mean (V)\tCycle RMS (V)\tPhase (°)\tDelay (s)',
     );
   for (final channel in const ['ch1', 'ch2', 'ch3', 'ch4']) {
     final measurement = measurements[channel];
     if (measurement == null) continue;
+    final relationship = phaseDelays[channel];
     buffer.writeln(
       [
         channel.toUpperCase(),
@@ -192,6 +201,11 @@ String buildClipboardText(Map<String, WaveformMeasurements> measurements) {
         _fmtCell(measurement.riseTimeSeconds),
         _fmtCell(measurement.fallTimeSeconds),
         _fmtCell(measurement.overshootPercent),
+        _fmtCell(measurement.areaVoltSeconds),
+        _fmtCell(measurement.cycleMeanVolts),
+        _fmtCell(measurement.cycleRmsVolts),
+        _fmtCell(relationship?.phaseDegrees),
+        _fmtCell(relationship?.delaySeconds),
       ].join('\t'),
     );
   }

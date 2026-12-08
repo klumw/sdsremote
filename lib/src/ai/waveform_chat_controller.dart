@@ -27,6 +27,7 @@ import 'tools/device_command_reference_tool.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
 import 'tools/fit_vertical_scale_tool.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
@@ -206,6 +207,8 @@ class WaveformChatController extends ChangeNotifier {
     WaveformReportProvider? createWaveformReport,
     WaveformAcquisitionCallback? acquireWaveform,
     MathTraceAccess? mathTrace,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     VoidCallback? clearMeasurementHistory,
     String? vxi11Host,
     ScpiCommandCallback? onCommandSent,
@@ -291,6 +294,8 @@ class WaveformChatController extends ChangeNotifier {
       createWaveformReport: _createWaveformReport,
       acquireWaveform: _acquireWaveformForAi,
       mathTrace: mathTrace,
+      readLabNote: readLabNote,
+      appendLabNote: appendLabNote,
       vxi11Host: vxi11Host,
       onCommandSent: onCommandSent,
       instrumentDeviceContext: _instrumentDeviceContext,

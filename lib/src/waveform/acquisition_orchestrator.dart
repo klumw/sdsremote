@@ -9,6 +9,7 @@ import '../instrument/dart_vxi11.dart';
 import '../instrument/scpi_parser.dart';
 import '../spectrum/spectrum_controller.dart';
 import 'reference_waveform_controller.dart';
+import 'measurement_gate.dart';
 import 'waveform_acquisition.dart';
 import 'waveform_acquisition_controller.dart';
 import 'waveform_models.dart';
@@ -31,6 +32,7 @@ class AcquisitionOrchestrator {
     required this.host,
     required this.channelCount,
     required this.isChannelEnabled,
+    required this.measurementGate,
     required this.isTimelapseRunning,
     required this.isDataLoggerPanelActive,
     required this.isMounted,
@@ -67,6 +69,7 @@ class AcquisitionOrchestrator {
   final String Function() host;
   final int Function() channelCount;
   final bool Function(int channel) isChannelEnabled;
+  final MeasurementGate Function() measurementGate;
   final bool Function() isTimelapseRunning;
   final bool Function() isDataLoggerPanelActive;
   final bool Function() isMounted;
@@ -175,7 +178,14 @@ class AcquisitionOrchestrator {
   /// chat) instead of switching to the waveform view. Background refreshes
   /// triggered by an AI scope command use it so the acquisition never
   /// navigates the user away from the conversation.
-  Future<void> acquireWaveform({bool keepPanels = false}) async {
+  ///
+  /// [fullMemory] overrides the user preference for the transfer mode. By
+  /// default, explicit acquisitions honour the "full memory" switch while
+  /// background refreshes always use the regular chart-sized transfer.
+  Future<void> acquireWaveform({
+    bool keepPanels = false,
+    bool? fullMemory,
+  }) async {
     if (isTimelapseRunning() || digital.isAcquiringDigital) return;
     // Stop the Data Logger immediately when switching away from it
     stopDataLogger();
@@ -183,7 +193,16 @@ class AcquisitionOrchestrator {
     stopAutoCapture();
     stopLive();
 
+    final bool useFullMemory =
+        fullMemory ?? (acquisition.fullMemoryTransfer && !keepPanels);
     acquisition.isAcquiringWaveform = true;
+    if (useFullMemory) {
+      acquisition.waveformTransferRunning = true;
+      acquisition.waveformTransferDone = 0;
+      acquisition.waveformTransferTotal = 0;
+      acquisition.waveformTransferStartedAt = DateTime.now();
+      acquisition.waveformCancelRequested = false;
+    }
     if (!keepPanels) resetPanels();
     // Archive the previous live measurements before clearing them so the
     // per-channel history reflects completed acquisitions only. A failed
@@ -209,12 +228,33 @@ class AcquisitionOrchestrator {
     try {
       final instr = await getInstrument();
       final bool fourChannel = channelCount() >= 4;
+      // Coarse progress updates for the transfer bar. USB reports very small
+      // chunks, so throttle the UI notifications instead of rebuilding the
+      // page for every 8 KB.
+      var lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
+      void handleTransferProgress(int done, int total) {
+        acquisition.waveformTransferDone = done;
+        acquisition.waveformTransferTotal = total;
+        final now = DateTime.now();
+        if (done >= total ||
+            now.difference(lastProgressNotify) >=
+                const Duration(milliseconds: 100)) {
+          lastProgressNotify = now;
+          if (isMounted()) notify();
+        }
+      }
+
       final raw = await WaveformAcquisition(host()).acquire(
         ch1: isChannelEnabled(1),
         ch2: isChannelEnabled(2),
         ch3: fourChannel && isChannelEnabled(3),
         ch4: fourChannel && isChannelEnabled(4),
         instr: instr,
+        fullMemory: useFullMemory,
+        onProgress: useFullMemory ? handleTransferProgress : null,
+        isCancelled: useFullMemory
+            ? () => acquisition.waveformCancelRequested
+            : null,
       );
 
       String? triggerSourceChannel;
@@ -235,10 +275,28 @@ class AcquisitionOrchestrator {
       // Dart's isolate serialization does not support record types
       // ((double, double) pairs) — they get silently truncated to ~726 points
       // instead of the full 1201 points sent by the scope (WFSU NP=1201).
-      final result = convertRawData(raw);
+      // A full-memory record is decimated to a bounded number of display
+      // points so the painter and this conversion stay fast.
+      final result = convertRawData(
+        raw,
+        maxDisplayPoints: useFullMemory ? _fullMemoryDisplayPoints : 0,
+      );
       // Measure the raw samples before the display decimation so rise/fall
-      // times and overshoot keep the full acquisition resolution.
-      final measurements = acquisition.measureRawChannels(raw);
+      // times and overshoot keep the full acquisition resolution. A full
+      // memory record is measured in a background isolate: the plain values
+      // of WaveformRawData and WaveformMeasurements are sendable, and the
+      // 14 Mpts scan would otherwise freeze the UI for about two seconds.
+      // Use compute() with a top-level callback and a request object instead
+      // of Isolate.run(): a closure here would share its context with the
+      // local progress callback, which captures the home page (and its
+      // Timers) and is therefore not sendable.
+      final gate = measurementGate();
+      final measurements = useFullMemory
+          ? await compute(
+              measureRawChannelsForIsolate,
+              RawMeasurementRequest(raw: raw, gate: gate),
+            )
+          : acquisition.measureRawChannels(raw, gate: gate);
 
       acquisition.ch1 = result.$1;
       acquisition.ch2 = result.$2;
@@ -278,6 +336,8 @@ class AcquisitionOrchestrator {
       if (isSpectrumView()) {
         unawaited(spectrum.recompute());
       }
+    } on WaveformAcquisitionCancelled {
+      AppLogger().warning('Full-memory waveform acquisition cancelled');
     } catch (e) {
       AppLogger().error('Acquire waveform error: $e');
       final reason = e is AcquisitionException ? e.reason : e.toString();
@@ -286,10 +346,17 @@ class AcquisitionOrchestrator {
     } finally {
       if (isMounted()) {
         acquisition.isAcquiringWaveform = false;
+        acquisition.resetWaveformTransfer();
         notify();
       }
     }
   }
+
+  /// Maximum number of points per channel after converting a full-memory
+  /// record for the chart. The painter draws every point, so 14 Mpts per
+  /// channel would freeze the UI; 200k points keep the same visual resolution
+  /// as the regular transfer.
+  static const int _fullMemoryDisplayPoints = 200000;
 
   /// Acquires all 16 digital channels and switches the main view to the
   /// Digital panel.

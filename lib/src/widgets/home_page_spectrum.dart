@@ -46,6 +46,14 @@ extension _HomeSpectrum on _OsciHomePageState {
     }
   }
 
+  /// Clears the accumulated average/hold trace and starts it again.
+  Future<void> _resetSpectrumAveraging() async {
+    _spectrumController.resetAveraging();
+    if (_effectiveWaveformViewMode == _WaveformViewMode.spectrum) {
+      await _spectrumController.recompute();
+    }
+  }
+
   /// Preference entries of the current spectrum settings.
   Map<String, dynamic> _spectrumPreferenceEntries() =>
       _spectrumController.preferenceEntries();

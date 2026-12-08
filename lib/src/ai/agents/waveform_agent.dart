@@ -27,6 +27,7 @@ import '../tools/digital_measurement_tools.dart';
 import '../tools/fit_vertical_scale_tool.dart';
 import '../tools/device_command_reference_tool.dart';
 import '../tools/execute_plan_tool.dart';
+import '../tools/lab_note_tool.dart';
 import '../tools/macro_tools.dart';
 import '../tools/math_trace_tool.dart';
 import '../tools/planner_agent_tool.dart';
@@ -152,6 +153,8 @@ class WaveformAgent {
     DigitalFrequencySeriesProvider? digitalFrequencySeries,
     VerticalScaleFitProvider? fitVerticalScale,
     MathTraceAccess? mathTrace,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     MeasurementFormProvider? requestInputForm,
     ChatChoiceProvider? requestUserChoice,
     ProposeSuggestionsProvider? proposeSuggestions,
@@ -342,6 +345,16 @@ class WaveformAgent {
         ),
       if (mathTrace != null)
         createMathTraceTool(access: mathTrace, agentName: 'WaveformAgent'),
+      if (readLabNote != null)
+        createReadLabNoteTool(
+          readNote: readLabNote,
+          agentName: 'WaveformAgent',
+        ),
+      if (appendLabNote != null)
+        createAppendLabNoteTool(
+          appendNote: appendLabNote,
+          agentName: 'WaveformAgent',
+        ),
       createAudioAnalysisAgentTool(
         analyze:
             ({

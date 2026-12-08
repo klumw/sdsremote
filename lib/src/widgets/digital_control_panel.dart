@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_theme.dart';
 import '../digital/digital_models.dart';
 import '../digital/protocols/can_protocol.dart';
+import '../digital/protocols/decode_export.dart';
 import '../digital/protocols/i2s_protocol.dart';
 import '../digital/protocols/protocol_display.dart';
 import '../digital/protocols/protocol_models.dart';
@@ -44,6 +45,10 @@ class DigitalControlPanel extends StatefulWidget {
     this.decodeSettings = const DigitalDecodeSettings(),
     this.protocolDetection,
     this.decodeResult,
+    this.decodeSearchQuery = '',
+    this.decodeSearchHitCount = 0,
+    this.onDecodeSearchChanged,
+    this.onExportDecode,
     this.onDecodeSettingsChanged,
     this.onDetectNow,
     this.onUseDetectedAssignment,
@@ -93,6 +98,18 @@ class DigitalControlPanel extends StatefulWidget {
 
   /// Manual decode result when [DigitalDecodeSettings.assignment] is set.
   final ProtocolDecodeResult? decodeResult;
+
+  /// Current search text over the decoded elements.
+  final String decodeSearchQuery;
+
+  /// Number of elements matching [decodeSearchQuery].
+  final int decodeSearchHitCount;
+
+  /// Applies a new search query. Null hides the search row.
+  final ValueChanged<String>? onDecodeSearchChanged;
+
+  /// Exports the current decode (or the search hits). Null hides the buttons.
+  final Future<void> Function(DecodeExportFormat format)? onExportDecode;
 
   /// Applies a new decode configuration. When `null`, the decode controls are
   /// read-only.
@@ -146,10 +163,12 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   late final TextEditingController _highController;
   late final TextEditingController _customBaudController;
   late final TextEditingController _customCanBitRateController;
+  late final TextEditingController _decodeSearchController;
   late final FocusNode _lowFocus;
   late final FocusNode _highFocus;
   late final FocusNode _customBaudFocus;
   late final FocusNode _customCanBitRateFocus;
+  late final FocusNode _decodeSearchFocus;
   bool _decodeDetailsExpanded = false;
 
   /// Whether the UART bit-rate row shows the custom entry. The stored rate
@@ -180,10 +199,14 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     _customCanBitRateController = TextEditingController(
       text: '${_canBitRate(widget.decodeSettings.assignment) ?? 500000}',
     );
+    _decodeSearchController = TextEditingController(
+      text: widget.decodeSearchQuery,
+    );
     _lowFocus = FocusNode();
     _highFocus = FocusNode();
     _customBaudFocus = FocusNode();
     _customCanBitRateFocus = FocusNode();
+    _decodeSearchFocus = FocusNode();
     _customBaudMode = _hasCustomBaudRate(widget.decodeSettings.assignment);
     _customCanBitRateMode = _hasCustomCanBitRate(
       widget.decodeSettings.assignment,
@@ -201,6 +224,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
     _syncCustomBaudRate();
     _syncCustomCanBitRate();
+    if (!_decodeSearchFocus.hasFocus &&
+        _decodeSearchController.text != widget.decodeSearchQuery) {
+      _decodeSearchController.text = widget.decodeSearchQuery;
+    }
     final int? previousBaud = _uartBaudRate(
       oldWidget.decodeSettings.assignment,
     );
@@ -256,10 +283,12 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     _highController.dispose();
     _customBaudController.dispose();
     _customCanBitRateController.dispose();
+    _decodeSearchController.dispose();
     _lowFocus.dispose();
     _highFocus.dispose();
     _customBaudFocus.dispose();
     _customCanBitRateFocus.dispose();
+    _decodeSearchFocus.dispose();
     super.dispose();
   }
 
@@ -807,6 +836,16 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
               ],
             ],
           ),
+          if (decode != null && widget.onDecodeSearchChanged != null) ...[
+            const SizedBox(height: 4),
+            _buildDecodeSearchRow(),
+          ],
+          if (decode != null &&
+              decode.items.isNotEmpty &&
+              widget.onExportDecode != null) ...[
+            const SizedBox(height: 2),
+            _buildDecodeExportRow(),
+          ],
           if (_decodeDetailsExpanded &&
               (detection != null || decode != null)) ...[
             const SizedBox(height: 4),
@@ -826,6 +865,129 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildDecodeSearchRow() {
+    final query = widget.decodeSearchQuery.trim();
+    final hits = widget.decodeSearchHitCount;
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('digital-decode-search'),
+            controller: _decodeSearchController,
+            focusNode: _decodeSearchFocus,
+            onChanged: widget.onDecodeSearchChanged,
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Search label, value, frame',
+              hintStyle: const TextStyle(color: Colors.white30, fontSize: 10),
+              prefixIcon: const Icon(
+                Icons.search,
+                size: 14,
+                color: Colors.white38,
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 26,
+                minHeight: 26,
+              ),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      key: const ValueKey('digital-decode-search-clear'),
+                      tooltip: 'Clear search',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 26,
+                        minHeight: 26,
+                      ),
+                      icon: const Icon(
+                        Icons.close,
+                        size: 14,
+                        color: Colors.white54,
+                      ),
+                      onPressed: () {
+                        _decodeSearchController.clear();
+                        widget.onDecodeSearchChanged?.call('');
+                      },
+                    ),
+              filled: true,
+              fillColor: const Color(0xFF172A45),
+              contentPadding: const EdgeInsets.symmetric(vertical: 7),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: const BorderSide(color: Color(0xFF475569)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: const BorderSide(color: Color(0xFF475569)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: const BorderSide(color: Colors.cyanAccent),
+              ),
+            ),
+          ),
+        ),
+        if (query.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: hits == 0
+                ? 'No decoded element matches'
+                : '$hits matching elements',
+            child: Text(
+              '$hits',
+              key: const ValueKey('digital-decode-search-hits'),
+              style: TextStyle(
+                color: hits == 0 ? Colors.orangeAccent : Colors.yellowAccent,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildDecodeExportRow() {
+    return Row(
+      children: [
+        const Text(
+          'Export',
+          style: TextStyle(color: Colors.white54, fontSize: 10),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final format in DecodeExportFormat.values)
+                TextButton(
+                  key: ValueKey('digital-decode-export-${format.name}'),
+                  onPressed: () => unawaited(widget.onExportDecode!(format)),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(0, 26),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    backgroundColor: const Color(0xFF172A45),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                      side: const BorderSide(color: Color(0xFF475569)),
+                    ),
+                  ),
+                  child: Text(
+                    format.label,
+                    style: const TextStyle(fontSize: 10),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

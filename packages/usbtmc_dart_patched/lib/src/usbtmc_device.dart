@@ -317,8 +317,18 @@ class UsbtmcDevice {
   }
 
   /// Initiates a Request Bulk-IN and reads the formatted response.
+  ///
+  /// [onProgress] is called after every received chunk with the number of
+  /// IEEE 488.2 payload bytes read so far (the `#<n><len>` header excluded)
+  /// and the announced payload length, or `null` until that header has been
+  /// parsed. Deep-memory waveform transfers use it to drive a progress bar.
+  /// A cancel request cannot interrupt a bulk-IN transfer safely; the USBTMC
+  /// state machine would be left corrupted, so callers cancel between
+  /// separate reads.
   Future<Uint8List> doRead(int maxBytesRequested,
-      {required bool useTermChar, Duration? timeout}) async {
+      {required bool useTermChar,
+      Duration? timeout,
+      void Function(int receivedBytes, int? totalBytes)? onProgress}) async {
     return _lock.protect(() async {
       // print('USBTMC: doRead start - maxBytesRequested: $maxBytesRequested');
       final List<int> accumulatedData = [];
@@ -332,6 +342,10 @@ class UsbtmcDevice {
       // Multi-message replies carry only the size of the individual message
       // in each header and are terminated by EOM on the last one.
       int? totalExpectedSize;
+
+      // Length of the IEEE 488.2 `#<n><len>` header, so progress counts the
+      // payload the caller actually receives.
+      int ieeeHeaderBytes = 0;
 
       const int maxChunkSize = 128 *
           1024; // Cap single transfer size to 128 KB for safety and compatibility
@@ -493,7 +507,8 @@ class UsbtmcDevice {
                             rawBuffer.sublist(idx, idx + nDigits));
                         final parsedSize = int.tryParse(lenStr);
                         if (parsedSize != null) {
-                          final ieeeSize = 1 + 1 + nDigits + parsedSize;
+                          ieeeHeaderBytes = 1 + 1 + nDigits;
+                          final ieeeSize = ieeeHeaderBytes + parsedSize;
                           if (ieeeSize > (totalExpectedSize ?? 0)) {
                             totalExpectedSize = ieeeSize;
                             // print('USBTMC: IEEE definite-length header specifies a larger size: $totalExpectedSize');
@@ -523,6 +538,15 @@ class UsbtmcDevice {
           accumulatedData.addAll(actualChunk);
           messageBytesRead += actualChunk.length;
           // print('USBTMC: Accumulated chunk of ${actualChunk.length} bytes (messageBytesRead: $messageBytesRead/$expectedTransferSize)');
+
+          if (onProgress != null) {
+            final int? payloadTotal = totalExpectedSize == null
+                ? null
+                : totalExpectedSize - ieeeHeaderBytes;
+            final int received = (accumulatedData.length - ieeeHeaderBytes)
+                .clamp(0, payloadTotal ?? accumulatedData.length);
+            onProgress(received, payloadTotal);
+          }
 
           // Terminate early if we reached the size defined by the device transfer header
           if (messageBytesRead >= expectedTransferSize) {

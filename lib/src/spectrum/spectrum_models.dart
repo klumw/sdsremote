@@ -18,6 +18,43 @@ enum SpectrumUnit {
   bool get isPsd => this == psdDbmPerHz || this == psdV2PerHz;
 }
 
+/// Averaging mode applied to repeated spectrum computations.
+enum SpectrumAveraging {
+  /// Every acquisition replaces the previous trace.
+  off,
+
+  /// Average the power spectrum over the repeated acquisitions.
+  average,
+
+  /// Keep the highest level per bin over the repeated acquisitions.
+  peakHold,
+
+  /// Keep the lowest level per bin over the repeated acquisitions.
+  minHold,
+}
+
+/// Accumulated power spectrum of one channel for the next computation.
+class SpectrumPowerState {
+  const SpectrumPowerState({
+    required this.powers,
+    required this.count,
+    this.fullScaleVolts = 0,
+    this.sampleRate = 0,
+  });
+
+  /// Power per bin from the previous computation(s).
+  final Float64List powers;
+
+  /// Number of acquisitions that contributed to [powers].
+  final int count;
+
+  /// Full-scale voltage of the previous trace; zero means unknown.
+  final double fullScaleVolts;
+
+  /// Sample rate of the previous trace; zero means unknown.
+  final double sampleRate;
+}
+
 /// Configuration for one spectrum computation.
 class SpectrumSettings {
   /// Window function applied before the FFT.
@@ -46,6 +83,12 @@ class SpectrumSettings {
   /// leading transient. Ignored when it would leave fewer than 8 samples.
   final int leadingSamplesToSkip;
 
+  /// Average the periodograms of overlapping segments (Welch method).
+  final bool welch;
+
+  /// Averaging or hold mode applied to repeated acquisitions.
+  final SpectrumAveraging averaging;
+
   const SpectrumSettings({
     this.window = SpectrumWindow.hann,
     this.fftSize = 0,
@@ -55,6 +98,8 @@ class SpectrumSettings {
     this.peakCount = 5,
     this.harmonicCount = 10,
     this.leadingSamplesToSkip = 8,
+    this.welch = false,
+    this.averaging = SpectrumAveraging.off,
   });
 
   SpectrumSettings copyWith({
@@ -66,6 +111,8 @@ class SpectrumSettings {
     int? peakCount,
     int? harmonicCount,
     int? leadingSamplesToSkip,
+    bool? welch,
+    SpectrumAveraging? averaging,
   }) {
     return SpectrumSettings(
       window: window ?? this.window,
@@ -76,6 +123,8 @@ class SpectrumSettings {
       peakCount: peakCount ?? this.peakCount,
       harmonicCount: harmonicCount ?? this.harmonicCount,
       leadingSamplesToSkip: leadingSamplesToSkip ?? this.leadingSamplesToSkip,
+      welch: welch ?? this.welch,
+      averaging: averaging ?? this.averaging,
     );
   }
 }
@@ -115,10 +164,15 @@ class SpectrumRequest {
   final double sampleRate;
   final SpectrumSettings settings;
 
+  /// Power spectrum of the previous computation per channel, used by the
+  /// average, peak-hold and min-hold modes.
+  final Map<String, SpectrumPowerState> previousPower;
+
   const SpectrumRequest({
     required this.channels,
     required this.sampleRate,
     required this.settings,
+    this.previousPower = const <String, SpectrumPowerState>{},
   });
 }
 
@@ -230,6 +284,16 @@ class SpectrumTrace {
   /// Peak amplitude per bin in volts (peak).
   final Float64List amplitudesVpk;
 
+  /// One-sided power per bin used by the metrics and by the next averaging
+  /// step. Null for traces built outside the analyzer (for example tests).
+  final Float64List? powers;
+
+  /// Number of acquisitions that contributed to this trace.
+  final int acquisitionCount;
+
+  /// Number of Welch segments averaged inside this acquisition.
+  final int welchSegments;
+
   final List<SpectrumPeak> peaks;
   final SpectrumMetrics metrics;
 
@@ -244,6 +308,9 @@ class SpectrumTrace {
     this.enbwHz = 0,
     required this.dbfs,
     required this.amplitudesVpk,
+    this.powers,
+    this.acquisitionCount = 1,
+    this.welchSegments = 1,
     required this.peaks,
     required this.metrics,
   });

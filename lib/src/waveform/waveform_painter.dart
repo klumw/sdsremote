@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../instrument/measurement.dart' show formatMeasurementValue;
+import 'measurement_gate.dart';
+import 'waveform_marker.dart';
 import 'waveform_mask.dart';
 import 'waveform_models.dart';
 import 'waveform_trace.dart';
@@ -1513,4 +1515,277 @@ class CursorPainter extends CustomPainter {
         oldDelegate.dataTMin != dataTMin ||
         oldDelegate.dataTMax != dataTMax;
   }
+}
+
+/// Draws the horizontal measurement gate over the waveform.
+///
+/// The shaded band marks the part of the record that contributes to the
+/// measurement values. It uses the same time-to-x mapping as [CursorPainter],
+/// so the gate stays aligned with the waveform while panning and zooming.
+class MeasurementGatePainter extends CustomPainter {
+  MeasurementGatePainter({
+    required this.gate,
+    required this.params,
+    this.zoom = const ZoomState(),
+    this.dataTMin,
+    this.dataTMax,
+  });
+
+  final MeasurementGate gate;
+  final DeviceParams params;
+  final ZoomState zoom;
+  final double? dataTMin;
+  final double? dataTMax;
+
+  static const int _hDivisions = 14;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!gate.isActive || dataTMin == null || dataTMax == null) return;
+    final dataSpan = dataTMax! - dataTMin!;
+    final displaySpan = params.timebase * _hDivisions;
+    if (dataSpan <= 0 || displaySpan <= 0) return;
+
+    final (startTime, endTime) = gate.resolve(dataTMin!, dataTMax!);
+    final centerTime = params.trdl + (zoom.panX - 0.5) * displaySpan;
+    final zoomedSpan = displaySpan / zoom.zoomFactor;
+    double xFor(double time) =>
+        ((time - centerTime) / zoomedSpan + 0.5) * size.width;
+
+    final left = xFor(startTime);
+    final right = xFor(endTime);
+    if (right < 0 || left > size.width) return;
+    final double x1 = left.clamp(0.0, size.width).toDouble();
+    final double x2 = right.clamp(0.0, size.width).toDouble();
+
+    if (x2 > x1) {
+      canvas.drawRect(
+        Rect.fromLTRB(x1, 0, x2, size.height),
+        Paint()..color = Colors.blueAccent.withValues(alpha: 0.08),
+      );
+    }
+
+    final paint = Paint()
+      ..color = Colors.blueAccent.withValues(alpha: 0.8)
+      ..strokeWidth = 1.2;
+    if (left >= 0 && left <= size.width) {
+      _drawDashedLine(canvas, left, size.height, paint);
+    }
+    if (right >= 0 && right <= size.width) {
+      _drawDashedLine(canvas, right, size.height, paint);
+    }
+
+    // Percentages of the record at the top of both boundary lines.
+    const double labelTop = 4;
+    final startLabel = _buildGateLabel(
+      '${(gate.startFraction * 100).round()} %',
+    );
+    final endLabel = _buildGateLabel('${(gate.endFraction * 100).round()} %');
+    double startLabelRight = x1;
+    double endLabelLeft = x2;
+    if (left >= 0 && left <= size.width) {
+      final double x = (left + 4)
+          .clamp(2.0, math.max(2.0, size.width - startLabel.width - 2))
+          .toDouble();
+      startLabel.paint(canvas, Offset(x, labelTop));
+      startLabelRight = x + startLabel.width;
+    }
+    if (right >= 0 && right <= size.width) {
+      final double x = (right - 4 - endLabel.width)
+          .clamp(2.0, math.max(2.0, size.width - endLabel.width - 2))
+          .toDouble();
+      endLabel.paint(canvas, Offset(x, labelTop));
+      endLabelLeft = x;
+    }
+
+    // Keep the GATE caption between the two percentages; narrow gates omit
+    // it instead of overlapping the numbers.
+    final gateLabel = _buildGateLabel('GATE');
+    final double captionStart = math.max(x1, startLabelRight + 6);
+    final double captionEnd = math.min(x2, endLabelLeft - 6);
+    if (captionEnd - captionStart >= gateLabel.width) {
+      gateLabel.paint(
+        canvas,
+        Offset((captionStart + captionEnd - gateLabel.width) / 2, labelTop),
+      );
+    }
+  }
+
+  TextPainter _buildGateLabel(String text) => TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        color: Colors.blueAccent.withValues(alpha: 0.9),
+        fontSize: 9,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 0.8,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  void _drawDashedLine(Canvas canvas, double x, double height, Paint paint) {
+    const dash = 6.0;
+    const gap = 4.0;
+    var y = 0.0;
+    var draw = true;
+    while (y < height) {
+      final end = math.min(y + (draw ? dash : gap), height);
+      if (draw) {
+        canvas.drawLine(Offset(x, y), Offset(x, end), paint);
+      }
+      y = end;
+      draw = !draw;
+    }
+  }
+
+  @override
+  bool shouldRepaint(MeasurementGatePainter oldDelegate) =>
+      oldDelegate.gate != gate ||
+      oldDelegate.params != params ||
+      oldDelegate.zoom != zoom ||
+      oldDelegate.dataTMin != dataTMin ||
+      oldDelegate.dataTMax != dataTMax;
+}
+
+/// Draws named time markers and the deltas between them over the waveform.
+class WaveformMarkerPainter extends CustomPainter {
+  WaveformMarkerPainter({
+    required this.markers,
+    required this.params,
+    this.zoom = const ZoomState(),
+  });
+
+  final List<WaveformMarker> markers;
+  final DeviceParams params;
+  final ZoomState zoom;
+
+  static const int _hDivisions = 14;
+  static const Color _markerColor = Color(0xFFFFC107);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (markers.isEmpty || params.timebase <= 0) return;
+    final double displaySpan = params.timebase * _hDivisions;
+    final double centerTime = params.trdl + (zoom.panX - 0.5) * displaySpan;
+    final double zoomedSpan = displaySpan / zoom.zoomFactor;
+    if (zoomedSpan <= 0) return;
+
+    double xFor(double time) =>
+        ((time - centerTime) / zoomedSpan + 0.5) * size.width;
+
+    final linePaint = Paint()
+      ..color = _markerColor.withValues(alpha: 0.75)
+      ..strokeWidth = 1.2;
+    final handlePaint = Paint()..color = _markerColor;
+
+    for (var index = 0; index < markers.length; index++) {
+      final marker = markers[index];
+      final x = xFor(marker.timeSeconds);
+      if (x < -1 || x > size.width + 1) continue;
+      _drawDashedLine(canvas, x, size.height, linePaint);
+      final path = Path()
+        ..moveTo(x - 5, 0)
+        ..lineTo(x + 5, 0)
+        ..lineTo(x, 7)
+        ..close();
+      canvas.drawPath(path, handlePaint);
+      _drawLabel(
+        canvas,
+        '${marker.displayLabel(index)}  '
+        '${formatWaveformMarkerTime(marker.timeSeconds)}',
+        x,
+        8 + (index % 2) * 15,
+        size.width,
+      );
+    }
+
+    for (var index = 1; index < markers.length; index++) {
+      final left = markers[index - 1];
+      final right = markers[index];
+      final x1 = xFor(left.timeSeconds);
+      final x2 = xFor(right.timeSeconds);
+      if ((x1 < 0 && x2 < 0) || (x1 > size.width && x2 > size.width)) {
+        continue;
+      }
+      final delta = right.timeSeconds - left.timeSeconds;
+      final label = 'Δ ${formatWaveformMarkerTime(delta)}';
+      _drawBadge(
+        canvas,
+        label,
+        ((x1 + x2) / 2).clamp(30.0, size.width - 30).toDouble(),
+        size.height - 18,
+      );
+    }
+  }
+
+  void _drawLabel(
+    Canvas canvas,
+    String text,
+    double x,
+    double y,
+    double width,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: _markerColor,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: 220);
+    final double left = (x + 6)
+        .clamp(0.0, math.max(0.0, width - painter.width))
+        .toDouble();
+    painter.paint(canvas, Offset(left, y));
+  }
+
+  void _drawBadge(Canvas canvas, String text, double x, double y) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: Colors.black,
+          fontSize: 9,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(x, y + painter.height / 2),
+        width: painter.width + 10,
+        height: painter.height + 4,
+      ),
+      const Radius.circular(3),
+    );
+    canvas.drawRRect(rect, Paint()..color = _markerColor);
+    painter.paint(canvas, Offset(rect.center.dx - painter.width / 2, y + 2));
+  }
+
+  void _drawDashedLine(Canvas canvas, double x, double height, Paint paint) {
+    const dash = 6.0;
+    const gap = 4.0;
+    var y = 0.0;
+    var draw = true;
+    while (y < height) {
+      final end = math.min(y + (draw ? dash : gap), height);
+      if (draw) canvas.drawLine(Offset(x, y), Offset(x, end), paint);
+      y = end;
+      draw = !draw;
+    }
+  }
+
+  @override
+  bool shouldRepaint(WaveformMarkerPainter oldDelegate) =>
+      !listEquals(oldDelegate.markers, markers) ||
+      oldDelegate.params != params ||
+      oldDelegate.zoom != zoom;
 }

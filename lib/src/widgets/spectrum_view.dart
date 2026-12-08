@@ -33,6 +33,7 @@ class SpectrumView extends StatefulWidget {
     required this.onChannelSelectionChanged,
     required this.onSettingsChanged,
     required this.onLogFrequencyChanged,
+    this.onResetAveraging,
     this.channelNotices = const [],
     this.plotKey,
     this.cursors = const CursorState(),
@@ -64,6 +65,9 @@ class SpectrumView extends StatefulWidget {
   final ValueChanged<String?> onChannelSelectionChanged;
   final ValueChanged<SpectrumSettings> onSettingsChanged;
   final ValueChanged<bool> onLogFrequencyChanged;
+
+  /// Clears the accumulated average/hold trace. Null hides the Reset button.
+  final VoidCallback? onResetAveraging;
 
   /// Channels that are part of the acquisition but have no spectrum trace,
   /// with the reason. Rendered as left-aligned notices at the bottom.
@@ -323,7 +327,9 @@ class _SpectrumViewState extends State<SpectrumView> {
             'df ${formatSpectrumFrequency(detail.resolutionHz)}  |  '
             'Full scale ${detail.fullScaleVolts.toStringAsFixed(3)} V  |  '
             'Window ${_windowLabel(settings.window)}'
-            '${settings.unit.isPsd ? '  |  ENBW ${formatSpectrumFrequency(detail.enbwHz)}' : ''}',
+            '${settings.unit.isPsd ? '  |  ENBW ${formatSpectrumFrequency(detail.enbwHz)}' : ''}'
+            '${detail.welchSegments > 1 ? '  |  Welch x${detail.welchSegments}' : ''}'
+            '${settings.averaging != SpectrumAveraging.off ? '  |  ${_averagingLabel(settings.averaging)} x${detail.acquisitionCount}' : ''}',
             style: const TextStyle(color: Colors.white54, fontSize: 10),
           ),
           const SizedBox(height: 8),
@@ -451,6 +457,53 @@ class _SpectrumViewState extends State<SpectrumView> {
           ),
         ),
         _control(
+          'Welch',
+          SizedBox(
+            height: 30,
+            child: Transform.scale(
+              scale: 0.7,
+              child: Switch(
+                key: const ValueKey('spectrum-welch'),
+                value: settings.welch,
+                onChanged: (value) =>
+                    onSettingsChanged(settings.copyWith(welch: value)),
+              ),
+            ),
+          ),
+        ),
+        _control(
+          'Trace',
+          _dropdown<SpectrumAveraging>(
+            value: settings.averaging,
+            items: SpectrumAveraging.values,
+            label: _averagingLabel,
+            onChanged: (value) {
+              if (value != null) {
+                onSettingsChanged(settings.copyWith(averaging: value));
+              }
+            },
+          ),
+        ),
+        if (settings.averaging != SpectrumAveraging.off &&
+            widget.onResetAveraging != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: TextButton.icon(
+              onPressed: widget.onResetAveraging,
+              icon: const Icon(Icons.restart_alt, size: 16),
+              label: const Text('Reset', style: TextStyle(fontSize: 11)),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white70,
+                minimumSize: const Size(0, 30),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                  side: const BorderSide(color: Color(0xFF475569)),
+                ),
+              ),
+            ),
+          ),
+        _control(
           'Unit',
           _dropdown<SpectrumUnit>(
             value: settings.unit,
@@ -484,6 +537,7 @@ class _SpectrumViewState extends State<SpectrumView> {
             child: Transform.scale(
               scale: 0.7,
               child: Switch(
+                key: const ValueKey('spectrum-log-frequency'),
                 value: logFrequency,
                 onChanged: onLogFrequencyChanged,
               ),
@@ -856,6 +910,13 @@ class _SpectrumViewState extends State<SpectrumView> {
     SpectrumWindow.hamming => 'Hamming',
     SpectrumWindow.blackmanHarris => 'Blackman-Harris',
     SpectrumWindow.flatTop => 'Flat-top',
+  };
+
+  String _averagingLabel(SpectrumAveraging mode) => switch (mode) {
+    SpectrumAveraging.off => 'Off',
+    SpectrumAveraging.average => 'Average',
+    SpectrumAveraging.peakHold => 'Peak hold',
+    SpectrumAveraging.minHold => 'Min hold',
   };
 
   String _db(double value) => value.isFinite ? value.toStringAsFixed(1) : '-';

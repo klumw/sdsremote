@@ -115,8 +115,16 @@ class VoiceInputService {
   String? _ownerId;
   Future<void> Function(String transcript)? _onTranscript;
 
+  /// Running transcription of the latest utterance, awaited when the
+  /// microphone is stopped with [stop]'s `finishPendingUtterance`.
+  Future<void>? _utteranceFuture;
+
+  /// Whether the session ends automatically after the next transcription.
+  bool _stopAfterUtterance = false;
+
   bool _disposed = false;
   bool _starting = false;
+  bool _stopping = false;
   bool _transcribing = false;
 
   /// Set when the whisper model should be released after the running
@@ -131,9 +139,13 @@ class VoiceInputService {
   /// [onTranscript].
   ///
   /// Starting a session for another assistant stops the previous one first.
+  /// With [stopAfterUtterance] the microphone switches itself off after the
+  /// next utterance was transcribed, so one session carries exactly one
+  /// utterance.
   Future<void> start({
     required String ownerId,
     required Future<void> Function(String transcript) onTranscript,
+    bool stopAfterUtterance = false,
   }) async {
     if (_disposed || _starting) return;
     if (status.value.isActiveFor(ownerId)) return;
@@ -146,6 +158,7 @@ class VoiceInputService {
     final session = ++_session;
     _ownerId = ownerId;
     _onTranscript = onTranscript;
+    _stopAfterUtterance = stopAfterUtterance;
     _emit(
       VoiceInputStatus(
         phase: VoiceInputPhase.preparing,
@@ -223,25 +236,47 @@ class VoiceInputService {
   ///
   /// When [ownerId] is given, the session is only stopped if that assistant
   /// still owns it, so a closing panel cannot stop a newer session.
-  Future<void> stop({String? ownerId}) async {
-    if (_disposed) return;
+  ///
+  /// With [finishPendingUtterance] the speech that is still in progress is
+  /// completed and transcribed before the microphone is closed, so pressing
+  /// the microphone button right after speaking does not lose the utterance.
+  Future<void> stop({
+    String? ownerId,
+    bool finishPendingUtterance = false,
+  }) async {
+    if (_disposed || _stopping) return;
     if (ownerId != null && _ownerId != ownerId) return;
     if (!status.value.isActive) return;
 
-    _session++;
-    _ownerId = null;
-    _onTranscript = null;
-    _capture?.close();
-    _capture = null;
-    await _stopAudioCapture();
-    _releaseWhisperWhenIdle();
-    _emit(
-      const VoiceInputStatus(
-        phase: VoiceInputPhase.off,
-        message: 'Microphone off',
-      ),
-    );
-    await _logger.log('Assistant microphone disabled');
+    _stopping = true;
+    try {
+      if (finishPendingUtterance) {
+        _capture?.finishPendingUtterance();
+        final pending = _utteranceFuture;
+        if (pending != null) {
+          await pending.timeout(const Duration(seconds: 30), onTimeout: () {});
+        }
+        if (_disposed) return;
+      }
+
+      _session++;
+      _ownerId = null;
+      _onTranscript = null;
+      _stopAfterUtterance = false;
+      _capture?.close();
+      _capture = null;
+      await _stopAudioCapture();
+      _releaseWhisperWhenIdle();
+      _emit(
+        const VoiceInputStatus(
+          phase: VoiceInputPhase.off,
+          message: 'Microphone off',
+        ),
+      );
+      await _logger.log('Assistant microphone disabled');
+    } finally {
+      _stopping = false;
+    }
   }
 
   /// Releases the microphone and the whisper model.
@@ -251,6 +286,7 @@ class VoiceInputService {
     _session++;
     _ownerId = null;
     _onTranscript = null;
+    _stopAfterUtterance = false;
     _capture?.close();
     _capture = null;
     await _stopAudioCapture();
@@ -315,7 +351,15 @@ class VoiceInputService {
 
   void _onUtterance(Uint8List pcm16) {
     if (_disposed || status.value.phase != VoiceInputPhase.listening) return;
-    unawaited(_handleUtterance(pcm16));
+    final future = _handleUtterance(pcm16);
+    _utteranceFuture = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_utteranceFuture, future)) {
+          _utteranceFuture = null;
+        }
+      }),
+    );
   }
 
   Future<void> _handleUtterance(Uint8List pcm16) async {
@@ -383,14 +427,21 @@ class VoiceInputService {
         unawaited(_whisper.releaseModel());
       }
       if (!_disposed && session == _session && status.value.isActive) {
-        _capture?.resume();
-        _emit(
-          VoiceInputStatus(
-            phase: VoiceInputPhase.listening,
-            ownerId: _ownerId,
-            message: notice ?? 'Listening...',
-          ),
-        );
+        final owner = _ownerId;
+        if (_stopAfterUtterance && owner != null) {
+          // The utterance is complete; end the session so the collected text
+          // is inserted and the microphone switches off by itself.
+          await stop(ownerId: owner);
+        } else {
+          _capture?.resume();
+          _emit(
+            VoiceInputStatus(
+              phase: VoiceInputPhase.listening,
+              ownerId: _ownerId,
+              message: notice ?? 'Listening...',
+            ),
+          );
+        }
       }
     }
   }
@@ -400,6 +451,7 @@ class VoiceInputService {
     _session++;
     _ownerId = null;
     _onTranscript = null;
+    _stopAfterUtterance = false;
     _capture?.close();
     _capture = null;
     await _stopAudioCapture();

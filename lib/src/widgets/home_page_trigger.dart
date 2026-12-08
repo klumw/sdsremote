@@ -1,7 +1,8 @@
 part of 'home_page.dart';
 
-// Trigger setup wiring for the digital panel. Kept in a separate part so the
-// digital view file does not grow another device-specific branch.
+// Trigger setup wiring for the Digital Panel and the Wave Tools panel. Kept in
+// a separate part so the view files do not grow another device-specific
+// branch.
 
 extension _HomeTrigger on _OsciHomePageState {
   /// The driver used by the panel; created once so the pattern-selection probe
@@ -55,12 +56,64 @@ extension _HomeTrigger on _OsciHomePageState {
       onLoad: _readTriggerConfig,
       onApply: _applyTriggerConfig,
       onSet50: driver.autoSet50,
+      onOpenAdvanced: _openAdvancedTriggerSetup,
       onEnableDecode: _enableSerialDecode,
       levelBoundsFor: _triggerLevelBoundsFor,
       thresholdBounds: _triggerThresholdBounds,
       channelLabels: _digitalChannelLabels,
     );
     if (mounted) _setState(() {});
+  }
+
+  /// Opens the advanced-trigger dialog for pulse, slope, interval, runt,
+  /// dropout, video and window triggers.
+  Future<void> _openAdvancedTriggerSetup() async {
+    if (!_isOnline) {
+      _showErrorSnackBar('Device is offline');
+      return;
+    }
+    final instrument = await _getInstrument();
+    if (instrument == null) {
+      _showErrorSnackBar('Device is offline');
+      return;
+    }
+    final ScpiAdvancedTriggerGateway gateway = ScpiAdvancedTriggerGateway(
+      query: (command, {int maxLen = 256, Duration? timeout}) =>
+          instrument.queryString(command, maxLen: maxLen, timeout: timeout),
+      write: (command) => instrument.writeString(command),
+    );
+    final TriggerConfig config = _triggerConfig ?? TriggerConfig.defaults;
+    final TriggerSource source = config.source.isAnalogChannel
+        ? config.source
+        : TriggerSource.ch1;
+    final AdvancedTriggerSettings fallback = AdvancedTriggerSettings(
+      type: AdvancedTriggerType.slope,
+      source: source,
+      mode: config.mode,
+      coupling: config.coupling,
+      slope: config.slope == TriggerSlope.either
+          ? TriggerSlope.rising
+          : config.slope,
+      level1Volts: config.levelVolts + 1,
+      level2Volts: config.levelVolts - 1,
+      condition: AdvancedTriggerCondition.less,
+      time1Seconds: 1e-6,
+      time2Seconds: 1e-5,
+      windowHeightVolts: 1,
+      videoStandard: videoStandards.first,
+      videoSync: videoSyncModes.first,
+    );
+    final double tolerance = math.max(
+      0.01,
+      (_deviceParams?.vdivFor(source.channelKey) ?? 2.0) * 0.03,
+    );
+    if (!mounted) return;
+    await showAdvancedTriggerDialog(
+      context,
+      gateway: gateway,
+      fallback: fallback,
+      levelToleranceVolts: tolerance,
+    );
   }
 
   /// Reads the trigger state and stores it for the side-panel summary.

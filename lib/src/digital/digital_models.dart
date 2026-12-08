@@ -403,7 +403,7 @@ class DigitalRawData {
   /// Digital sample rate from `DI:SARA?`.
   final double sampleRate;
 
-  /// Record length from `SANU? D0` in sample points.
+  /// Record length from `SANU?` in sample points.
   final int recordPoints;
 
   /// Effective `WFSU` sparsing factor.

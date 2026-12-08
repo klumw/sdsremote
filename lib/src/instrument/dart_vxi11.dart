@@ -5,11 +5,31 @@ import 'dart:typed_data';
 import 'package:usbtmc_dart/usbtmc_dart.dart';
 import '../core/async_mutex.dart';
 import '../core/logger.dart';
+import 'scpi_traffic.dart';
 import 'scpi_transaction_lock.dart';
 
 /// Invoked when the shared USB connection has been invalidated because a
 /// transfer failed fatally or the device disappeared.
 typedef UsbConnectionLostCallback = void Function();
+
+/// Reports the progress of a binary data-block read.
+///
+/// [receivedBytes] counts the IEEE 488.2 payload bytes read so far, without
+/// the `#<n><len>` header. [totalBytes] is the payload length announced by
+/// that header, or `null` while the header has not been parsed yet.
+typedef ScpiReadProgressCallback =
+    void Function(int receivedBytes, int? totalBytes);
+
+/// Thrown when a binary read is cancelled by the caller.
+///
+/// The underlying transfer has been terminated before this exception is
+/// raised, so the link is ready for the next SCPI command.
+class ScpiTransferCancelled implements Exception {
+  const ScpiTransferCancelled();
+
+  @override
+  String toString() => 'SCPI transfer cancelled';
+}
 
 /// XDR encoding/decoding helper.
 /// All integers are big-endian 4-byte values.
@@ -424,6 +444,14 @@ class Vxi11Instrument {
   int _timeoutMs = 10000;
   RpcClient? _rpc;
   int? _linkId;
+
+  /// TCP port of the VXI-11 core channel, learned from the portmapper.
+  int? _servicePort;
+
+  /// Port of the VXI-11 async channel that carries `device_abort`, returned
+  /// by `create_link`. Zero means the instrument does not offer a separate
+  /// abort channel.
+  int? _abortPort;
   String _lastError = '';
   int _xidCounter = 1;
 
@@ -631,7 +659,7 @@ class Vxi11Instrument {
     //   error(i32) | link_id(i32) | abort_port(u32) | max_recv_size(u32)
     final error = createLinkReply.readInt32();
     final linkId = createLinkReply.readInt32();
-    createLinkReply.readUint32(); // abort_port (unused)
+    final abortPort = createLinkReply.readUint32();
     createLinkReply.readUint32(); // max_recv_size (unused)
 
     // Step 11: Throw if error != 0.
@@ -640,8 +668,10 @@ class Vxi11Instrument {
       throw StateError(_lastError);
     }
 
-    // Step 12: Store link_id.
+    // Step 12: Store link_id and the ports used by the abort path.
     _linkId = linkId;
+    _servicePort = port;
+    _abortPort = abortPort == 0 ? null : abortPort;
 
     return 0;
   }
@@ -653,7 +683,45 @@ class Vxi11Instrument {
   Future<void> writeString(String cmd, {Duration? timeout}) =>
       _opLock.protect(() => _writeString(cmd, timeout: timeout));
 
+  /// Writes a waveform transfer setup (`WFSU`) and discards the firmware's
+  /// spurious `-108 "Parameter not allowed"`.
+  ///
+  /// The SDS1104X-E applies the command and confirms it via `WFSU?`, but every
+  /// `WFSU` write queues -108 regardless of the parameters (verified for
+  /// SP/NP/FP variants and in every acquisition mode). Left in the queue,
+  /// those entries eventually overflow it (-350 "Queue overflow") and surface
+  /// in dialogs that drain the error queue. Other errors are logged instead of
+  /// being silently discarded.
+  Future<void> writeWaveformTransferSetup(String cmd) async {
+    await writeString(cmd);
+    for (var attempt = 0; attempt < 4; attempt++) {
+      String raw;
+      try {
+        raw = (await queryString('SYST:ERR?')).trim();
+      } catch (_) {
+        return;
+      }
+      if (raw.startsWith('0,') || raw.toLowerCase().contains('no error')) {
+        return;
+      }
+      if (!raw.startsWith('-108')) {
+        AppLogger().warning('VXI-11: waveform transfer setup reported $raw');
+      }
+    }
+  }
+
   Future<void> _writeString(String cmd, {Duration? timeout}) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      await _writeStringInner(cmd, timeout: timeout);
+      ScpiTrafficRecorder.instance.recordSent(cmd, duration: stopwatch.elapsed);
+    } catch (error) {
+      ScpiTrafficRecorder.instance.recordError('$cmd failed: $error');
+      rethrow;
+    }
+  }
+
+  Future<void> _writeStringInner(String cmd, {Duration? timeout}) async {
     if (isUsbMode) {
       if (_sharedUsbDevice == null) {
         _lastError = 'USB connection not open';
@@ -865,6 +933,23 @@ class Vxi11Instrument {
   });
 
   Future<String> _readString({int maxLen = 256, Duration? readTimeout}) async {
+    try {
+      final response = await _readStringInner(
+        maxLen: maxLen,
+        readTimeout: readTimeout,
+      );
+      ScpiTrafficRecorder.instance.recordReceived(response);
+      return response;
+    } catch (error) {
+      ScpiTrafficRecorder.instance.recordError('Read failed: $error');
+      rethrow;
+    }
+  }
+
+  Future<String> _readStringInner({
+    int maxLen = 256,
+    Duration? readTimeout,
+  }) async {
     final readTimeoutMs = readTimeout?.inMilliseconds ?? _timeoutMs;
     if (isUsbMode) {
       if (_sharedUsbDevice == null) {
@@ -924,20 +1009,52 @@ class Vxi11Instrument {
   }
 
   /// Reads an IEEE 488.2 definite-length binary data block.
-  Future<Uint8List> readDataBlock() => _opLock.protect(_readDataBlock);
+  Future<Uint8List> readDataBlock({
+    ScpiReadProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  }) => _opLock.protect(
+    () => _readDataBlock(onProgress: onProgress, isCancelled: isCancelled),
+  );
 
   /// Writes [cmd] and reads the following binary data block atomically.
-  Future<Uint8List> queryDataBlock(String cmd, {Duration? timeout}) =>
-      _opLock.protect(() async {
-        await _writeString(cmd, timeout: timeout);
-        return _readDataBlock();
-      });
+  ///
+  /// [onProgress] reports the payload bytes read so far. [isCancelled] is
+  /// polled between read chunks; when it returns true the transfer is
+  /// terminated (VXI-11: device abort plus drain, USB: not interruptible) and
+  /// [ScpiTransferCancelled] is thrown. Over USB a mid-message abort would
+  /// corrupt the firmware's USBTMC state, so a cancel request is only honoured
+  /// before a transfer starts; the caller can cancel between channels.
+  Future<Uint8List> queryDataBlock(
+    String cmd, {
+    Duration? timeout,
+    ScpiReadProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  }) => _opLock.protect(() async {
+    try {
+      await _writeString(cmd, timeout: timeout);
+      final data = await _readDataBlock(
+        onProgress: onProgress,
+        isCancelled: isCancelled,
+      );
+      ScpiTrafficRecorder.instance.recordBinaryReceived(data.length);
+      return data;
+    } catch (error) {
+      ScpiTrafficRecorder.instance.recordError('$cmd failed: $error');
+      rethrow;
+    }
+  });
 
-  Future<Uint8List> _readDataBlock() async {
+  Future<Uint8List> _readDataBlock({
+    ScpiReadProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  }) async {
     if (isUsbMode) {
       if (_sharedUsbDevice == null) {
         _lastError = 'USB connection not open';
         throw StateError(_lastError);
+      }
+      if (isCancelled?.call() == true) {
+        throw const ScpiTransferCancelled();
       }
       // Never abort a large USB read early: cancelling a bulk-IN transfer
       // mid-message leaves the firmware's USBTMC state corrupted (it then
@@ -947,6 +1064,7 @@ class Vxi11Instrument {
           16 * 1024 * 1024,
           useTermChar: false,
           timeout: const Duration(seconds: 30),
+          onProgress: onProgress,
         ),
       );
       return stripIeeeHeader(bytes);
@@ -956,7 +1074,9 @@ class Vxi11Instrument {
       _lastError = 'Connection not open';
       throw StateError(_lastError);
     }
-    return stripIeeeHeader(await _readRaw());
+    return stripIeeeHeader(
+      await _readRaw(onProgress: onProgress, isCancelled: isCancelled),
+    );
   }
 
   /// Sends SCDP and reads the raw BMP image bytes.
@@ -1006,14 +1126,31 @@ class Vxi11Instrument {
   }
 
   /// Reads all available DEVICE_READ data until the instrument signals END.
-  Future<Uint8List> _readRaw() async {
-    // Use a large chunk size (16 MB) to minimize the number of
-    // VXI-11 round trips when reading waveform data or screenshots.
-    // _maxRecvSize only applies to writes (the instrument's receive buffer),
-    // not to reads — the instrument can send up to request_size bytes per read.
-    const chunkSize = 16 * 1024 * 1024;
+  ///
+  /// Without progress or cancellation callbacks the read requests 16 MB per
+  /// round trip, which is fastest for screenshots and profiles. When the
+  /// caller wants progress (deep-memory waveform transfers), the chunks are
+  /// smaller so `onProgress` fires regularly and a cancel request is noticed
+  /// within one chunk instead of after the complete block.
+  Future<Uint8List> _readRaw({
+    ScpiReadProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    const int maxChunkSize = 16 * 1024 * 1024;
+    const int progressChunkSize = 256 * 1024;
+    final int chunkSize = onProgress == null && isCancelled == null
+        ? maxChunkSize
+        : progressChunkSize;
     final raw = <int>[];
+    int? payloadTotal;
+    int headerLength = 0;
+
     while (true) {
+      if (isCancelled?.call() == true) {
+        await _terminatePendingTransfer();
+        throw const ScpiTransferCancelled();
+      }
+
       final params = XdrBuffer();
       params.writeInt32(_linkId!);
       params.writeUint32(chunkSize);
@@ -1040,9 +1177,199 @@ class Vxi11Instrument {
       }
 
       raw.addAll(data);
+
+      // The first chunk carries the IEEE 488.2 header. Once it is complete,
+      // its length tells us how many payload bytes to expect, which lets the
+      // waveform path show a real percentage instead of a byte counter.
+      if (payloadTotal == null && raw.length > 2) {
+        final header = _parseIeeeHeaderLength(raw);
+        if (header != null) {
+          headerLength = header.$1;
+          payloadTotal = header.$2;
+        }
+      }
+      if (onProgress != null) {
+        final received = payloadTotal != null
+            ? (raw.length - headerLength).clamp(0, payloadTotal)
+            : raw.length;
+        onProgress(received, payloadTotal);
+      }
+
       if ((reason & 0x04) != 0 || data.isEmpty) break;
     }
     return Uint8List.fromList(raw);
+  }
+
+  /// Returns the header length and payload length of an IEEE 488.2
+  /// definite-length block (`#<n><len><payload>`), or `null` when the bytes
+  /// do not start with a complete header.
+  ///
+  /// The same scan as [stripIeeeHeader] is used: some firmware prefixes the
+  /// block with an SCPI command echo, so the '#' is searched for instead of
+  /// assuming it at offset 0.
+  (int headerLength, int payloadLength)? _parseIeeeHeaderLength(List<int> raw) {
+    var i = 0;
+    while (i < raw.length && raw[i] != 0x23) {
+      i++;
+    }
+    if (i >= raw.length) return null;
+    final hashOffset = i;
+    i++;
+    if (i >= raw.length) return null;
+    final nDigitsChar = raw[i];
+    if (nDigitsChar < 0x31 || nDigitsChar > 0x39) return null;
+    final nDigits = nDigitsChar - 0x30;
+    i++;
+    if (i + nDigits > raw.length) return null;
+    final lengthStr = String.fromCharCodes(raw.sublist(i, i + nDigits));
+    final payloadLength = int.tryParse(lengthStr);
+    if (payloadLength == null) return null;
+    return (i + nDigits - hashOffset, payloadLength);
+  }
+
+  /// Terminates a waveform block that was only partially read and leaves the
+  /// link ready for the next command.
+  ///
+  /// A plain stop would leave the remaining bytes queued in the instrument;
+  /// the next query would then read waveform data instead of its own answer.
+  /// `device_abort` on the async channel is tried first, but the SDS1000X-E
+  /// firmware keeps the queued waveform in its output buffer even after
+  /// `device_abort` and `device_clear`. Dropping the link and creating a new
+  /// one is the only reliable way to discard that data, so the link is
+  /// recreated here. The drain is a fallback for instruments where the
+  /// reconnect fails.
+  Future<void> _terminatePendingTransfer() async {
+    final linkId = _linkId;
+    if (linkId == null) return;
+    await _deviceAbort(linkId);
+    if (await _reconnect()) return;
+    AppLogger().warning(
+      'VXI-11: link reconnect after a cancelled transfer failed; '
+      'draining the pending data instead',
+    );
+    await _deviceClear(linkId);
+    await _drainPendingData();
+  }
+
+  /// Destroys and recreates the VXI-11 link, discarding queued output.
+  ///
+  /// The scope's VXI-11 service can be briefly busy after the client drops a
+  /// running transfer, so the open is retried a few times.
+  Future<bool> _reconnect() async {
+    final timeoutSeconds = (_timeoutMs / 1000.0).clamp(2.0, 30.0);
+    try {
+      await close();
+    } catch (e) {
+      AppLogger().warning('VXI-11: closing the cancelled link failed: $e');
+    }
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await open(timeoutSeconds: timeoutSeconds);
+        AppLogger().log(
+          'VXI-11: link recreated after a cancelled transfer '
+          '(attempt $attempt)',
+        );
+        return true;
+      } catch (e) {
+        AppLogger().warning(
+          'VXI-11: reconnect attempt $attempt after a cancelled transfer '
+          'failed: $e',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    return false;
+  }
+
+  /// Sends a VXI-11 device_clear so the instrument drops queued output.
+  Future<void> _deviceClear(int linkId) async {
+    if (_rpc == null) return;
+    try {
+      final params = XdrBuffer()..writeInt32(linkId);
+      final reply = await _rpc!.call(
+        program: 0x0607af,
+        version: 1,
+        procedure: 15, // device_clear
+        params: params.toBytes(),
+        xid: _xidCounter++,
+      );
+      final error = reply.readInt32();
+      if (error != 0) {
+        AppLogger().warning(
+          'VXI-11: device_clear returned error $error while cancelling',
+        );
+      }
+    } catch (e) {
+      AppLogger().warning('VXI-11: device_clear failed: $e');
+    }
+  }
+
+  Future<void> _deviceAbort(int linkId) async {
+    final port = _abortPort ?? _servicePort;
+    if (port == null) return;
+    Socket? socket;
+    RpcClient? rpc;
+    try {
+      socket = await Socket.connect(
+        _host,
+        port,
+        timeout: const Duration(seconds: 3),
+      );
+      rpc = RpcClient(socket);
+      final params = XdrBuffer()..writeInt32(linkId);
+      final reply = await rpc.call(
+        program: 0x0607b0, // DEVICE_ASYNC
+        version: 1,
+        procedure: 1, // device_abort
+        params: params.toBytes(),
+        xid: _xidCounter++,
+      );
+      final error = reply.readInt32();
+      if (error != 0) {
+        AppLogger().warning(
+          'VXI-11: device_abort returned error $error; draining instead',
+        );
+      }
+    } catch (e) {
+      AppLogger().warning('VXI-11: device_abort failed: $e');
+    } finally {
+      try {
+        await rpc?.close();
+      } catch (_) {}
+      socket?.destroy();
+    }
+  }
+
+  /// Reads and discards queued data until the instrument signals END.
+  ///
+  /// Bounded so an unresponsive instrument cannot block the cancel path. The
+  /// reads use a short timeout; a timeout means nothing is left to drain.
+  Future<void> _drainPendingData() async {
+    if (_rpc == null || _linkId == null) return;
+    for (var attempt = 0; attempt < 512; attempt++) {
+      try {
+        final params = XdrBuffer();
+        params.writeInt32(_linkId!);
+        params.writeUint32(256 * 1024);
+        params.writeUint32(1000); // 1 s per drain read
+        params.writeUint32(0);
+        params.writeInt32(0);
+        params.writeInt32(0);
+        final reply = await _rpc!.call(
+          program: 0x0607af,
+          version: 1,
+          procedure: 12,
+          params: params.toBytes(),
+          xid: _xidCounter++,
+        );
+        final error = reply.readInt32();
+        final reason = reply.readInt32();
+        final data = reply.readOpaque();
+        if (error != 0 || (reason & 0x04) != 0 || data.isEmpty) return;
+      } catch (_) {
+        return;
+      }
+    }
   }
 
   /// Strips the IEEE 488.2 `#<n><len>` header if present and returns payload.
@@ -1368,6 +1695,9 @@ class Vxi11Instrument {
 
       _linkId = null;
     }
+
+    _servicePort = null;
+    _abortPort = null;
 
     if (_rpc != null) {
       await _rpc!.close();

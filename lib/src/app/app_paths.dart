@@ -13,6 +13,7 @@ import 'dart:io';
 ///   profiles/           Instrument profile (.lss) files
 ///   waveform/csv/       Waveform data CSV files (save & reference load)
 ///   waveform/reports/   Waveform PDF measurement reports
+///   waveform/notes/     Saved lab notes (.md) of waveform measurements
 ///   waveform/exports/   Waveform export files (PWL, WAV, VCD)
 ///   logger/reports/     Data logger PDF reports
 ///   logger/csv/         Data logger CSV data files
@@ -71,9 +72,21 @@ class AppPaths {
   static Directory get waveformReportsDirectory =>
       Directory('${defaultSaveDirectory.path}${_sep}waveform${_sep}reports');
 
+  /// `  <app working dir>/waveform/notes  `
+  static Directory get waveformNotesDirectory =>
+      Directory('${defaultSaveDirectory.path}${_sep}waveform${_sep}notes');
+
   /// `  <app working dir>/digital/reports  `
   static Directory get digitalReportsDirectory =>
       Directory('${defaultSaveDirectory.path}${_sep}digital${_sep}reports');
+
+  /// `  <app working dir>/digital/exports  `
+  static Directory get digitalExportsDirectory =>
+      Directory('${defaultSaveDirectory.path}${_sep}digital${_sep}exports');
+
+  /// `  <app working dir>/scpi  `
+  static Directory get scpiLogDirectory =>
+      Directory('${defaultSaveDirectory.path}${_sep}scpi');
 
   /// `  <app working dir>/waveform/exports  `
   static Directory get waveformExportsDirectory =>
@@ -199,8 +212,17 @@ class AppPaths {
   static Future<Directory> getOrCreateWaveformReportsDir() =>
       ensureDirectoryExists(waveformReportsDirectory);
 
+  static Future<Directory> getOrCreateWaveformNotesDir() =>
+      ensureDirectoryExists(waveformNotesDirectory);
+
   static Future<Directory> getOrCreateDigitalReportsDir() =>
       ensureDirectoryExists(digitalReportsDirectory);
+
+  static Future<Directory> getOrCreateDigitalExportsDir() =>
+      ensureDirectoryExists(digitalExportsDirectory);
+
+  static Future<Directory> getOrCreateScpiLogDir() =>
+      ensureDirectoryExists(scpiLogDirectory);
 
   static Future<Directory> getOrCreateWaveformExportsDir() =>
       ensureDirectoryExists(waveformExportsDirectory);

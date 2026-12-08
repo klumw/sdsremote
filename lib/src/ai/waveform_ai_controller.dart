@@ -9,6 +9,7 @@ import 'tools/device_command_reference_tool.dart';
 import 'tools/digital_frequency_series_tool.dart';
 import 'tools/digital_measurement_tools.dart';
 import 'tools/fit_vertical_scale_tool.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/math_trace_tool.dart';
 import 'tools/signal_generator_tool.dart';
@@ -47,6 +48,8 @@ class WaveformAiController {
     this.createWaveformReport,
     this.acquireWaveform,
     this.mathTrace,
+    this.readLabNote,
+    this.appendLabNote,
     this.clearMeasurementHistory,
     this.readSignalGeneratorStatus,
     this.applySignalGenerator,
@@ -83,6 +86,8 @@ class WaveformAiController {
   final WaveformReportProvider? createWaveformReport;
   final WaveformAcquisitionCallback? acquireWaveform;
   final MathTraceAccess? mathTrace;
+  final LabNoteReader? readLabNote;
+  final LabNoteAppendProvider? appendLabNote;
   final VoidCallback? clearMeasurementHistory;
   final SignalGeneratorStatusProvider? readSignalGeneratorStatus;
   final SignalGeneratorApplyProvider? applySignalGenerator;
@@ -129,6 +134,8 @@ class WaveformAiController {
       readSpectrumSummary: readSpectrumSummary,
       acquireWaveform: acquireWaveform,
       mathTrace: mathTrace,
+      readLabNote: readLabNote,
+      appendLabNote: appendLabNote,
       readWaveformHistory: readWaveformHistory,
       classifyWaveform: classifyWaveform,
       compareWaveformToReferences: compareWaveformToReferences,

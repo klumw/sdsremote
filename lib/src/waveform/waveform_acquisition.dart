@@ -35,7 +35,16 @@ class WaveformAcquisition {
   /// the display is frozen so the transferred frame is stable and complete.
   /// After acquisition, the original trigger mode is restored.
   ///
-  /// Throws [AcquisitionException] on any VXI-11 or parsing error.
+  /// With [fullMemory] the complete acquisition record is transferred without
+  /// sparsing, up to the instrument's maximum memory depth (14 Mpts on the
+  /// SDS1104X-E with one channel per ADC pair). Such a transfer takes several
+  /// seconds; [onProgress] reports the transferred payload bytes across all
+  /// channels and [isCancelled] can stop it. Without [fullMemory] the transfer
+  /// is capped at [maxTransferPoints] and sparsed with `WFSU SP` so the whole
+  /// record still fits the chart.
+  ///
+  /// Throws [WaveformAcquisitionCancelled] when [isCancelled] returns true,
+  /// and [AcquisitionException] on any other VXI-11 or parsing error.
   Future<WaveformRawData> acquire({
     bool ch1 = true,
     bool ch2 = true,
@@ -44,15 +53,21 @@ class WaveformAcquisition {
     void Function()? onConnected,
     Vxi11Instrument? instr,
     int? maxTransferPoints,
+    bool fullMemory = false,
+    void Function(int doneBytes, int totalBytes)? onProgress,
+    bool Function()? isCancelled,
   }) async {
     final bool ownInstr = instr == null;
     final activeInstr =
         instr ?? Vxi11Instrument(ipAddress, sourceLabel: 'waveformAcq');
     String? originalTriggerMode;
+    bool triggerStateChanged = false;
+    bool opened = !ownInstr;
     try {
       if (ownInstr) {
         try {
           await activeInstr.open(timeoutSeconds: 10.0);
+          opened = true;
           onConnected?.call();
         } catch (e) {
           throw AcquisitionException('open', e.toString());
@@ -92,7 +107,7 @@ class WaveformAcquisition {
       // The single-shot ARM above stops the scope when the frame is complete.
       // Remember that we changed the run state so the restore below can resume
       // continuous acquisition even when the original mode is unknown.
-      var triggerStateChanged = freshFrameRequired;
+      triggerStateChanged = freshFrameRequired;
 
       // Freeze the display so the transferred frame stays stable. When the
       // single acquisition above already stopped the scope this is a no-op.
@@ -120,8 +135,8 @@ class WaveformAcquisition {
       const int defaultMaxTransferPoints = 250000;
       // On Linux the SDS1x04X-E USBTMC firmware only tolerates short read
       // requests (see UsbtmcContext.siglentMaxReadTransferSize). Deep-memory
-      // transfers would take minutes in 48-byte chunks, so the number of
-      // transferred samples is limited in USB mode.
+      // transfers take longer in 8 KB chunks, but they are supported now, so
+      // the USB limit only applies to the regular chart transfer.
       const int usbMaxTransferPoints = 100000;
       final int transportCap = Vxi11Instrument.isUsbMode && Platform.isLinux
           ? usbMaxTransferPoints
@@ -134,6 +149,9 @@ class WaveformAcquisition {
       // appends the trigger position after a comma. With FP=0 in WFSU we read
       // from index 0, so the trigger position (when present) lets us compute
       // the time offset T(n) = (n - triggerPosition) / sampleRate + trdl.
+      // Do not pass a channel argument: the SDS1104X-E returns the same value
+      // but queues -108 "Parameter not allowed", which pollutes the error
+      // queue on every acquisition.
       // The point count is the actual record length of the completed frame.
       // It is preferred over TDIV * 14 * SARA because SARA can lag behind for
       // a moment after a timebase change and would produce a wrong sparsing
@@ -141,7 +159,7 @@ class WaveformAcquisition {
       int recordPoints = 0;
       int triggerPosition = 0;
       try {
-        final sanuRaw = (await activeInstr.queryString('SANU? C1')).trim();
+        final sanuRaw = (await activeInstr.queryString('SANU?')).trim();
         final sanu = ScpiParser.parseSanu(sanuRaw);
         recordPoints = sanu.$1;
         triggerPosition = sanu.$2;
@@ -152,21 +170,22 @@ class WaveformAcquisition {
       final int displayPoints = (timebase * horizontalDivisions * sampleRate)
           .ceil();
       final int desiredPoints = recordPoints > 0 ? recordPoints : displayPoints;
-      final int transferPoints = desiredPoints.clamp(
-        1201,
-        effectiveMaxTransferPoints,
-      );
+      // Full memory: no cap and no sparsing, so every acquisition sample is
+      // transferred. The record length from SANU? is authoritative; the
+      // instrument clamps it to its memory depth.
+      final int transferPoints = fullMemory
+          ? (desiredPoints > 0 ? desiredPoints : 1201)
+          : desiredPoints.clamp(1201, effectiveMaxTransferPoints);
       // WFSU SP is the sparsing factor: the scope sends every SP-th sample.
       // Pick it so the whole record fits into the transfer cap; a fixed SP
       // would truncate the record and the app would show fewer cycles than
       // the oscilloscope. The spectrum and measurements use the resulting
       // effective sample rate (SARA / SP).
-      final int waveformSparsing = waveformSparsingFor(
-        desiredPoints,
-        transferPoints,
-      );
+      final int waveformSparsing = fullMemory
+          ? 1
+          : waveformSparsingFor(desiredPoints, transferPoints);
       try {
-        await activeInstr.writeString(
+        await activeInstr.writeWaveformTransferSetup(
           'WFSU SP,$waveformSparsing,NP,$transferPoints,FP,0',
         );
       } catch (e) {
@@ -212,18 +231,57 @@ class WaveformAcquisition {
           : null;
 
       // --- Waveform data ---
-      var ch1Raw = isCh1Active
-          ? await _queryDataBlock(activeInstr, 'C1:WF? DAT2')
-          : null;
-      var ch2Raw = isCh2Active
-          ? await _queryDataBlock(activeInstr, 'C2:WF? DAT2')
-          : null;
-      var ch3Raw = isCh3Active
-          ? await _queryDataBlock(activeInstr, 'C3:WF? DAT2')
-          : null;
-      var ch4Raw = isCh4Active
-          ? await _queryDataBlock(activeInstr, 'C4:WF? DAT2')
-          : null;
+      final int activeChannelCount = [
+        isCh1Active,
+        isCh2Active,
+        isCh3Active,
+        isCh4Active,
+      ].where((active) => active).length;
+      final int totalTransferBytes = transferPoints * activeChannelCount;
+      var transferredBytes = 0;
+
+      /// Reports progress across all channels. [base] is the number of bytes
+      /// of the channels already completed, so the bar never jumps back when
+      /// the next channel starts.
+      void reportProgress(int base, int channelBytes) {
+        if (onProgress == null) return;
+        onProgress(
+          (base + channelBytes).clamp(0, totalTransferBytes),
+          totalTransferBytes,
+        );
+      }
+
+      /// Reads one channel's waveform block and advances the progress.
+      ///
+      /// Cancellation is checked before the read starts, so it takes effect
+      /// between channels even on USB where a running bulk-IN message cannot
+      /// be aborted. On VXI-11 the transport also cancels inside the transfer.
+      Future<Uint8List> readChannel(String cmd) async {
+        if (isCancelled?.call() == true) {
+          throw const WaveformAcquisitionCancelled();
+        }
+        final base = transferredBytes;
+        try {
+          final data = await _queryDataBlock(
+            activeInstr,
+            cmd,
+            onProgress: onProgress == null
+                ? null
+                : (received, _) => reportProgress(base, received),
+            isCancelled: isCancelled,
+          );
+          transferredBytes = base + data.length;
+          onProgress?.call(transferredBytes, totalTransferBytes);
+          return data;
+        } on ScpiTransferCancelled {
+          throw const WaveformAcquisitionCancelled();
+        }
+      }
+
+      var ch1Raw = isCh1Active ? await readChannel('C1:WF? DAT2') : null;
+      var ch2Raw = isCh2Active ? await readChannel('C2:WF? DAT2') : null;
+      var ch3Raw = isCh3Active ? await readChannel('C3:WF? DAT2') : null;
+      var ch4Raw = isCh4Active ? await readChannel('C4:WF? DAT2') : null;
 
       bool anyChannelActive() =>
           isCh1Active || isCh2Active || isCh3Active || isCh4Active;
@@ -255,29 +313,23 @@ class WaveformAcquisition {
           // Keep the previous sample rate.
         }
         try {
-          final sanuRaw = (await activeInstr.queryString('SANU? C1')).trim();
+          final sanuRaw = (await activeInstr.queryString('SANU?')).trim();
           triggerPosition = ScpiParser.parseSanu(sanuRaw).$2;
         } catch (_) {
           // Keep the previous trigger position.
         }
-        ch1Raw = isCh1Active
-            ? await _queryDataBlock(activeInstr, 'C1:WF? DAT2')
-            : null;
-        ch2Raw = isCh2Active
-            ? await _queryDataBlock(activeInstr, 'C2:WF? DAT2')
-            : null;
-        ch3Raw = isCh3Active
-            ? await _queryDataBlock(activeInstr, 'C3:WF? DAT2')
-            : null;
-        ch4Raw = isCh4Active
-            ? await _queryDataBlock(activeInstr, 'C4:WF? DAT2')
-            : null;
+        transferredBytes = 0;
+        ch1Raw = isCh1Active ? await readChannel('C1:WF? DAT2') : null;
+        ch2Raw = isCh2Active ? await readChannel('C2:WF? DAT2') : null;
+        ch3Raw = isCh3Active ? await readChannel('C3:WF? DAT2') : null;
+        ch4Raw = isCh4Active ? await readChannel('C4:WF? DAT2') : null;
       }
 
       AppLogger().info(
         'Waveform transfer: TDIV=$timebase, SARA=$sampleRate, '
         'SP=$sparsing, NP=$transferPoints, desired=$desiredPoints, '
-        'record=$recordPoints, points=[${ch1Raw?.length}, ${ch2Raw?.length}, '
+        'record=$recordPoints, fullMemory=$fullMemory, '
+        'points=[${ch1Raw?.length}, ${ch2Raw?.length}, '
         '${ch3Raw?.length}, ${ch4Raw?.length}]',
       );
 
@@ -288,33 +340,6 @@ class WaveformAcquisition {
           'No waveform data on the active channels at TDIV=$timebase; '
           'opening an empty acquisition.',
         );
-      }
-
-      // --- Restore original trigger mode ---
-      // Do this before the finally block so the connection is still fully open.
-      // TRMD is a set command (not a query), so we do NOT read a response after it.
-      //
-      // When the original mode could not be read - for example while Auto Setup
-      // is still running on another VXI-11 link - an acquisition that armed a
-      // single shot or froze the display would otherwise leave the scope
-      // stopped. Resume continuous acquisition in that case; a frozen frame
-      // ('STOP', 'SINGLE') was detected above and is left untouched.
-      String? restoreTriggerMode;
-      if (originalTriggerMode != null && originalTriggerMode.isNotEmpty) {
-        restoreTriggerMode = originalTriggerMode;
-      } else if (triggerStateChanged) {
-        restoreTriggerMode = 'AUTO';
-        AppLogger().warning(
-          'Trigger mode could not be read; resuming continuous acquisition '
-          'with AUTO after the acquisition stopped the scope.',
-        );
-      }
-      if (restoreTriggerMode != null && restoreTriggerMode != 'STOP') {
-        try {
-          await activeInstr.writeString('TRMD $restoreTriggerMode');
-        } catch (e) {
-          AppLogger().error('Failed to restore trigger mode: $e');
-        }
       }
 
       return WaveformRawData(
@@ -337,9 +362,50 @@ class WaveformAcquisition {
         sparsing: sparsing,
       );
     } finally {
+      // Restore the trigger mode even when the transfer failed or was
+      // cancelled, so the scope never stays stopped because of an error.
+      if (opened) {
+        await _restoreTriggerMode(
+          activeInstr,
+          originalTriggerMode: originalTriggerMode,
+          triggerStateChanged: triggerStateChanged,
+        );
+      }
       if (ownInstr) {
         await activeInstr.close();
       }
+    }
+  }
+
+  /// Restores the trigger mode captured at the start of the acquisition.
+  ///
+  /// Do this before the connection is closed; TRMD is a set command (not a
+  /// query), so no response is read. When the original mode could not be read
+  /// - for example while Auto Setup is still running on another VXI-11 link -
+  /// an acquisition that armed a single shot or froze the display would
+  /// otherwise leave the scope stopped. Resume continuous acquisition in that
+  /// case; a frozen frame ('STOP', 'SINGLE') was detected earlier and is left
+  /// untouched.
+  Future<void> _restoreTriggerMode(
+    Vxi11Instrument instr, {
+    required String? originalTriggerMode,
+    required bool triggerStateChanged,
+  }) async {
+    String? restoreTriggerMode;
+    if (originalTriggerMode != null && originalTriggerMode.isNotEmpty) {
+      restoreTriggerMode = originalTriggerMode;
+    } else if (triggerStateChanged) {
+      restoreTriggerMode = 'AUTO';
+      AppLogger().warning(
+        'Trigger mode could not be read; resuming continuous acquisition '
+        'with AUTO after the acquisition stopped the scope.',
+      );
+    }
+    if (restoreTriggerMode == null || restoreTriggerMode == 'STOP') return;
+    try {
+      await instr.writeString('TRMD $restoreTriggerMode');
+    } catch (e) {
+      AppLogger().error('Failed to restore trigger mode: $e');
     }
   }
 
@@ -469,10 +535,22 @@ class WaveformAcquisition {
 
   /// Sends [cmd], reads a binary data block, and parses it via
   /// [ScpiParser.parseDataBlock].
-  /// Wraps any error in [AcquisitionException].
-  Future<Uint8List> _queryDataBlock(Vxi11Instrument instr, String cmd) async {
+  /// Wraps any error in [AcquisitionException]; cancellation is passed through
+  /// unchanged so the caller can distinguish it from a transfer error.
+  Future<Uint8List> _queryDataBlock(
+    Vxi11Instrument instr,
+    String cmd, {
+    ScpiReadProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  }) async {
     try {
-      return await instr.queryDataBlock(cmd);
+      return await instr.queryDataBlock(
+        cmd,
+        onProgress: onProgress,
+        isCancelled: isCancelled,
+      );
+    } on ScpiTransferCancelled {
+      rethrow;
     } catch (e) {
       throw AcquisitionException(cmd, 'read data block failed: $e');
     }

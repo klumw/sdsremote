@@ -30,6 +30,7 @@ Future<void> showTriggerSetupPanel(
   required Future<TriggerSnapshot> Function() onLoad,
   required Future<TriggerApplyResult> Function(TriggerConfig config) onApply,
   required Future<bool> Function() onSet50,
+  Future<void> Function()? onOpenAdvanced,
   Future<DecodeEnableResult> Function(SerialTriggerConfig serial)?
   onEnableDecode,
   TriggerLevelBounds Function(TriggerSource source)? levelBoundsFor,
@@ -46,6 +47,7 @@ Future<void> showTriggerSetupPanel(
       onLoad: onLoad,
       onApply: onApply,
       onSet50: onSet50,
+      onOpenAdvanced: onOpenAdvanced,
       onEnableDecode: onEnableDecode,
       levelBoundsFor: levelBoundsFor,
       thresholdBounds: thresholdBounds,
@@ -64,6 +66,7 @@ class TriggerSetupPanel extends StatefulWidget {
     required this.onLoad,
     required this.onApply,
     required this.onSet50,
+    this.onOpenAdvanced,
     this.onEnableDecode,
     this.levelBoundsFor,
     this.thresholdBounds,
@@ -80,6 +83,10 @@ class TriggerSetupPanel extends StatefulWidget {
   final Future<TriggerSnapshot> Function() onLoad;
   final Future<TriggerApplyResult> Function(TriggerConfig config) onApply;
   final Future<bool> Function() onSet50;
+
+  /// Opens the advanced-trigger dialog (pulse, slope, interval, runt,
+  /// dropout, video, window). Null hides the action (offline or tests).
+  final Future<void> Function()? onOpenAdvanced;
 
   /// Configures and switches on the scope's native decode for [serial].
   ///
@@ -292,6 +299,18 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
                             _draft.copyWith(type: type),
                             clearsReadOnly: true,
                           ),
+                  ),
+                ),
+              if (widget.onOpenAdvanced != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: TriggerActionButton(
+                    key: const ValueKey('trigger-advanced'),
+                    label: 'Advanced…',
+                    icon: Icons.tune,
+                    onPressed: _busy || !widget.isOnline
+                        ? null
+                        : () => unawaited(_openAdvanced()),
                   ),
                 ),
               if (_draft.type == TriggerType.serial) ...[
@@ -578,7 +597,8 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
       color: Colors.orangeAccent,
       text:
           'The scope is using a ${_activeTypeLabel()} trigger, which this '
-          'panel cannot edit. Choosing a type above replaces it.',
+          'panel cannot edit. Use Advanced Trigger to edit it, or choose a '
+          'type above to replace it.',
     );
   }
 
@@ -882,6 +902,14 @@ class _TriggerSetupPanelState extends State<TriggerSetupPanel> {
         _errors = <String>['SET50 failed: $error'];
       });
     }
+  }
+
+  Future<void> _openAdvanced() async {
+    final callback = widget.onOpenAdvanced;
+    if (callback == null || _busy) return;
+    await callback();
+    if (!mounted) return;
+    await _reload();
   }
 
   Future<void> _enableDecode() async {

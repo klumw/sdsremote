@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
+import 'package:intl/intl.dart';
 
 import '../app/app_config.dart';
 import '../app/app_theme.dart';
@@ -21,6 +22,10 @@ import '../app/screen_settings.dart';
 import '../app/window_state.dart';
 import '../ai/skills/skills_controller.dart';
 import '../ai/token_usage_tracker.dart';
+import '../instrument/acquisition_settings_driver.dart';
+import '../instrument/advanced_trigger_driver.dart';
+import '../instrument/advanced_trigger_settings.dart';
+import '../instrument/channel_settings_driver.dart';
 import '../instrument/vertical_scale.dart';
 import '../waveform/cursor_geometry.dart';
 import '../trigger/decode_scpi.dart';
@@ -33,7 +38,13 @@ import 'home_page_status_bar.dart';
 import 'home_page_top_bar.dart';
 import 'spectrum_view.dart';
 import 'reference_file_picker_dialog.dart';
+import 'acquisition_settings_dialog.dart';
+import 'advanced_trigger_dialog.dart';
+import 'analog_marker_dialog.dart';
+import 'channel_settings_dialog.dart';
 import 'filename_prefix_dialog.dart';
+import 'lab_note_dialog.dart';
+import 'scpi_console_dialog.dart';
 import 'trigger_setup_panel.dart';
 import 'unsaved_changes_dialog.dart';
 
@@ -53,13 +64,18 @@ import '../waveform/waveform_converter.dart';
 import '../waveform/waveform_processing.dart';
 import '../waveform/waveform_csv_parser.dart';
 import '../waveform/waveform_csv_writer.dart';
+import '../waveform/waveform_export.dart';
+import '../waveform/measurement_gate.dart';
+import '../waveform/waveform_relationship.dart';
 import '../data_logger/data_logger_csv_writer.dart';
+import '../waveform/waveform_marker.dart';
 import '../waveform/waveform_models.dart';
 import '../waveform/waveform_compare.dart';
 import '../waveform/math_trace.dart';
 import '../waveform/math_trace_controller.dart';
 import '../waveform/histogram.dart';
 import '../waveform/histogram_controller.dart';
+import '../waveform/lab_note.dart';
 import '../waveform/reference_waveform_controller.dart';
 import '../waveform/reference_timing.dart';
 import '../waveform/waveform_mask.dart';
@@ -75,6 +91,8 @@ import '../digital/digital_models.dart';
 import '../digital/digital_report.dart';
 import '../digital/digital_waveform_painter.dart';
 import '../digital/protocols/protocol_models.dart';
+import '../digital/protocols/decode_export.dart';
+import '../digital/protocols/decode_search.dart';
 import '../digital/protocols/protocol_display.dart';
 import '../waveform/analysis/waveform_analysis_models.dart';
 import '../waveform/analysis/waveform_analysis_service.dart';
@@ -181,8 +199,15 @@ import 'digital_panel_chat_overlay.dart';
 part 'home_page_voice_news.dart';
 part 'home_page_child_windows.dart';
 part 'home_page_waveform_view.dart';
+part 'home_page_measurement_gate.dart';
+part 'home_page_analog_markers.dart';
+part 'home_page_lab_notes.dart';
 part 'home_page_digital_view.dart';
+part 'home_page_digital_decode.dart';
 part 'home_page_trigger.dart';
+part 'home_page_scpi_console.dart';
+part 'home_page_acquisition_settings.dart';
+part 'home_page_channel_settings.dart';
 part 'home_page_chrome.dart';
 part 'home_page_chat.dart';
 part 'home_page_profiles.dart';
@@ -398,6 +423,38 @@ class _OsciHomePageState extends State<OsciHomePage>
   DeviceParams? _deviceParams;
   bool _waveformAcquired = false;
 
+  /// Compact summary of the last read acquisition settings, shown in the
+  /// Wave Tools panel.
+  String? _acquisitionSummary;
+
+  /// Horizontal measurement gate of the waveform analysis.
+  MeasurementGate _measurementGate = const MeasurementGate();
+
+  /// Named time markers of the analog waveform plot.
+  final List<WaveformMarker> _analogMarkers = <WaveformMarker>[];
+
+  /// Markdown lab note attached to the current waveform measurement.
+  String _labNoteText = '';
+
+  /// Text of the lab note as last saved to or loaded from a file.
+  String _labNoteSavedText = '';
+
+  /// File name (without `.md`) of the last saved or loaded lab note.
+  String _labNoteName = '';
+
+  /// Start time of the running lab-note dictation; null while the microphone
+  /// does not collect text for the lab note.
+  DateTime? _labNoteDictationStartedAt;
+
+  /// Spoken text collected by the running lab-note dictation. It is inserted
+  /// into the note after the microphone is switched off.
+  final StringBuffer _labNoteDictationBuffer = StringBuffer();
+
+  /// Phase and delay of each enabled channel relative to the reference
+  /// channel, computed from the current acquisition.
+  Map<String, PhaseDelayResult> _phaseDelays =
+      const <String, PhaseDelayResult>{};
+
   /// Owns the Math traces M1–M4.
   late final MathTraceController _mathTraceController;
 
@@ -439,6 +496,12 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// area height (0 = top, 1 = bottom).
   double _digitalMarkerDistanceFraction = 0.5;
 
+  /// Free-text search over the decoded protocol elements.
+  String _digitalDecodeSearchQuery = '';
+
+  /// Matches of the current search in the active decode result.
+  DecodeSearchResult? _digitalDecodeSearch;
+
   // Cursors
   CursorState _cursorState = const CursorState();
 
@@ -451,7 +514,18 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// Grabbing the zoomed time-domain chart pans the visible window.
   bool _draggingPan = false;
 
-  /// null = not hovering, 'x' = hovering over X-axis cursor, 'y' = hovering over Y-axis cursor, 'info' = hovering over cursor info panel
+  /// Measurement-gate edge being dragged in the chart: 0 = start, 1 = end,
+  /// null = no gate drag.
+  int? _gateDragEdge;
+
+  /// Analog marker being dragged by its handle: index into [_analogMarkers].
+  int? _draggingMarkerIndex;
+
+  /// Horizontal distance between the pointer and the marker line when the
+  /// marker drag started, so the handle does not jump under the pointer.
+  double _markerDragOffsetPx = 0;
+
+  /// null = not hovering, 'x' = hovering over X-axis cursor, 'y' = hovering over Y-axis cursor, 'info' = hovering over cursor info panel, 'marker' = hovering over a time marker handle
   String? _hoveredCursorType;
 
   bool _ch1Enabled = true;
@@ -815,6 +889,8 @@ class _OsciHomePageState extends State<OsciHomePage>
       readSpectrumSummary: _spectrumSummaryForAi,
       acquireWaveform: _acquireWaveformForAi,
       mathTrace: _mathTraceAccess(),
+      readLabNote: _labNoteForAi,
+      appendLabNote: _appendLabNoteForAi,
       readWaveformHistory: _waveformHistoryForAi,
       classifyWaveform: _classifyWaveformForAi,
       compareWaveformToReferences: _compareWaveformToReferencesForAi,
@@ -880,6 +956,7 @@ class _OsciHomePageState extends State<OsciHomePage>
         3 => _ch3Enabled,
         _ => _ch4Enabled,
       },
+      measurementGate: () => _measurementGate,
       isTimelapseRunning: () => _timelapseRunning,
       isDataLoggerPanelActive: () => _activePanel == ActivePanel.dataLogger,
       isMounted: () => mounted,
@@ -963,6 +1040,11 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   void _onVoiceStatusChanged() {
     final current = _voiceInputService.status.value;
+    // A lab-note dictation that lost the microphone keeps the text it already
+    // collected, so insert it as soon as the session ends.
+    if (!current.isActiveFor(HomePageTopBar.labNotesVoiceOwner)) {
+      _flushLabNoteDictation();
+    }
     if (current.errorCount <= _lastVoiceErrorCount) return;
     _lastVoiceErrorCount = current.errorCount;
     _showErrorSnackBar(current.errorMessage ?? 'Voice input failed.');
@@ -1040,32 +1122,37 @@ class _OsciHomePageState extends State<OsciHomePage>
     final closeLog = AppLogger(agentName: 'Shutdown', toolName: 'close');
     closeLog.debug('Close requested');
 
-    // Close the signal-generator child window first; otherwise its engine can
-    // keep the process alive after the main window is gone.
-    await _sigGenWindowCoordinator.closeWindow();
-    closeLog.debug(
-      'Child windows closed after ${closeWatch.elapsedMilliseconds} ms',
-    );
-
-    // If a macro has unsaved changes, prompt the user before closing.
-    if (mounted && _isMacroModified) {
-      final action = await showDialog<UnsavedMacroAction>(
+    // Unsaved macro edits and an unsaved lab note would be lost when the app
+    // closes. Ask once, covering both.
+    if (mounted && (_isMacroModified || _hasUnsavedLabNote)) {
+      final macroModified = _isMacroModified;
+      final labNoteUnsaved = _hasUnsavedLabNote;
+      final action = await showDialog<UnsavedChangesAction>(
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => const UnsavedChangesDialog(),
+        builder: (_) => UnsavedChangesDialog(
+          macroModified: macroModified,
+          labNoteUnsaved: labNoteUnsaved,
+        ),
       );
 
       switch (action) {
-        case UnsavedMacroAction.save:
-          await _saveMacro();
-          // If the save was cancelled (e.g. filename dialog dismissed),
-          // abort the close.
-          if (_isMacroModified) {
+        case UnsavedChangesAction.save:
+          if (macroModified) {
+            await _saveMacro();
+            // If the save was cancelled (e.g. filename dialog dismissed),
+            // abort the close.
+            if (_isMacroModified) {
+              _closing = false;
+              return;
+            }
+          }
+          if (labNoteUnsaved && !await _saveLabNoteForClose()) {
             _closing = false;
             return;
           }
           break;
-        case UnsavedMacroAction.discard:
+        case UnsavedChangesAction.discard:
           break;
         case null:
           // User cancelled — keep the app open.
@@ -1073,6 +1160,13 @@ class _OsciHomePageState extends State<OsciHomePage>
           return;
       }
     }
+
+    // Close the signal-generator child window first; otherwise its engine can
+    // keep the process alive after the main window is gone.
+    await _sigGenWindowCoordinator.closeWindow();
+    closeLog.debug(
+      'Child windows closed after ${closeWatch.elapsedMilliseconds} ms',
+    );
 
     // Fire-and-forget the final log entry. On Windows, awaiting this
     // log call would block until the entire sequential _writeQueue
@@ -1242,6 +1336,12 @@ class _OsciHomePageState extends State<OsciHomePage>
                             protocolDetection:
                                 _digitalController.protocolDetection,
                             decodeResult: _digitalController.protocolDecode,
+                            decodeSearchQuery: _digitalDecodeSearchQuery,
+                            decodeSearchHitCount:
+                                _digitalDecodeSearch?.count ?? 0,
+                            onDecodeSearchChanged:
+                                _onDigitalDecodeSearchChanged,
+                            onExportDecode: _exportDigitalDecode,
                             onDecodeSettingsChanged:
                                 _onDigitalDecodeSettingsChanged,
                             onDetectNow: _detectDigitalProtocolNow,
@@ -1260,6 +1360,17 @@ class _OsciHomePageState extends State<OsciHomePage>
                             _deviceParams != null)
                           DeviceParametersPanel(
                             params: _deviceParams!,
+                            acquisitionSummary: _acquisitionSummary,
+                            onOpenAcquisitionSettings: _openAcquisitionSettings,
+                            onOpenChannelSettings: _openChannelSettings,
+                            onOpenTriggerSetup: () =>
+                                unawaited(_openTriggerSetup()),
+                            markers: _analogMarkers,
+                            onAddMarker: () => unawaited(_addAnalogMarker()),
+                            onEditMarker: (index) =>
+                                unawaited(_editAnalogMarker(index)),
+                            onDeleteMarker: _deleteAnalogMarker,
+                            onClearMarkers: _clearAnalogMarkers,
                             ch1Enabled: _ch1Enabled,
                             ch2Enabled: _ch2Enabled,
                             ch3Enabled: _ch3Enabled,

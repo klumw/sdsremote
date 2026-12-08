@@ -9,7 +9,20 @@ class WaveformExportDialog extends StatefulWidget {
   /// Channels that have waveform data.
   final List<String> channels;
 
-  const WaveformExportDialog({super.key, required this.channels});
+  /// WFSU sparsing factor of the current acquisition (1 = every sample).
+  final int transferSparsing;
+
+  /// Number of transferred samples per channel. Large full-memory records
+  /// (millions of points) produce very large CSV files, so the dialog warns
+  /// before the conversion starts.
+  final int transferPoints;
+
+  const WaveformExportDialog({
+    super.key,
+    required this.channels,
+    this.transferSparsing = 1,
+    this.transferPoints = 0,
+  });
 
   @override
   State<WaveformExportDialog> createState() => _WaveformExportDialogState();
@@ -134,6 +147,36 @@ class _WaveformExportDialogState extends State<WaveformExportDialog> {
                 decoration: _decoration('High threshold (V)'),
               ),
             ],
+            if (_format == WaveformExportFormat.waveformCsv) ...[
+              const SizedBox(height: 8),
+              Text(
+                widget.transferSparsing > 1
+                    ? 'Exports all transferred points. The scope sparsed the '
+                          'transfer 1:${widget.transferSparsing}; samples '
+                          'between them were not captured.'
+                    : 'Exports all transferred points of the current '
+                          'acquisition, one row per sample.',
+                style: TextStyle(
+                  color: widget.transferSparsing > 1
+                      ? Colors.orangeAccent
+                      : Colors.white54,
+                  fontSize: 12,
+                ),
+              ),
+              if (widget.transferPoints > 2000000) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'This full-memory record has '
+                  '${(widget.transferPoints / 1000000).toStringAsFixed(1)} M '
+                  'points per channel. The CSV can be several hundred '
+                  'megabytes and take a while to write.',
+                  style: const TextStyle(
+                    color: Colors.orangeAccent,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
             if (_format == WaveformExportFormat.ltspicePwl) ...[
               const SizedBox(height: 8),
               Row(
@@ -208,6 +251,7 @@ class _WaveformExportDialogState extends State<WaveformExportDialog> {
     WaveformExportFormat.ltspicePwl => 'LTspice PWL',
     WaveformExportFormat.wav => 'WAV (16-bit PCM)',
     WaveformExportFormat.vcd => 'VCD',
+    WaveformExportFormat.waveformCsv => 'CSV (full transferred record)',
     WaveformExportFormat.clipboard => 'Clipboard (TSV)',
   };
 }

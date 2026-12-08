@@ -34,6 +34,7 @@ class HomePageTopBar extends StatelessWidget {
     required this.hasUnreadUpdate,
     required this.canSave,
     required this.canExportWaveform,
+    required this.labNoteHasText,
     required this.loggerIcon,
     required this.onAcquireScreenshot,
     required this.onAcquireWaveform,
@@ -41,9 +42,15 @@ class HomePageTopBar extends StatelessWidget {
     required this.onTogglePanel,
     required this.onShowNews,
     required this.onOpenSettings,
+    this.onOpenScpiConsole,
+    required this.onOpenLabNotes,
+    required this.onToggleLabNoteMicrophone,
     required this.onSave,
     required this.onShowExport,
   });
+
+  /// Owner id of the lab-note dictation in the shared voice input service.
+  static const String labNotesVoiceOwner = 'lab_notes';
 
   final ValueListenable<VoiceInputStatus> voiceStatus;
   final ActivePanel activePanel;
@@ -64,6 +71,10 @@ class HomePageTopBar extends StatelessWidget {
   final bool hasUnreadUpdate;
   final bool canSave;
   final bool canExportWaveform;
+
+  /// Whether the active lab note has text; turns the note icon blue.
+  final bool labNoteHasText;
+
   final Widget loggerIcon;
   final VoidCallback onAcquireScreenshot;
   final VoidCallback onAcquireWaveform;
@@ -71,6 +82,16 @@ class HomePageTopBar extends StatelessWidget {
   final ValueChanged<ActivePanel> onTogglePanel;
   final VoidCallback onShowNews;
   final VoidCallback onOpenSettings;
+
+  /// Opens the expert SCPI console. Null hides the button.
+  final VoidCallback? onOpenScpiConsole;
+
+  /// Opens the lab-note editor.
+  final VoidCallback onOpenLabNotes;
+
+  /// Starts or stops the lab-note dictation.
+  final VoidCallback onToggleLabNoteMicrophone;
+
   final VoidCallback onSave;
   final VoidCallback onShowExport;
 
@@ -106,7 +127,17 @@ class HomePageTopBar extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 16),
+          // Lab Notes sits directly left of Help: one frame with the editor
+          // icon and the dictation icon.
+          _LabNotesToolbarButton(
+            hasText: labNoteHasText,
+            voiceStatus: voiceStatus,
+            enabled: !isMacroPlaying,
+            onOpenNotes: onOpenLabNotes,
+            onToggleMicrophone: onToggleLabNoteMicrophone,
+          ),
+          const SizedBox(width: 16),
           OsciToolbarButton(
             label: "Help",
             icon: const Icon(Icons.help_outline, size: 25),
@@ -140,12 +171,18 @@ class HomePageTopBar extends StatelessWidget {
                 ),
             ],
           ),
-          IconButton(
-            icon: const Icon(Icons.settings, size: 25),
-            color: isMacroPlaying ? Colors.white24 : Colors.white70,
-            tooltip: 'Settings',
-            onPressed: isMacroPlaying ? null : onOpenSettings,
-          ),
+          if (onOpenScpiConsole != null)
+            IconButton(
+              key: const ValueKey('open-scpi-console'),
+              icon: const Icon(Icons.terminal, size: 25),
+              color: (isMacroPlaying || !isOnline)
+                  ? Colors.white24
+                  : Colors.white70,
+              tooltip: 'SCPI Console (expert mode)',
+              onPressed: (isMacroPlaying || !isOnline)
+                  ? null
+                  : onOpenScpiConsole,
+            ),
           IconButton(
             icon: const Icon(Icons.save_alt, size: 25),
             color: isMacroPlaying
@@ -155,6 +192,12 @@ class HomePageTopBar extends StatelessWidget {
                 : Colors.white24,
             tooltip: 'Save',
             onPressed: (isMacroPlaying || !canSave) ? null : onSave,
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings, size: 25),
+            color: isMacroPlaying ? Colors.white24 : Colors.white70,
+            tooltip: 'Settings',
+            onPressed: isMacroPlaying ? null : onOpenSettings,
           ),
           if (canExportWaveform)
             IconButton(
@@ -306,6 +349,146 @@ class HomePageTopBar extends StatelessWidget {
               : null,
         ),
       ],
+    );
+  }
+}
+
+/// Editor and dictation actions of the lab note in a shared top-bar frame.
+///
+/// The note icon opens the Markdown editor and turns blue while the note has
+/// text. The microphone icon collects dictated text; the collected text is
+/// inserted into the note after the microphone is switched off.
+class _LabNotesToolbarButton extends StatelessWidget {
+  const _LabNotesToolbarButton({
+    required this.hasText,
+    required this.voiceStatus,
+    required this.enabled,
+    required this.onOpenNotes,
+    required this.onToggleMicrophone,
+  });
+
+  final bool hasText;
+  final ValueListenable<VoiceInputStatus> voiceStatus;
+  final bool enabled;
+  final VoidCallback onOpenNotes;
+  final VoidCallback onToggleMicrophone;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<VoiceInputStatus>(
+      valueListenable: voiceStatus,
+      builder: (context, status, _) {
+        final listening = status.isActiveFor(HomePageTopBar.labNotesVoiceOwner);
+        final busy = listening && (status.isPreparing || status.isTranscribing);
+        // Stopping while whisper.cpp is working would cut the utterance.
+        final micEnabled = enabled && !busy;
+        final noteColor = !enabled
+            ? Colors.white24
+            : hasText
+            ? Colors.blueAccent
+            : Colors.white;
+        final micColor = !enabled
+            ? Colors.white24
+            : listening && status.isTranscribing
+            ? Colors.greenAccent
+            : listening
+            ? Colors.cyanAccent
+            : Colors.white;
+        final noteTooltip = hasText
+            ? 'Open the active lab note.'
+            : 'Open Lab Notes.';
+        final micTooltip = !listening
+            ? 'Dictate into the active lab note.'
+            : busy
+            ? status.message
+            : 'Stop the dictation and add the text to the lab note.';
+
+        return Container(
+          decoration: BoxDecoration(
+            color: const Color(
+              0xFF172A45,
+            ).withValues(alpha: enabled ? 1.0 : 0.3),
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: enabled
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      offset: const Offset(1, 1),
+                      blurRadius: 2,
+                    ),
+                  ]
+                : [],
+            border: Border.all(
+              color: const Color(
+                0xFF475569,
+              ).withValues(alpha: enabled ? 1.0 : 0.3),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _iconAction(
+                key: const ValueKey('top-bar-lab-note'),
+                tooltip: noteTooltip,
+                onTap: enabled ? onOpenNotes : null,
+                icon: Icon(Icons.note_alt_outlined, size: 25, color: noteColor),
+              ),
+              Container(
+                width: 1,
+                height: 24,
+                color: const Color(
+                  0xFF475569,
+                ).withValues(alpha: enabled ? 0.7 : 0.3),
+              ),
+              _iconAction(
+                key: const ValueKey('top-bar-lab-note-mic'),
+                tooltip: micTooltip,
+                onTap: micEnabled ? onToggleMicrophone : null,
+                icon: busy
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          value: status.isPreparing
+                              ? status.downloadProgress
+                              : null,
+                          color: micColor,
+                        ),
+                      )
+                    : Icon(
+                        listening ? Icons.mic : Icons.mic_off,
+                        size: 25,
+                        color: micColor,
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _iconAction({
+    required Key key,
+    required String tooltip,
+    required VoidCallback? onTap,
+    required Widget icon,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: icon,
+          ),
+        ),
+      ),
     );
   }
 }

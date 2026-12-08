@@ -101,7 +101,7 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
 * **Single Device in the Main Views** — The Control Panel, Acquire Waveform, Data Logger, Bode Plot and AI assistants control one oscilloscope at a time. Macro playback can open additional VXI-11 connections to other SCPI devices through device handles ([7.5.1 Connection](#751-connection)); those connections belong to the macro and are not available to the main views. The signal generator is a separate serial device.
 * **No Data Streaming** — The application uses request-response SCPI communication. Continuous high-speed data streaming (e.g., at the full sample rate) is not supported.
 * **Macro Playback** — Macro playback uses its own connection object, separate from the main view's connection. Over VXI-11 it opens an independent TCP connection; over USB the application shares one USBTMC device handle per process. A macro can use VXI-11 (`connect("IP")`), USBTMC (`connect(usb)`) or additional VXI-11 device handles. During playback, most UI functions are disabled. The Control Panel, Acquire Waveform, Data Logger, and AI Chat cannot be used concurrently with macro playback.
-* **Waveform Transfer and Downsampling** — The application transfers a sparsely sampled record, not the full acquisition memory. The transfer is capped at 250,000 points per channel over VXI-11 and USB on Windows, and at 100,000 points per channel over USB on Linux (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)). For display, the first 8 transferred samples are removed and every second remaining sample is used. CSV exports contain these displayed points with their actual sample timestamps; automatic measurements and the spectrum use the transferred record before this display decimation.
+* **Waveform Transfer and Downsampling** — By default the application transfers a sparsely sampled record, not the full acquisition memory. The transfer is capped at 250,000 points per channel over VXI-11 and USB on Windows, and at 100,000 points per channel over USB on Linux (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)). Enable the **Full memory** switch in the **Acquire Setup** popup of the Wave Tools panel to read the complete acquisition memory instead. For display, the first 8 transferred samples are removed and every second remaining sample is used. CSV exports contain the full transferred record before this display decimation; the file header states the sparsing factor and warns when the scope sparsed the transfer. Automatic measurements and the spectrum also use the transferred record.
 
 ---
 
@@ -146,6 +146,10 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
 * **AI Chat** (sparkle icon)
   * Shows/hides [AI Chat](#42-ai-chat-interface) interface
   * The button shows only its icon and names the panel in its tooltip
+
+* **Lab Notes** (note and microphone icons in one frame)
+  * The note icon opens the Markdown editor; it turns blue while a note with content is loaded
+  * The microphone icon dictates text into the active note; see [Lab notes](#lab-notes) below
 
 * **Help**
   * Opens the [Help panel](#23-help-panel) with this documentation
@@ -262,7 +266,7 @@ The following table shows which files each save action writes:
 The Data Logger always writes its live recording to `logger/csv/` while it runs; the table lists only the files created by an explicit **Save** action.
 
 CSV files contain plain-text numerical values for spreadsheets and analysis tools.  
-Waveform CSV files contain the displayed, downsampled points, not the full oscilloscope acquisition memory  
+Waveform CSV files contain every transferred point, not only the display-decimated points, and warn when the scope sparsed the transfer  
 ([8.7 Saving Waveform Data](#87-saving-waveform-data)).  
 Data Logger CSV files contain the recorded measurement samples and identify whether the recording completed.
 
@@ -1095,6 +1099,8 @@ This is a full text editor with line numbers, designed for writing and modifying
 
 * Full keyboard editing support.
 * Unsaved changes are indicated by a `*` after the file name in the header.
+* When the app closes with unsaved macro or lab-note changes, a single dialog lists every unsaved item and offers
+  **Save**, **Exit without saving** and **Cancel**.
 
 #### Keyboard Shortcuts
 
@@ -1646,6 +1652,18 @@ The waveform display supports cursor measurements, zoom and pan controls, [refer
 
 The transfer cap does not depend on the oscilloscope model. The 100,000-point cap is applied to USB mode on Linux for every supported model; it exists because the SDS1x04X-E USBTMC firmware only tolerates short read requests, and a deep-memory transfer in small chunks would take minutes. On every transport the application asks the oscilloscope to send every n-th acquisition sample (`WFSU SP`), so the whole display span is covered with the allowed number of points. The transfer is therefore sparse, not truncated. See [8.7 Saving Waveform Data](#87-saving-waveform-data) for the relationship between transferred points, displayed points and CSV data.
 
+**Full memory:** The point limits above keep the regular capture fast.  
+Enable **Full memory** in the **Acquire Setup** popup of the [Wave Tools](#83-wave-tools-panel) panel to read the complete acquisition memory instead.  
+The switch stays set until you turn it off and it only affects captures started with the **Waveform** button;  
+automatic refreshes and the timebase step buttons keep the regular transfer.  
+A deep record takes several seconds to arrive.  
+The main area shows a progress bar with the transferred point count and the estimated remaining time;  
+**Cancel** stops the transfer, discards the partial data and restores the trigger mode.  
+After the transfer the chart is decimated to about 200,000 points per channel so it stays responsive,  
+while the measurements, the spectrum and the CSV export use the complete record.  
+Over USB a full-memory transfer is much slower and **Cancel** takes effect between channels, because a running USB data block cannot be stopped safely.  
+A full record makes the CSV export very large; see [8.7 Saving Waveform Data](#87-saving-waveform-data).
+
 ### 8.2 Channel Selection
 
 Channel visibility can be toggled in two places:
@@ -1683,6 +1701,111 @@ The per-channel vertical settings (V/div and offset) are shown on each channel c
 * **Math** — **Math Setup** opens the Math popup, and the M1–M4 chips show or hide the computed traces; see [8.10 Math Traces](#810-math-traces).
 * **Histogram** — **Show histogram** overlays the amplitude histogram on the right edge of the time-domain chart, with source, bins, window and Gaussian-fit controls; see [8.11 Histogram](#811-histogram).
 * **Reference** — **Load Reference**, **Use Current as Reference**, **Reset Offset** and **Difference**; see [8.6 Reference Waveforms](#86-reference-waveforms) and [8.8 Measurements, Difference and Mask](#88-measurements-difference-and-mask).
+* **Trigger** — **Trigger Setup** opens the same trigger popup as the Digital Panel; see [9.5 Trigger Setup Panel](#95-trigger-setup-panel).
+* **Acquisition** — **Acquire Setup** opens the popup for mode, average count, memory depth, interpolation and the **Full memory** switch; the switch enables the complete-memory transfer (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)); see [Acquisition settings](#acquisition-settings) below.
+* **Markers** — The **Markers** section places up to four named time markers in the time-domain chart; see [Named markers](#named-markers) below.
+* **Channel Setup** — opens the native channel settings for coupling, probe, bandwidth limit, invert, unit, skew and fine V/div; see [Channel settings](#channel-settings) below.
+
+#### Acquisition settings
+
+Open **Acquire Setup** in the Acquisition section of the Wave Tools panel. The dialog reads the current settings  
+from the oscilloscope and shows the effective memory depth and record length of the last acquisition. The mode,  
+average count, memory depth and interpolation belong to the oscilloscope; the app does not store a separate copy.  
+The **Full memory** switch at the bottom is an app-side setting for explicit Waveform captures and is remembered  
+across restarts.
+
+**Mode**
+
+| Mode | Use it for | Keep in mind |
+| --- | --- | --- |
+| **Normal** | General measurements, unknown signals | Short spikes can be missed |
+| **Average** | Clean, repetitive, noisy signals | Stable trigger needed; single events vanish |
+| **Peak Detect** | Narrow glitches at slow timebases | Wider, noisier trace; coarser shape |
+| **High-Res (Eres)** | Noisy low-frequency signals, single shots | Low-pass effect; reduced bandwidth |
+
+**Average count** is available in Average mode. Higher counts reduce random noise further: 16 averages reduce it  
+to about one quarter, 256 averages to about one sixteenth. The trade-off is a slower response to signal changes.
+
+**Memory depth** sets the maximum number of samples per acquisition. With one active channel per ADC pair the  
+choices are 14K, 140K, 1.4M and 14M; with two active channels in a pair they are 7K, 70K, 700K and 7M.  
+The effective memory depth below the fields follows the current timebase and can be lower than the selected  
+maximum: memory depth = sample rate × time window. A long time window at a high sample rate needs a large depth;  
+a short window uses only the required samples. More depth means longer transfers and more processing.
+
+**Interpolation** changes only the display, not the acquired samples. **Linear** connects the samples with straight  
+lines and is the honest choice for edges and measurements. **Sin(x)/x** draws smooth, band-limited curves and is  
+useful when the sample rate is at least three to five times the system bandwidth; it can show ringing or overshoot  
+on fast edges.
+
+If the acquisition is stopped, applying the settings briefly starts it and then restores the stopped state.  
+A mode that is not the mode selected on the oscilloscope's own front panel can return to that panel mode when the  
+acquisition is stopped manually; open **Acquire Setup** again and apply the mode if needed.
+
+#### Channel settings
+
+Open **Channel Setup** below the channel chips in the Wave Tools panel. Select the channel and adjust its input  
+settings; the dialog reads the current state from the oscilloscope and verifies every change.
+
+* **Coupling** — DC passes all components, AC blocks the DC component and GND disconnects the input.
+* **Probe attenuation** — match the probe (0.1X to 10000X). The setting scales the displayed V/div, the measurements  
+  and the trigger level; it does not change the input sensitivity.
+* **20 MHz bandwidth limit** — reduces high-frequency noise and shows a B in the scope's channel label.
+* **Invert** — flips the displayed waveform and the values of measurements and math functions. The waveform data  
+  transferred to the app is inverted as well.
+* **Unit** — V or A. Current mode changes the scope's measurement and scale units; the app's analysis and report  
+  labels still assume volts, so verify the unit on the oscilloscope display.
+* **Skew** — shifts the channel by up to ±100 ns to compensate for different cable or probe delays.
+* **V/div** — accepts fine values between 500 µV/div and 10 V/div, not only the 1-2-5 steps.
+
+Apply writes the settings and reads them back. The fields then show the values stored in the oscilloscope, which can  
+differ slightly from the requested values because the scope quantizes skew and V/div.
+
+#### Named markers
+
+The **Markers** section of the Wave Tools panel places up to four named time markers in the time-domain chart.
+Each marker is an amber dashed vertical line with a small triangle and a label that shows its name and the time.
+
+* **Add** — After a waveform is acquired, the **Add** button opens a dialog for the marker name and time. With X cursors  
+  enabled it starts at X cursor 1, otherwise at the trigger position; it is placed beside nearby markers so the lines do  
+  not overlap. A marker without a name is shown as `M1`, `M2` and so on. The time is entered in ns, µs, ms or s and is  
+  relative to the trigger event, like the X cursors (see [X Cursors (Time)](#x-cursors-time)).
+* **Move** — Grab the triangle or the upper end of a marker line with the mouse and drag it sideways; the marker and  
+  the `Δ` values follow the pointer.
+* **Delta** — The chart shows the time difference to the previous marker as `Δ`.
+* **Delete** — Right-click a marker line or its triangle and choose **Delete marker** to remove it.
+
+Markers keep their absolute time when a new waveform is acquired. A marker outside the visible time range is hidden  
+until you pan or zoom to it. The [PDF report](#87-saving-waveform-data) lists all markers with their times and deltas.
+
+#### Lab notes
+
+The **Lab Notes** button in the top bar, directly left of **Help**, attaches a free-form Markdown note to the current
+measurement. It shows a note icon and a microphone icon in one frame.
+
+* **Note icon** — Opens the editor. The icon is blue while a note with content is loaded; otherwise it uses the same  
+  grey as the other top-bar icons.
+* **Microphone icon** — Starts the dictation into the active note. When you finish speaking, about one second of  
+  silence ends the utterance: the microphone switches itself off, the crossed-out icon shows the inactive state, and  
+  the text is inserted. You can also switch the microphone off manually.
+* **Inserting dictated text** — When the microphone switches off, the date and time of the start of the dictation  
+  are inserted on their own line, followed by the spoken text. Existing note content is kept and the dictated block is  
+  appended as a new paragraph. If no note is active, the dictation creates a new one. Each dictation therefore adds  
+  its own timestamped block.
+* **Markdown** — Headings (`#`), lists (`-` or `1.`), bold, italic, inline code, code blocks and quotes are supported.  
+  The **Preview** switch renders the note while you type.
+* **Save and load** — Enter a file name and click **Save** to write the note to `waveform/notes/` as a `.md` file.  
+  **Load...** lets you pick and edit a saved note. Saving under an existing name replaces that file. Each entry in the
+  load dialog has a delete icon; confirm with **Delete** to remove the file, or **Cancel** to keep it.
+* **Clear and close** — **Clear** empties the editor; **Close** applies the current text to the measurement.
+* **Unsaved note on exit** — If the app is closed while the note contains text that was not saved to a file, the  
+  unsaved-changes dialog lists it together with an unsaved macro. **Save** writes the note before closing,  
+  **Exit without saving** closes the app and discards it, **Cancel** keeps the app open.
+* **AI assistant** — Once a note is loaded or created, ask the Waveform AI to read it, summarize it or add a passage.
+  Additions are appended to the note text; save the note afterwards to write them to the file.
+
+The note belongs to the current measurement and is written into the [PDF report](#87-saving-waveform-data) when the report
+is saved, even if the note was not saved as a file. A new acquisition does not delete the note; clear it or load another one
+when you start a new measurement.
 
 ### 8.4 Cursor Measurements
 
@@ -1761,22 +1884,32 @@ The PDF is saved to the `waveform/reports/` subdirectory and contains:
 * An image of the waveform chart as it is currently displayed.
 * The automatic measurements described in [8.8 Measurements, Difference and Mask](#88-measurements-difference-and-mask) and the device parameters (timebase, trigger delay, sample rate) included in the report.
 * The reference comparison and mask-test result when available.
+* The named markers with their times and deltas when any are set.
+* The Markdown lab note when one is set; see [Lab notes](#lab-notes).
 * Spectrum analysis for each acquired channel; see [8.9 Spectrum Analysis](#89-spectrum-analysis).
 
 #### CSV Export
 
-A CSV file containing the displayed waveform points is saved alongside the report to the `waveform/csv/` subdirectory.  
+A CSV file containing **every transferred point** is saved alongside the report to the `waveform/csv/` subdirectory. The file is built from the raw
+acquisition bytes before the display decimation, so it also contains the first eight samples that the chart drops and the points that the display
+keeps only every second sample.  
 The CSV format is:
 
 ```
 # SDS-Remote Waveform Data
-# Format Version: 2
-# Time axis: sample time
+# Format Version: 3
+# Time axis: sample time (all transferred points)
+# Source: full transferred record
 # Saved: <timestamp>
 # Device: <device name or IP>
 # Timebase: <value> s/div
 # Trigger Delay: <value> s
+# Trigger Position: <sample index>
 # Sample Rate: <value> Sa/s
+# Transfer Sparsing: <factor>
+# Effective Sample Rate: <value> Sa/s
+# Transferred Points: <count>
+# WARNING: ... (only when the transfer was sparsed)
 # CH1 V/div: <value> V
 # CH1 Offset: <value> V
 # CH2 V/div: <value> V
@@ -1803,7 +1936,14 @@ Time (s),CH1 (V),CH2 (V),CH3 (V),CH4 (V)
 ...
 ```
 
-Time values are the actual sample timestamps of the exported (downsampled) points, normalized so the first row starts at 0. The interval therefore reflects the real sample spacing of the displayed waveform and is not necessarily `1 / Sample Rate`. `# Sample Rate` is the oscilloscope's acquisition sample rate (`SARA?`); when the transfer is sparsely sampled, the exported time step is larger than `1 / Sample Rate`, so use the Time column. Channel columns are empty when a channel was not acquired.
+Time values are the actual timestamps of all transferred points, normalized so the first row starts at 0. The interval is `Transfer Sparsing / Sample Rate`;
+when the scope sparsely samples the transfer, `# Effective Sample Rate` is lower than `# Sample Rate` and the header contains a `# WARNING` comment.
+The Save message is shown in orange in that case. The same full-record CSV is available as **CSV (full transferred record)** in the Export dialog and is
+written to the `waveform/exports/` subdirectory there. Channel columns are empty when a channel was not acquired.
+
+With **Full memory** enabled the CSV contains millions of rows per channel and can reach several hundred megabytes.  
+The application asks for confirmation before such a save and the Export dialog shows the expected record size;  
+writing the file can take a while and a text editor may not open it comfortably.
 
 > **Tip:** The exported CSV files can be reloaded later as reference waveforms using the **Load Reference** feature ([8.6 Reference Waveforms](#86-reference-waveforms)).
 
@@ -1813,14 +1953,14 @@ The waveform view uses different representations of one acquisition:
 
 | Stage | What it contains | Used by |
 |:------|:-----------------|:--------|
-| Acquisition memory | The oscilloscope's full record | Not transferred completely |
-| Transferred record | Every n-th acquisition sample, selected by the `WFSU SP` sparsing factor, &#10;up to the transport cap (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)) | Automatic measurements, spectrum, conversion to display data |
-| Display data | The first 8 transferred samples are discarded, then every second remaining sample is kept | Waveform chart, cursor measurements, CSV and PWL/WAV/VCD exports |
-| CSV file | The display data with its real sample timestamps, normalized so the first row starts at 0 | Reloading as a reference waveform, spreadsheet analysis |
+| Acquisition memory | The oscilloscope's full record | Transferred completely with **Full memory**, otherwise sparsed |
+| Transferred record | Every n-th acquisition sample, selected by the `WFSU SP` sparsing factor, &#10;up to the transport cap (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)) | Automatic measurements, spectrum, conversion to display data, CSV export |
+| Display data | The first 8 transferred samples are discarded, then every second remaining sample is kept | Waveform chart, cursor measurements, PWL/WAV/VCD exports, clipboard text |
+| CSV file | All transferred points from the raw acquisition, with their real timestamps and the sparsing metadata | Save/CSV export, reloading as a reference waveform, spreadsheet analysis |
 
-**Raw acquisition data** is the oscilloscope's full acquisition memory. **Transferred data** is the sparsely sampled record the application requests from it; it is already reduced. **Downsampled data** in this manual means the display data: the transferred record after the leading-sample removal and the 2:1 decimation. Neither the chart nor the CSV contains the raw acquisition memory or the complete transferred record; the CSV file contains the downsampled points shown in the chart. With the 250,000-point transfer cap the chart and CSV carry at most about 125,000 points; with the 100,000-point USB/Linux cap they carry at most about 50,000 points.
+**Raw acquisition data** is the oscilloscope's full acquisition memory. **Transferred data** is the sparsely sampled record the application requests from it; it is already reduced. **Downsampled data** in this manual means the display data: the transferred record after the leading-sample removal and the 2:1 decimation. The chart uses the downsampled data; the CSV file contains the full transferred record from the raw bytes, including the leading samples and the points that the display skips. Neither contains the raw acquisition memory. With the 250,000-point transfer cap the chart carries at most about 125,000 points and the CSV up to 250,000; with the 100,000-point USB/Linux cap these are about 50,000 and 100,000 points.
 
-Automatic measurements and the spectrum are computed from the transferred record before the display decimation; the chart and the CSV use the decimated display points.
+Automatic measurements and the spectrum are computed from the transferred record before the display decimation; the chart uses the decimated display points and the CSV the full transferred record.
 
 #### Filename Prefix
 
@@ -1853,6 +1993,20 @@ The **PWM** toggle switches the cards to the PWM/signal-integrity view:
 * Rising/falling edge counts, 10–90 % rise/fall times, overshoot and undershoot.
 
 For non-periodic signals (flatline, noise or an unstable period) the PWM values stay empty instead of showing invented numbers.
+
+#### Area, Cycle Metrics and Measurement Gate
+
+* **Area** is the signed integral of the voltage over time in volt-seconds. **Details** adds the positive and negative parts
+  (+Area, −Area), the mean voltage, RMS and area of one cycle, and the cycle area averaged over all complete cycles.
+* The **Gate** switch in the measurement panel header, next to the **Frequency-Analysis** button, limits the analysis to a
+  horizontal slice of the record. The chart shows the active window as a shaded band between two dashed blue lines; drag
+  either line directly in the chart to move that edge. The percentage above each line shows the boundary position within the
+  record. All values of the current acquisition, including area, cycles and phase, are recalculated for the selected slice.
+  The stored acquisition history keeps the values it was captured with.
+* **Phase / Delay** appears when at least two channels carry a periodic signal. The reference is the trigger source, or the
+  first enabled channel when the trigger source is not an analog channel. Each other channel shows its phase in degrees and its
+  delay in time; a positive delay means the channel arrives after the reference. Both values follow the measurement gate.
+* The measurement CSV export and the PDF report contain the area, cycle, phase and delay columns.
 
 #### Measurement Explanations
 
@@ -1890,6 +2044,8 @@ A reference can define a tolerance band:
 * Enable **Mask** in the measurement panel. A reference must be loaded or captured first.
 * **Tolerance** is set either as a percentage of the reference Vpp or in volts. **Time** adds an optional horizontal tolerance; `off` disables it.
 * The band is drawn as a semi-transparent area; violating live points are marked in red.
+* The mask belongs to the reference: switching the reference off with the [**REF** toggle](#86-reference-waveforms) also
+  hides the band and the violation markers. The mask settings are kept.
 * The result banner shows **PASS**, or **FAIL** with the number of violations, the first and last violation time and the maximum deviation in volts.
 * Live points outside the reference range are skipped, so missing reference data does not create false violations.
 * The mask test evaluates the current acquisition. Continuous monitoring is not part of this feature.
@@ -1904,7 +2060,8 @@ The waveform analysis area is switched with the **Time domain** and **Spectrum**
 
 1. Acquire a waveform (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)). Every channel that carries transferred data is analyzed.
 2. Click **Spectrum** in the Wave Tools panel. A progress indicator is shown while the spectrum is computed.
-3. A new acquisition invalidates the cached spectrum and recomputes it automatically while the Spectrum view is active.
+3. A new acquisition invalidates the cached spectrum and recomputes it automatically while the Spectrum view is active. With an averaging or hold mode,
+   the new spectrum is combined with the traces accumulated from the previous acquisitions.
 
 If the acquisition contains fewer than 20 usable samples, or every measured periodic channel shows fewer than 20 full periods, the **Spectrum** button is disabled and no FFT values are shown.
 
@@ -1915,6 +2072,9 @@ If the acquisition contains fewer than 20 usable samples, or every measured peri
 | **Channel** | **All channels** overlays every acquired trace; selecting CH1–CH4 shows only that channel. &#10;The selection also determines whose peak markers, metric cards and peak table are shown. |
 | **Window** | Window function applied before the FFT: Rectangular, Hann (default), Hamming, Blackman-Harris or Flat-top.  &#10;The window fixes the trade-off between frequency resolution and leakage;  &#10;selecting Rectangular shows a leakage warning because it is only suitable for coherently sampled signals. |
 | **FFT size** | `Auto` or an explicit upper bound (4096 to 1,048,576 points). The actual size is always the largest power of two that fits the available samples. |
+| **Welch** | Averages the power spectra of overlapping segments from the current record (50 % overlap). &#10;With `Auto` FFT size the segment size is a quarter of the record, so several segments fit;  &#10;an explicit FFT size is used unchanged. |
+| **Trace** | **Off** replaces the trace on every computation. &#10;**Average**, **Peak hold** and **Min hold** combine repeated computations; the info line shows the number of contributing acquisitions. &#10;The accumulation is cleared by **Reset**, by a settings change and when a screenshot or digital acquisition replaces the waveform. |
+| **Reset** | Clears the accumulated average/hold trace and starts it again from the current acquisition. &#10;The button is shown while an averaging mode is active. |
 | **Unit** | Level unit of the chart and peaks: **dBFS** (dB relative to the channel full scale derived from V/div), **dBV**, **dBm** into 50 Ω, **dBm/Hz** (power spectral density into 50 Ω) or **dB(V²/Hz)** (power spectral density relative to 1 V²/Hz). PSD levels divide the one-sided bin power by the FFT bin width, so the window's equivalent noise bandwidth is included. |
 | **Peak markers** | Number of automatic peak markers (3, 5 or 10). Markers are labeled 1…n; marker 1 is the fundamental. |
 | **Logarithmic** | Switches the frequency axis between linear and logarithmic. In logarithmic mode the DC bin is omitted. |
@@ -1936,7 +2096,7 @@ The frequency axis can be stretched horizontally to make closely spaced peaks an
 * With **All channels** selected, the chart overlays one color-coded trace per acquired channel; selecting a single channel limits the chart to that trace. In **All channels** mode the peak markers of every displayed channel are drawn; the metric cards and the peak table still describe the channel selected in the **Channel** drop-down.
 * The vertical range starts at the highest level rounded up to the next 10 dB and spans up to 120 dB (140 dB for the PSD units); for PSD units the floor extends further down to show low noise densities.
 * Peak markers are drawn as vertical lines with a dot and a `n  frequency` label at the peak level.
-* The info line below the controls shows channel, FFT size, sample rate, frequency resolution, the assumed full scale and the active window; with a PSD unit it also shows the window's equivalent noise bandwidth (ENBW).
+* The info line below the controls shows channel, FFT size, sample rate, frequency resolution, the assumed full scale and the active window; with a PSD unit it also shows the window's equivalent noise bandwidth (ENBW). With **Welch** it shows the number of averaged segments, and with an averaging mode the number of contributing acquisitions.
 
 #### Cursors
 
@@ -2218,7 +2378,7 @@ The sidebar contains the instrument settings, in the same order as the controls.
 
 ### 9.5 Trigger Setup Panel
 
-The **Trigger Setup Panel** configures the oscilloscope trigger from SDS-Remote. It is the counterpart of the scope's front-panel *Trigger* menu: instead of navigating the on-screen menu, the trigger type, source, level and condition are edited in a dialog and written over SCPI. **Edge**, **Pattern** and **Serial** triggers are supported.
+The **Trigger Setup Panel** configures the oscilloscope trigger from SDS-Remote. It is the counterpart of the scope's front-panel *Trigger* menu: instead of navigating the on-screen menu, the trigger type, source, level and condition are edited in a dialog and written over SCPI. **Edge**, **Pattern** and **Serial** triggers are supported, plus the advanced types **Pulse**, **Slope**, **Interval**, **Runt**, **Dropout**, **Video** and **Window**.
 
 Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar) with **Setup**. The controls are available while the oscilloscope is online and no acquisition is running.
 
@@ -2251,6 +2411,27 @@ Open it from the **Trigger** group in the [Digital sidebar](#94-digital-sidebar)
 * Digital sources are written with a threshold token because the firmware requires one; for digital lines the value is ignored and the global logic threshold applies.
 * **Enable Decode** (in the **Trigger** group, right of the type buttons) — applies the edited trigger first, copies the applied serial trigger configuration to decode bus 1 of the instrument (`DCPA B1`, `DCPA TR_TO_DC`) and switches the scope's native serial decode on (`DCST ON`). The firmware has no working SCPI command for the decode display: switch it on once in the scope's Decode menu (**Display On**), then it persists. This is the oscilloscope's own decode display, separate from the application decode in [9.6 Protocol Decoding](#96-protocol-decoding).
 * The instrument cannot report which serial bus is active; check the front panel if the trigger does not fire.
+
+**Advanced triggers**
+
+* **Advanced…** (in the **Trigger** group, right of the type buttons) opens a dialog for the native pulse, slope, interval, runt, dropout,
+  video and window triggers. The normal Edge/Pattern/Serial groups cannot represent these types; when one is active they show a note and
+  the advanced dialog edits it.
+* **Type** — **Slope** (slew rate), **Pulse** (width), **Interval** (time between edges), **Runt** (pulse that crosses only one level),
+  **Dropout** (no edge within a time), **Video** (sync pulse) or **Window** (signal stays inside or outside a voltage band).
+* **Source** — CH1–CH4, EX or EX5. The video trigger needs an analog channel.
+* **Mode** and **Coupling** work like the edge trigger. **Slope / polarity** selects rising or falling edges; for pulse and runt it
+  decides whether positive or negative pulses are counted.
+* **Condition** — **<**, **>**, **Within** or **Outside**, with one time for the first two and a lower/upper time for the last two.
+  Times from 2 ns to 4.2 s are entered with a unit selector (ns, µs, ms or s).
+* **Levels** — pulse, interval and dropout use one level; slope and runt use a **High level** and a **Low level**, and the high level
+  must be above the low level. A window trigger uses a **Center** level and a **Height**.
+* **Video** — choose the standard (NTSC, PAL, 720P/50, 720P/60, 1080I/50, 1080I/60, 1080P/50, 1080P/60 or CUST) and either
+  **Any line** or a specific **Line** and **Field**. Level, slope and coupling are not used for video.
+* **Apply** writes the settings and reads them back. The scope rounds times and levels to its own grid, so the displayed values can
+  differ slightly from the entered ones. **Refresh** reads the current advanced trigger again; **Close** leaves the scope unchanged.
+* The advanced trigger is not shown in the Edge/Pattern/Serial groups. Open **Advanced…** again to read or change it; choosing Edge,
+  Pattern or Serial in the panel replaces it.
 
 **Limitations**
 
@@ -2306,6 +2487,17 @@ not the receiver address. The bus has two states: **dominant** (logic 0, differe
 **recessive** (logic 1, no differential voltage, the idle state). A frame starts with a dominant start-of-frame bit, followed by the
 arbitration and control fields, 0 to 8 data bytes and the CRC field; it ends with the acknowledge field and the end of frame.
 Bit stuffing inserts one opposite bit after five equal bits so the receivers stay synchronised with the transmitter.
+
+**Search and export**
+
+* The **Search** field filters the decoded elements without re-decoding. Every word must occur in the label, the decimal or hexadecimal value,
+  a printable ASCII rendering or a frame field. Examples: `0x50`, `ack=false`, `crcOk=true`, `transaction=0`, a UART character such as `H`,
+  or a CAN identifier such as `0x123`. Matching elements are highlighted in yellow in the decode strip and the number after the field shows the hit count.
+* **CSV**, **Hex dump** and **State table** write the decoded data to `<app working dir>/digital/exports/`. While a search is active only the
+  matching elements are exported, and the file name contains `matches`.
+* The CSV and state table keep one row per element with start, end and duration timestamps, label, decimal and hex value, bit count and all
+  protocol frame fields. The hex dump groups elements of one transaction, transfer or frame on a line and shows the payload bytes with their
+  printable ASCII. CAN lines print the payload list from the frame metadata.
 
 **Wiring and thresholds**
 
@@ -3445,6 +3637,7 @@ The directory is OS specific:
 | `screenshots/<panel>` | PNG screenshots taken with the screenshot hotkey (`control`, `waveform`, `digital`, `logger`, `bode`) |
 | `waveform/csv` | Waveform CSV data |
 | `waveform/reports` | Waveform PDF measurement reports |
+| `waveform/notes` | Saved Markdown lab notes of waveform measurements |
 | `waveform/exports` | Waveform export files (PWL, WAV, VCD) |
 | `logger/reports` | Data Logger reports |
 | `logger/csv` | Data Logger CSV data |
@@ -3501,8 +3694,27 @@ The directory is OS specific:
 * **Screen Capture**: BMP (device) → PNG (application) → PDF report (Control Panel save)
 * **Waveform Data**: Binary → voltage/time values
 * **[Device Profiles](#5-device-profiles)**: SCPI XML → .lss files
-* **Other Export Formats**: PNG (Timelapse), CSV (Waveform — displayed points; [Data Logger](#6-data-logger) — recorded samples; Bode Plot — sweep points), PDF (Waveform, [Data Logger](#6-data-logger), Bode Plot, [Control Panel](#10-control-panel)), PWL/WAV/VCD (Waveform Export)
+* **Other Export Formats**: PNG (Timelapse), CSV (Waveform — all transferred points; [Data Logger](#6-data-logger) — recorded samples;
+  Bode Plot — sweep points), PDF (Waveform, [Data Logger](#6-data-logger), Bode Plot, [Control Panel](#10-control-panel)),
+  PWL/WAV/VCD (Waveform Export)
 * **Macro Files**: Plain text `.m` files with one command per line
+
+### SCPI Console
+
+The terminal icon in the top bar opens the **SCPI Console**. It is available while the oscilloscope is online and no macro is playing. The console is
+an expert tool: commands go directly to the instrument and can change settings, stop an acquisition or interfere with a running measurement.
+
+* **Expert mode** must be switched on before the input accepts a command. The amber banner explains the risk and states that commands from AI answers are
+  never executed automatically.
+* A command ending in `?` is sent as a query and its response is shown below the input; every other command is written to the instrument.
+  **Enter** sends the current command.
+* **Traffic** captures every low-level SCPI write, read, binary transfer and error of the application, not only the console commands. Entries carry a
+  timestamp, direction (`>>` sent, `<<` received, `!!` error), duration and a shortened payload. The capture keeps the last 2000 entries.
+* **History** lists the last 50 commands entered in the console; selecting one fills the input.
+* **Read errors** drains the instrument error queue by querying `SYST:ERR?` until it reports no error and shows all returned entries.
+* **Save log** writes the current traffic capture to `scpi/` as a text file. **Clear** empties the capture.
+* The console does not record its commands into the Macro Recorder and does not refresh the waveform view automatically. Use **Refresh** or acquire again
+  after commands that change the acquisition or display settings.
 
 ---
 

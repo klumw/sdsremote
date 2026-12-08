@@ -94,6 +94,9 @@ extension _HomeDigitalView on _OsciHomePageState {
                         markerDistanceFraction: _digitalMarkerDistanceFraction,
                         channelLabels: _digitalChannelLabels,
                         decodeResult: controller.activeProtocolDecode,
+                        decodeHighlightIndices:
+                            _digitalDecodeSearch?.indices.toSet() ??
+                            const <int>{},
                         onMarkerMoved: _moveDigitalMarker,
                         onMarkerDeleted: _deleteDigitalMarker,
                         onMarkerDistanceMoved:
@@ -759,6 +762,7 @@ extension _HomeDigitalView on _OsciHomePageState {
   void _refreshDigitalProtocolView() {
     if (!mounted || !_digitalController.hasAnyTrace) return;
     _digitalController.refreshProtocolView();
+    _refreshDigitalDecodeSearch();
     _setState(() {});
   }
 
@@ -778,6 +782,7 @@ extension _HomeDigitalView on _OsciHomePageState {
       },
       minConfidence: 0.0,
     );
+    _refreshDigitalDecodeSearch();
     _setState(() {});
   }
 

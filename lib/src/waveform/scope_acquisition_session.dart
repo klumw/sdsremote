@@ -170,7 +170,9 @@ class ScopeAcquisitionSession {
   Future<void> restoreTransferSetup(String? saved) async {
     if (saved == null || saved.isEmpty) return;
     try {
-      await instr.writeString(saved);
+      // The firmware accepts WFSU but queues a spurious -108; the transport
+      // helper drains it so the message does not pile up in the error queue.
+      await instr.writeWaveformTransferSetup(saved);
     } catch (e) {
       AppLogger().warning('Failed to restore waveform transfer setup: $e');
     }

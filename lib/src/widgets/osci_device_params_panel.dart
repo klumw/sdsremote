@@ -4,6 +4,7 @@ import '../waveform/waveform_compare.dart';
 import '../waveform/waveform_models.dart';
 import '../waveform/histogram.dart';
 import 'ai_assistant_button.dart';
+import '../waveform/waveform_marker.dart';
 import 'section_frame.dart';
 import 'trigger_controls.dart';
 import 'zoom_section.dart';
@@ -20,6 +21,28 @@ class DeviceParametersPanel extends StatefulWidget {
   final int channelCount;
 
   final bool isOnline;
+
+  /// Compact summary of the current acquisition settings, if known.
+  final String? acquisitionSummary;
+
+  /// Opens the native acquisition-settings dialog.
+  final VoidCallback? onOpenAcquisitionSettings;
+
+  /// Opens the native channel-settings dialog.
+  final VoidCallback? onOpenChannelSettings;
+
+  /// Opens the trigger setup popup shared with the Digital Panel.
+  final VoidCallback? onOpenTriggerSetup;
+
+  /// Named time markers of the analog plot.
+  final List<WaveformMarker> markers;
+
+  /// Add/edit/delete actions for the analog markers. Null hides the section.
+  final VoidCallback? onAddMarker;
+  final void Function(int index)? onEditMarker;
+  final void Function(int index)? onDeleteMarker;
+  final VoidCallback? onClearMarkers;
+
   final bool cursorsXEnabled;
   final bool cursorsYEnabled;
 
@@ -95,6 +118,15 @@ class DeviceParametersPanel extends StatefulWidget {
     this.ch4Enabled = false,
     this.channelCount = 2,
     required this.isOnline,
+    this.acquisitionSummary,
+    this.onOpenAcquisitionSettings,
+    this.onOpenChannelSettings,
+    this.onOpenTriggerSetup,
+    this.markers = const <WaveformMarker>[],
+    this.onAddMarker,
+    this.onEditMarker,
+    this.onDeleteMarker,
+    this.onClearMarkers,
     this.cursorsXEnabled = false,
     this.cursorsYEnabled = false,
     this.zoomFactor = 1.0,
@@ -210,12 +242,14 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                               label: "CH1",
                               enabled: ch1Enabled,
                               activeColor: waveformChannelColors[0],
+                              tooltip: 'Show or hide CH1.',
                             ),
                             const SizedBox(width: 4),
                             _buildChannelStatus(
                               label: "CH2",
                               enabled: ch2Enabled,
                               activeColor: waveformChannelColors[1],
+                              tooltip: 'Show or hide CH2.',
                             ),
                             if (refLabel != null) ...[
                               const SizedBox(width: 4),
@@ -223,6 +257,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                                 label: refLabel,
                                 enabled: refVisible,
                                 activeColor: Colors.white54,
+                                tooltip: 'Show or hide the reference waveform.',
                                 onTap: onRefToggled != null
                                     ? () => onRefToggled(!refVisible)
                                     : null,
@@ -239,14 +274,27 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                                 label: "CH3",
                                 enabled: ch3Enabled,
                                 activeColor: waveformChannelColors[2],
+                                tooltip: 'Show or hide CH3.',
                               ),
                               const SizedBox(width: 4),
                               _buildChannelStatus(
                                 label: "CH4",
                                 enabled: ch4Enabled,
                                 activeColor: waveformChannelColors[3],
+                                tooltip: 'Show or hide CH4.',
                               ),
                             ],
+                          ),
+                        ],
+                        if (widget.onOpenChannelSettings != null) ...[
+                          const SizedBox(height: 8),
+                          _buildActionRow(
+                            icon: Icons.settings_input_component,
+                            label: 'Channel Setup',
+                            tooltip:
+                                'Set coupling, probe, bandwidth, invert, '
+                                'unit and skew.',
+                            onTap: widget.onOpenChannelSettings,
                           ),
                         ],
                       ],
@@ -263,6 +311,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                           child: _buildViewModeButton(
                             'Time domain',
                             selected: widget.timeDomainSelected,
+                            tooltip: 'Show the waveform over time.',
                             onPressed: widget.onTimeDomainPressed,
                           ),
                         ),
@@ -272,6 +321,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                             'Spectrum',
                             selected: widget.spectrumSelected,
                             enabled: widget.spectrumAvailable,
+                            tooltip: 'Show the frequency spectrum.',
                             onPressed: widget.onSpectrumPressed,
                           ),
                         ),
@@ -280,12 +330,25 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                   ),
                   const SizedBox(height: 16),
                   const Divider(color: Color(0xFF475569), height: 24),
+                  if (widget.onOpenTriggerSetup != null) ...[
+                    _buildTriggerSection(),
+                    const SizedBox(height: 16),
+                    const Divider(color: Color(0xFF475569), height: 24),
+                  ],
+                  _buildAcquisitionSection(),
+                  const SizedBox(height: 16),
+                  const Divider(color: Color(0xFF475569), height: 24),
                   _buildCursorsSection(
                     cursorsXEnabled,
                     cursorsYEnabled,
                     onCursorXToggled,
                     onCursorYToggled,
                   ),
+                  if (widget.onAddMarker != null) ...[
+                    const SizedBox(height: 16),
+                    const Divider(color: Color(0xFF475569), height: 24),
+                    _buildMarkersSection(),
+                  ],
                   const SizedBox(height: 16),
                   const Divider(color: Color(0xFF475569), height: 24),
                   ZoomSection(
@@ -328,9 +391,10 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
     required bool selected,
     bool enabled = true,
     VoidCallback? onPressed,
+    String? tooltip,
   }) {
     final active = enabled && selected;
-    return TextButton(
+    final button = TextButton(
       onPressed: enabled ? onPressed : null,
       style: TextButton.styleFrom(
         foregroundColor: active ? Colors.white : Colors.white54,
@@ -352,6 +416,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
       ),
     );
+    return _withTooltip(tooltip, button);
   }
 
   /// A labelled switch row, used for the cursor and reference toggles.
@@ -359,9 +424,10 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
     String label,
     bool value,
     Color activeColor,
-    ValueChanged<bool>? onChanged,
-  ) {
-    return Container(
+    ValueChanged<bool>? onChanged, {
+    String? tooltip,
+  }) {
+    final row = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: const Color(0xFF172A45).withValues(alpha: 0.3),
@@ -408,6 +474,100 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
         ],
       ),
     );
+    return _withTooltip(tooltip, row);
+  }
+
+  /// Wraps [child] in a tooltip when [message] is set.
+  Widget _withTooltip(String? message, Widget child) =>
+      message == null ? child : Tooltip(message: message, child: child);
+
+  /// Trigger setup entry point shared with the Digital Panel.
+  ///
+  /// Shows only the action row; the explanation lives in the tooltip so the
+  /// panel stays compact.
+  Widget _buildTriggerSection() {
+    return SectionFrame(
+      title: 'Trigger',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          Tooltip(
+            message:
+                'Set edge, serial, pulse, slope, interval, runt, dropout, '
+                'video and window triggers.',
+            child: _buildActionRow(
+              icon: Icons.bolt,
+              label: 'Trigger Setup',
+              onTap: widget.isOnline ? widget.onOpenTriggerSetup : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Native acquisition modes, memory depth and interpolation.
+  ///
+  /// The static explanation lives in the tooltip of the action row; the
+  /// dynamic summary stays visible once it has been read.
+  Widget _buildAcquisitionSection() {
+    final summary = widget.acquisitionSummary;
+    return SectionFrame(
+      title: 'Acquisition',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          if (summary != null) ...[
+            Text(
+              summary,
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 8),
+          ],
+          Tooltip(
+            message: 'Read and change mode, memory depth and interpolation.',
+            child: _buildActionRow(
+              icon: Icons.tune,
+              label: 'Acquire Setup',
+              onTap: widget.onOpenAcquisitionSettings,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Add action for the named time markers of the analog chart.
+  ///
+  /// The markers themselves are drawn in the chart and edited or deleted
+  /// there; the panel only offers the add action.
+  Widget _buildMarkersSection() {
+    final canAdd = widget.markers.length < analogMarkerLimit;
+    return SectionFrame(
+      title: 'Markers',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          _buildActionRow(
+            key: const ValueKey('analog-marker-add'),
+            icon: Icons.bookmark_add,
+            label: 'Add Time Marker',
+            tooltip: canAdd
+                ? 'Add a named time marker.'
+                : 'Up to four markers.',
+            onTap: canAdd ? widget.onAddMarker : null,
+          ),
+        ],
+      ),
+    );
   }
 
   /// Cursor switches, grouped in the same framed section as the reference
@@ -431,6 +591,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             cursorsXEnabled,
             Colors.cyanAccent,
             onCursorXToggled,
+            tooltip: 'Show the vertical time cursors.',
           ),
           const SizedBox(height: 8),
           _buildToggleRow(
@@ -438,6 +599,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             cursorsYEnabled,
             Colors.orangeAccent,
             onCursorYToggled,
+            tooltip: 'Show the horizontal voltage cursors.',
           ),
         ],
       ),
@@ -471,6 +633,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
           _buildActionRow(
             icon: Icons.functions,
             label: 'Math Setup',
+            tooltip: 'Configure the Math traces M1–M4.',
             onTap: widget.onOpenMath,
           ),
         ],
@@ -545,6 +708,9 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             settings.enabled,
             Colors.cyanAccent,
             (value) => update(settings.copyWith(enabled: value)),
+            tooltip:
+                'Overlay the amplitude histogram in the time-domain '
+                'chart.',
           ),
           const SizedBox(height: 6),
           TriggerDropdownRow<HistogramSource>(
@@ -580,6 +746,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             settings.gaussianFit,
             Colors.cyanAccent,
             (value) => update(settings.copyWith(gaussianFit: value)),
+            tooltip: 'Overlay a Gaussian fit on the histogram.',
           ),
           if (result != null && result.hasData) ...[
             const SizedBox(height: 6),
@@ -633,6 +800,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
               widget.refMoving,
               Colors.lightBlueAccent,
               refVisible ? widget.onRefMovingToggled : null,
+              tooltip: 'Drag the reference waveform in the plot.',
             ),
             const SizedBox(height: 4),
             if (widget.refMoving) ...[
@@ -647,6 +815,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             _buildActionRow(
               icon: Icons.restart_alt,
               label: 'Reset Offset',
+              tooltip: 'Reset the manual reference alignment.',
               onTap: refOffset.isZero ? null : widget.onRefReset,
               // Highlight the action while a manual alignment offset is active,
               // so the reset is easy to spot.
@@ -659,6 +828,9 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             widget.diffVisible,
             Colors.deepOrangeAccent,
             widget.diffAvailable ? widget.onDiffToggled : null,
+            tooltip:
+                'Show the difference between the live waveform and the '
+                'reference.',
           ),
           if (widget.diffVisible) ...[
             const SizedBox(height: 6),
@@ -668,12 +840,14 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
           _buildActionRow(
             icon: Icons.content_copy,
             label: 'Use Current as Reference',
+            tooltip: 'Use the current waveform as the reference.',
             onTap: widget.onUseCurrentAsReference,
           ),
           const SizedBox(height: 8),
           _buildActionRow(
             icon: Icons.file_open,
             label: 'Load Reference',
+            tooltip: 'Load a reference waveform from a CSV file.',
             onTap: widget.onLoadReference,
           ),
           if (widget.referenceTimingNote != null) ...[
@@ -731,15 +905,18 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
   /// overrides the icon and label colour, for example while an offset is
   /// active and the reset action needs attention.
   Widget _buildActionRow({
+    Key? key,
     required IconData icon,
     required String label,
     VoidCallback? onTap,
     Color? accentColor,
+    String? tooltip,
   }) {
     final enabled = onTap != null;
     final Color contentColor =
         accentColor ?? (enabled ? Colors.white70 : Colors.white38);
-    return Container(
+    final row = Container(
+      key: key,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: const Color(0xFF172A45).withValues(alpha: 0.3),
@@ -778,6 +955,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
         ),
       ),
     );
+    return _withTooltip(tooltip, row);
   }
 
   Widget _buildBorderedSection(Widget child) {
@@ -797,8 +975,9 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
     required bool enabled,
     required Color activeColor,
     VoidCallback? onTap,
+    String? tooltip,
   }) {
-    return _ChannelStatusButton(
+    final button = _ChannelStatusButton(
       label: label,
       enabled: enabled,
       activeColor: activeColor,
@@ -808,6 +987,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
               ? () => widget.onChannelToggle!(label)
               : null),
     );
+    return _withTooltip(tooltip, button);
   }
 
   Widget _paramRow(String label, String value) {

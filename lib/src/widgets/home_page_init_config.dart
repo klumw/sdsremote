@@ -94,6 +94,9 @@ extension _HomeInitConfig on _OsciHomePageState {
     );
     final signalGenerator = await AppPreferences.getString('siggen_device');
     final sigGenPort = await AppPreferences.getString('siggen_port');
+    final fullMemoryTransfer = await AppPreferences.getBool(
+      'waveform_full_memory',
+    );
     final digitalChannelVisibility = await AppPreferences.getString(
       'digital_channel_visibility',
     );
@@ -123,6 +126,7 @@ extension _HomeInitConfig on _OsciHomePageState {
           ? signalGenerator!
           : 'none';
       _sigGenPort = sigGenPort;
+      _acquisitionController.fullMemoryTransfer = fullMemoryTransfer ?? false;
       _screenSettings = screenSettings;
       _restoreDigitalChannelVisibility(digitalChannelVisibility);
       _restoreDigitalChannelOffsets(digitalChannelOffsets);
@@ -146,6 +150,7 @@ extension _HomeInitConfig on _OsciHomePageState {
         aiApiTokenLegacyPreferenceKey: _aiApiToken,
       'llm_model': _llmModel,
       'siggen_device': _signalGenerator,
+      'waveform_full_memory': _acquisitionController.fullMemoryTransfer,
       'digital_channel_visibility': _digitalChannelVisibilityPreference(),
       'digital_channel_offsets': _digitalChannelOffsetsPreference(),
       'digital_decode': jsonEncode(_digitalController.decodeSettings.toJson()),

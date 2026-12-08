@@ -20,6 +20,13 @@ Uint8List processScreenshot(Uint8List data) {
 /// Converts raw waveform data for a single channel into a [WaveformData].
 ///
 /// Returns `null` if any required parameter is missing or [rawData] is empty.
+///
+/// The display keeps every second transferred sample, as before. For deep
+/// memory records [maxDisplayPoints] caps the result: the decimation step
+/// grows so a 14 Mpts acquisition still yields only a few hundred thousand
+/// points for the painter. The conversion streams over the raw bytes instead
+/// of materialising a `(time, voltage)` record for every sample, which would
+/// need more than a gigabyte for a full record.
 WaveformData? convertChannel({
   required Uint8List? rawData,
   required double? vdiv,
@@ -29,40 +36,53 @@ WaveformData? convertChannel({
   required double sampleRate,
   required int triggerPosition,
   int sparsing = 1,
+  int maxDisplayPoints = 0,
 }) {
   if (rawData == null || vdiv == null || voffset == null || rawData.isEmpty) {
     return null;
   }
-  final voltages = WaveformConverter.convertVoltages(rawData, vdiv, voffset);
-  final times = WaveformConverter.computeTimeAxis(
-    voltages.length,
+  final int length = rawData.length;
+  const int baseStep = 2;
+  int step = baseStep;
+  if (maxDisplayPoints > 0 && length > maxDisplayPoints * baseStep) {
+    step = (length / maxDisplayPoints).ceil();
+    if (step < baseStep) step = baseStep;
+  }
+  // The first samples of the acquisition memory can contain a transient
+  // artifact (visible as a vertical spike/offset at the left plot edge).
+  // Drop them while keeping the time axis aligned.
+  const int leadingSamplesToSkip = 8;
+  final int start = length > leadingSamplesToSkip * 4
+      ? leadingSamplesToSkip
+      : 0;
+
+  final (tStart, dt) = WaveformConverter.computeTimeAxisOrigin(
+    length,
     trdl,
     timebase,
     sampleRate,
     triggerPosition: triggerPosition,
     sparsing: sparsing,
   );
-  var combined = WaveformConverter.combine(times, voltages);
-  // The first samples of the acquisition memory can contain a transient
-  // artifact (visible as a vertical spike/offset at the left plot edge).
-  // Drop them while keeping the time axis aligned.
-  const int leadingSamplesToSkip = 8;
-  if (combined.length > leadingSamplesToSkip * 4) {
-    combined = combined.sublist(leadingSamplesToSkip);
+
+  final points = <(double, double)>[];
+  for (var index = start; index < length; index += step) {
+    points.add((
+      tStart + index * dt,
+      WaveformConverter.toVoltage(rawData[index], vdiv, voffset),
+    ));
   }
-  // Downsample to 50% by taking every 2nd point
-  final downsampled = <(double, double)>[
-    for (var i = 0; i < combined.length; i += 2) combined[i],
-  ];
-  return WaveformData(points: downsampled);
+  return WaveformData(points: points);
 }
 
 /// Converts raw waveform data for all channels into [WaveformData] objects
 /// and a [DeviceParams] snapshot.
 ///
-/// Channels that were not acquired come back as `null`.
+/// Channels that were not acquired come back as `null`. [maxDisplayPoints]
+/// limits the points per channel so deep-memory acquisitions stay responsive;
+/// zero keeps the historical 2:1 display decimation only.
 (WaveformData?, WaveformData?, WaveformData?, WaveformData?, DeviceParams)
-convertRawData(WaveformRawData raw) {
+convertRawData(WaveformRawData raw, {int maxDisplayPoints = 0}) {
   final ch1 = convertChannel(
     rawData: raw.ch1Raw,
     vdiv: raw.vdivCh1,
@@ -72,6 +92,7 @@ convertRawData(WaveformRawData raw) {
     sampleRate: raw.sampleRate,
     triggerPosition: raw.triggerPosition,
     sparsing: raw.sparsing,
+    maxDisplayPoints: maxDisplayPoints,
   );
   final ch2 = convertChannel(
     rawData: raw.ch2Raw,
@@ -82,6 +103,7 @@ convertRawData(WaveformRawData raw) {
     sampleRate: raw.sampleRate,
     triggerPosition: raw.triggerPosition,
     sparsing: raw.sparsing,
+    maxDisplayPoints: maxDisplayPoints,
   );
   final ch3 = convertChannel(
     rawData: raw.ch3Raw,
@@ -92,6 +114,7 @@ convertRawData(WaveformRawData raw) {
     sampleRate: raw.sampleRate,
     triggerPosition: raw.triggerPosition,
     sparsing: raw.sparsing,
+    maxDisplayPoints: maxDisplayPoints,
   );
   final ch4 = convertChannel(
     rawData: raw.ch4Raw,
@@ -102,6 +125,7 @@ convertRawData(WaveformRawData raw) {
     sampleRate: raw.sampleRate,
     triggerPosition: raw.triggerPosition,
     sparsing: raw.sparsing,
+    maxDisplayPoints: maxDisplayPoints,
   );
 
   final params = DeviceParams(

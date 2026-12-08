@@ -9,10 +9,13 @@ import '../app/app_paths.dart';
 import '../core/logger.dart';
 import '../spectrum/spectrum_models.dart';
 import 'waveform_compare.dart';
+import 'waveform_csv_writer.dart';
 import 'waveform_export.dart';
 import 'waveform_mask.dart';
+import 'waveform_marker.dart';
 import 'waveform_measurements.dart';
 import 'waveform_models.dart';
+import 'waveform_relationship.dart';
 import 'waveform_report.dart';
 
 /// Performs the report and export file operations for the waveform views.
@@ -26,10 +29,13 @@ class ReportExportController {
     required GlobalKey chartKey,
     required DeviceParams params,
     required Map<String, WaveformMeasurements> measurements,
+    Map<String, PhaseDelayResult> phaseDelays = const {},
+    List<WaveformMarker> markers = const <WaveformMarker>[],
     required Future<SpectrumResult?> Function() readSpectrum,
     ComparisonMetrics? comparison,
     MaskResult? maskResult,
     String? agentAnalysis,
+    String? labNote,
     String? reportName,
     required String deviceName,
   }) async {
@@ -62,10 +68,13 @@ class ReportExportController {
       chartImageBytes: img.encodePng(image),
       params: params,
       measurements: measurements,
+      phaseDelays: phaseDelays,
+      markers: markers,
       comparison: comparison,
       maskResult: maskResult,
       spectrum: spectrum,
       agentAnalysis: agentAnalysis,
+      labNote: labNote,
       reportName: reportName,
       deviceName: deviceName,
     );
@@ -100,12 +109,19 @@ class ReportExportController {
     required WaveformExportRequest request,
     required Map<String, WaveformData> channels,
     required Map<String, WaveformMeasurements> measurements,
+    WaveformRawData? raw,
+    String deviceName = '',
+    CursorState cursorState = const CursorState(),
+    int channelCount = 2,
+    Map<String, PhaseDelayResult> phaseDelays = const {},
     required double defaultSampleRate,
     required void Function(String message) showInfo,
   }) async {
     if (request.format == WaveformExportFormat.clipboard) {
       await Clipboard.setData(
-        ClipboardData(text: buildClipboardText(measurements)),
+        ClipboardData(
+          text: buildClipboardText(measurements, phaseDelays: phaseDelays),
+        ),
       );
       showInfo('Measurements copied to the clipboard.');
       return;
@@ -133,6 +149,20 @@ class ReportExportController {
           for (final entry in channels.entries) entry.key: entry.value.points,
         }, thresholdVolts: request.thresholdVolts);
         extension = 'vcd';
+        break;
+      case WaveformExportFormat.waveformCsv:
+        if (raw == null) {
+          throw StateError(
+            'No raw acquisition available for the full-record CSV export.',
+          );
+        }
+        text = buildWaveformCsvFromRaw(
+          raw: raw,
+          deviceName: deviceName,
+          cursorState: cursorState,
+          channelCount: channelCount,
+        );
+        extension = 'csv';
         break;
       case WaveformExportFormat.clipboard:
         throw StateError('clipboard export is handled above');
