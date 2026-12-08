@@ -185,12 +185,13 @@ class DigitalAcquisition {
         );
       }
 
+      final bool readDigitalChannels = digitalRead.isNotEmpty;
       session = ScopeAcquisitionSession(activeInstr);
       await session.captureTriggerMode();
       final double timebase = await session.queryValue('TDIV?');
-      final bool frameCompleted = await session.prepareFrozenFrame(
-        timebase: timebase,
-      );
+      final bool frameCompleted = readDigitalChannels
+          ? await session.prepareFrozenFrame(timebase: timebase)
+          : await session.freezeCurrentFrame();
       final double trdl = await session.queryValue('TRDL?');
 
       // Analog channels share the frozen frame. Only lines that are switched
@@ -249,10 +250,12 @@ class DigitalAcquisition {
       // of the acquisition over the whole screen. Read the complete record
       // (NP=0) and decimate locally for rendering instead.
       savedTransferSetup = await session.saveTransferSetup();
-      try {
-        await activeInstr.writeWaveformTransferSetup('WFSU SP,1,NP,0,FP,0');
-      } catch (e) {
-        AppLogger().error('Digital WFSU setup failed: $e');
+      if (readDigitalChannels) {
+        try {
+          await activeInstr.writeWaveformTransferSetup('WFSU SP,1,NP,0,FP,0');
+        } catch (e) {
+          AppLogger().error('Digital WFSU setup failed: $e');
+        }
       }
 
       var packed = List<Uint8List?>.filled(16, null);

@@ -14,7 +14,7 @@ It combines instrument control and waveform analysis with data logging, macro re
 * **Signal generator and Bode plot** — control a JDS6600 or FY6900, create arbitrary waveforms,
   and sweep frequency responses with reports.
 * **Digital panel** — display up to 16 logic lines, or the analog lanes on a two-channel instrument, and decode I2C, SPI, I2S,
-  UART and CAN 2.0A/B traffic; two-channel instruments decode I2C, UART and CAN.
+  UART and CAN 2.0A/B traffic; two-channel instruments decode I2C, UART, CAN and two-wire SPI (clock plus one data line).
 * **Automation and reports** — record and replay macros, log measurements, save screenshots, PDF reports and CSV data,
   and use the AI assistant for help and instrument control.
 
@@ -2346,7 +2346,7 @@ adds the analog channels as compressed waveform lanes above them, measures timin
 I2S, I2C, SPI, UART and CAN 2.0A/B traffic from the captured record. The analog lanes show the signal shape at the same time,
 so protocol activity and signal integrity can be correlated directly. On a two-channel oscilloscope the panel works analog-only:
 CH1 and CH2 fill the chart, the digital switch, the digital channel groups and the digital thresholds are hidden, and decoding
-uses I2C, UART or CAN on the analog lanes.
+uses I2C, UART, CAN or two-wire SPI (clock plus MOSI or MISO) on the analog lanes.
 
 ### 9.1 Purpose and Compatibility
 
@@ -2362,8 +2362,8 @@ The Digital Panel is the logic-analyzer view of SDS-Remote. It is used for:
 The panel supports two kinds of instrument:
 
 * **Two-channel oscilloscopes** open the panel in analog-only mode. The **Digital** button is available, but the panel shows
-  only the analog channels CH1 and CH2 and offers only I2C, UART and CAN decoding; digital mode, the digital switch, the
-  digital channel groups and the digital thresholds do not exist there.
+  only the analog channels CH1 and CH2 and offers I2C, UART, CAN and two-wire SPI decoding (clock plus one data line, without
+  chip select); digital mode, the digital switch, the digital channel groups and the digital thresholds do not exist there.
 * **Four-channel oscilloscopes with the Siglent digital analyzer (MSO) subsystem** — in the tested configuration an SDS 1000X-E
   series instrument (SDS1104X-E, SDS1204X-E) with its 16 digital inputs D0–D15 and the Siglent logic-analyzer probe set.
   The application checks the subsystem when the oscilloscope goes online by querying `DI:SW?`. A four-channel instrument
@@ -2437,11 +2437,12 @@ The sidebar contains the instrument settings, in the same order as the controls.
 * **Decode** — controls the protocol decoding described in [9.6 Protocol Decoding](#96-protocol-decoding):
   * **Decode** — shows or hides the decode strip below the lanes.
   * **Auto detect** — lets the detector determine the line assignment and timing settings for the selected protocol. Switch it off to assign the lines manually.
-  * **Protocol** — I2S, I2C, SPI, UART or CAN 2.0A/B; on a two-channel instrument only I2C, UART and CAN are offered.
+  * **Protocol** — I2S, I2C, SPI, UART or CAN 2.0A/B; on a two-channel instrument I2C, SPI, UART or CAN. SPI then uses the
+    clock plus MOSI or MISO and has no chip-select role.
   * **Line assignment** — each protocol role has its own dropdown that lists the lines and analog channels carrying data: BCLK,
     WS and SD for I2S; SCL and SDA for I2C; SCLK, CS, MOSI and MISO for SPI; RX and TX for UART; CAN and CAN L for
     CAN 2.0A/B; in differential mode the first role is shown as CAN H. A line can only be assigned to one role. On a
-    two-channel instrument only CH1 and CH2 are listed.
+    two-channel instrument only CH1 and CH2 are listed and SPI has no CS role; assign SCLK plus MOSI or MISO.
   * **Detect now** — runs the detector again on the current record without changing the manual assignment.
   * **Use detection** — copies the detected assignment into the manual configuration.
   * **Details** — expands the detector's evidence and any decode warnings.
@@ -2536,7 +2537,8 @@ CH1–CH2 on two-channel instruments, with logic levels derived from the middle 
 a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired
 record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The
 decode settings are application-only, do not change the oscilloscope and are restored on the next start. On a two-channel
-instrument only I2C, UART and CAN are available and the analog lanes are the only signal source.
+instrument I2C, SPI, UART and CAN are available and the analog lanes are the only signal source; SPI runs as a two-wire bus
+with the clock plus MOSI or MISO and no chip select.
 
 **Detection and assignment**
 
@@ -2562,9 +2564,12 @@ instrument only I2C, UART and CAN are available and the analog lanes are the onl
 
 **SPI**
 
-* Roles: **SCLK** (clock), **CS** (chip select), **MOSI** and **MISO**.
-* Decoded items are the words shifted on MOSI and MISO, shown in hexadecimal on separate decode rows. Without a chip-select line the whole capture is decoded as one transfer.
-* Settings: word length (Auto, 8, 16, 24 or 32 bit), mode (Mode 0–3), bit order (MSB first, LSB first) and chip-select polarity (Active low, Active high).
+* Roles: **SCLK** (clock), **CS** (chip select), **MOSI** and **MISO**. Without a chip-select line the whole capture is decoded as one transfer.
+* Two-wire operation — on a two-channel instrument assign SCLK plus MOSI or MISO; CS is not available. The single data
+  line uses the role you assign, so choose MOSI for the controller output and MISO for the peripheral output.
+* Decoded items are the words shifted on MOSI and MISO, shown in hexadecimal on separate decode rows.
+* Settings: word length (Auto, 8, 16, 24 or 32 bit), mode (Mode 0–3), bit order (MSB first, LSB first) and, when CS is
+  assigned, chip-select polarity (Active low, Active high).
 * The decode chip reports the clock rate and the data width. Warnings cover short chip-select frames, incomplete words, constant data lines and a truncated capture.
 
 **UART**

@@ -496,7 +496,7 @@ class SpiProtocolDetector
         if (features[channel] != null && features[channel]!.hasEdges)
           features[channel]!,
     ];
-    if (channels.length < 3) return const [];
+    if (channels.length < 2) return const [];
 
     final edgeCache = <int, DigitalEdgeList>{};
     DigitalEdgeList edgesFor(ChannelSignalFeatures feature) =>
@@ -617,6 +617,45 @@ class SpiProtocolDetector
       }
     }
 
+    // Two-wire SPI (SCLK plus one data line) has no chip select. This mode is
+    // offered for the analog-only two-channel panel; on a multi-line capture
+    // an I2C or I2S bus would look the same, so the chip-select-framed paths
+    // above remain authoritative. Only fall back when nothing was found.
+    if (detections.isEmpty && capture.analogChannelCount == 2) {
+      for (final clockFeature in clockCandidates) {
+        final DigitalEdgeList clockEdges = edgesFor(clockFeature);
+        final ChannelSignalFeatures? refinedClock =
+            SignalFeatureExtractor.featuresFromEdges(clockEdges);
+        if (refinedClock == null ||
+            refinedClock.medianFrequencyHz <= 0 ||
+            refinedClock.medianPeriodSamples <= 1) {
+          continue;
+        }
+        final double periodSamples = refinedClock.medianPeriodSamples;
+        for (final dataFeature in channels) {
+          if (dataFeature.channel == clockFeature.channel) continue;
+          final DigitalEdgeList dataEdges = edgesFor(dataFeature);
+          if (!dataEdges.hasEdges) continue;
+          final _SpiAlignment alignment = _SpiAlignment.fromEdges(
+            data: dataEdges,
+            clock: clockEdges,
+            periodSamples: periodSamples,
+          );
+          if (alignment.launchAlignment < 0.5 || alignment.score < 0.3) {
+            continue;
+          }
+          final ProtocolDetection? detection = _evaluateSingleData(
+            clockFeature: refinedClock,
+            clockEdges: clockEdges,
+            dataFeature: dataFeature,
+            dataEdges: dataEdges,
+            alignment: alignment,
+          );
+          if (detection != null) detections.add(detection);
+        }
+      }
+    }
+
     final byAssignment = <String, ProtocolDetection>{};
     for (final detection in detections) {
       final String key = _assignmentKey(detection.assignment);
@@ -628,6 +667,135 @@ class SpiProtocolDetector
     final result = byAssignment.values.toList()
       ..sort((a, b) => b.confidence.compareTo(a.confidence));
     return List<ProtocolDetection>.unmodifiable(result);
+  }
+
+  /// Evaluates a two-wire SPI bus: one clock and one data line, no CS.
+  ///
+  /// The data direction is not visible in the timing. The line is assigned to
+  /// MOSI; the evidence and a warning tell the user to switch it to MISO when
+  /// it carries the slave output.
+  ProtocolDetection? _evaluateSingleData({
+    required ChannelSignalFeatures clockFeature,
+    required DigitalEdgeList clockEdges,
+    required ChannelSignalFeatures dataFeature,
+    required DigitalEdgeList dataEdges,
+    required _SpiAlignment alignment,
+  }) {
+    final double periodSamples = clockFeature.medianPeriodSamples;
+    if (periodSamples <= 0) return null;
+    final bool sampleOnRising = !alignment.launchesOnRisingEdge;
+    final List<int> sampleEdges = _filteredSamplingEdges(
+      clockEdges,
+      sampleOnRising,
+      periodSamples,
+    );
+    if (sampleEdges.length < 8) return null;
+
+    final bool idleHigh = _clockIdleHigh(clockEdges, const <_SpiTransfer>[]);
+    final SpiMode mode = SpiMode.forEdges(
+      sampleOnRising: sampleOnRising,
+      clockIdleHigh: idleHigh,
+    );
+    final SpiDecoderSettings baseSettings = SpiDecoderSettings(mode: mode);
+    final ProtocolAssignment baseAssignment = ProtocolAssignment(
+      protocol: DigitalProtocol.spi,
+      channels: <ProtocolRole, int>{
+        ProtocolRole.clock: clockFeature.channel,
+        ProtocolRole.mosi: dataFeature.channel,
+      },
+      settings: baseSettings.toMap(),
+    );
+    final ProtocolDecodeResult? preview = SpiProtocolDecoder.decodeFromEdges(
+      assignment: baseAssignment,
+      settings: baseSettings,
+      clock: clockEdges,
+      mosi: dataEdges,
+      maxWords: 64,
+    );
+    if (preview == null || preview.items.isEmpty) return null;
+    final int inferred = SpiProtocolDecoder.inferWordLength(
+      preview.items,
+      baseSettings.wordLength,
+      msbFirst: baseSettings.msbFirst,
+    );
+    final SpiDecoderSettings settings = baseSettings.copyWith(
+      wordLength: inferred,
+    );
+    final ProtocolAssignment assignment = baseAssignment.copyWith(
+      settings: settings.toMap(),
+    );
+    final ProtocolDecodeResult? decode = SpiProtocolDecoder.decodeFromEdges(
+      assignment: assignment,
+      settings: settings,
+      clock: clockEdges,
+      mosi: dataEdges,
+    );
+    if (decode == null || decode.items.isEmpty) return null;
+
+    final double jitterScore =
+        (1 - (clockFeature.periodJitterPercent / 5).clamp(0.0, 1.0)).toDouble();
+    final double dutyScore =
+        (1 - ((clockFeature.dutyPercent - 50).abs() / 20).clamp(0.0, 1.0))
+            .toDouble();
+    final double clockScore = jitterScore * 0.6 + dutyScore * 0.4;
+    final double decodeScore = (decode.items.length / 16)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    var confidence =
+        0.25 * clockScore + 0.45 * alignment.score + 0.20 * decodeScore + 0.10;
+
+    final bool fullResolution =
+        clockEdges.fullResolution && dataEdges.fullResolution;
+    final double effectiveInterval = clockEdges.fullResolution
+        ? clockFeature.sampleIntervalSeconds
+        : clockFeature.effectiveSampleIntervalSeconds;
+    final double samplesPerBit =
+        effectiveInterval > 0 && clockFeature.medianFrequencyHz > 0
+        ? 1 / (effectiveInterval * clockFeature.medianFrequencyHz)
+        : 0;
+    if (!fullResolution) confidence *= 0.85;
+    if (samplesPerBit > 0 && samplesPerBit < 5) confidence *= 0.6;
+
+    final warnings = <String>[
+      ...decode.warnings,
+      'A single data line cannot be identified as MOSI or MISO from timing; '
+          'it is assigned as MOSI. Reassign it to MISO if it is the slave '
+          'output.',
+    ];
+    if (samplesPerBit > 0 && samplesPerBit < 5) {
+      warnings.add(
+        'Only ${samplesPerBit.toStringAsFixed(1)} samples per SCLK period; '
+        'the scope undersampled the bus.',
+      );
+    } else if (samplesPerBit >= 5 && samplesPerBit < 10) {
+      warnings.add(
+        '${samplesPerBit.toStringAsFixed(1)} samples per SCLK period; '
+        'edge timing is marginal.',
+      );
+    }
+
+    final evidence = <String>[
+      'SCLK ${digitalChannelName(clockFeature.channel)}: '
+          '${_formatFrequency(clockFeature.medianFrequencyHz)}, '
+          'jitter ${clockFeature.periodJitterPercent.toStringAsFixed(1)} %, '
+          'duty ${clockFeature.dutyPercent.toStringAsFixed(1)} %',
+      'Data ${digitalChannelName(dataFeature.channel)}: '
+          '${(alignment.launchAlignment * 100).toStringAsFixed(1)} % launch '
+          'alignment',
+      'Mode: ${mode.label}, sample edge '
+          '${sampleOnRising ? 'rising' : 'falling'}',
+      'Decoded ${decode.items.length} words in ${decode.frameCount} '
+          'transfer(s), word length ${settings.wordLength} bit',
+      'No chip select: two-wire SPI, the whole capture is one transfer',
+    ];
+
+    return ProtocolDetection(
+      assignment: assignment,
+      confidence: confidence.clamp(0.0, 0.85).toDouble(),
+      evidence: List<String>.unmodifiable(evidence),
+      decode: decode,
+      warnings: List<String>.unmodifiable(warnings),
+    );
   }
 
   ProtocolDetection? _evaluate({

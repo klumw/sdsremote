@@ -215,6 +215,13 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
 
   bool get _canControlThresholds => _canControl && widget.digitalEnabled;
 
+  /// Whether an SPI chip-select line can be assigned.
+  ///
+  /// A two-channel instrument has only SCLK plus one data line; CS needs a
+  /// third channel or a digital input.
+  bool get _chipSelectRoleAvailable =>
+      widget.digitalChannelsAvailable || widget.analogChannelCount >= 3;
+
   @override
   void initState() {
     super.initState();
@@ -935,7 +942,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
           _buildDecodeProtocolRow(protocol, canConfigure),
           if (!settings.autoDetect) ...[
             const SizedBox(height: 8),
-            for (final role in protocolRoles(protocol))
+            for (final role in protocolRoles(protocol).where(
+              (role) =>
+                  role != ProtocolRole.chipSelect || _chipSelectRoleAvailable,
+            ))
               _buildDecodeRoleRow(
                 protocolRoleShortLabelFor(role, assignment),
                 role,
@@ -1202,8 +1212,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         _buildDecodeSpiMode(assignment, enabled),
         const SizedBox(height: 4),
         _buildDecodeBitOrder(assignment, enabled),
-        const SizedBox(height: 4),
-        _buildDecodeChipSelectPolarity(assignment, enabled),
+        if (_chipSelectRoleAvailable) ...[
+          const SizedBox(height: 4),
+          _buildDecodeChipSelectPolarity(assignment, enabled),
+        ],
       ];
     }
     if (protocol == DigitalProtocol.i2c) {

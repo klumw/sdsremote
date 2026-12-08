@@ -14,7 +14,7 @@ For a quick overview, watch the [introductory video](https://youtu.be/sbQIYpyg1p
 - **Remote oscilloscope control:** Control your oscilloscope remotely over a network or via USB.
 - **Waveform acquisition and analysis:** Acquire and display waveform data from enabled channels, and analyze signals using the available measurement and analysis tools.
 - **Math traces and histograms:** Combine channel data into four math traces with arithmetic, digital filters, derivatives, integrals or custom equations, and overlay amplitude histograms with a Gaussian fit.
-- **Digital analyzer:** Capture and visualize digital signals, decode I2C, SPI, UART, CAN and I2S traffic on 4-channel oscilloscopes with logic-analyzer inputs, or decode I2C, UART and CAN from the analog channels of a 2-channel oscilloscope, and configure triggers with AI-assisted troubleshooting.
+- **Digital analyzer:** Capture and visualize digital signals, decode I2C, SPI, UART, CAN and I2S traffic on 4-channel oscilloscopes with logic-analyzer inputs, or decode I2C, UART, CAN and two-wire SPI from the analog channels of a 2-channel oscilloscope, and configure triggers with AI-assisted troubleshooting.
 - **Device parameter monitoring:** Monitor parameters such as the timebase, sample rate, and voltage settings in real time. Cursor-based measurements and AI-assisted analysis are also supported.
 - **Data logging:** Record selected measurement values over time. Generate PDF measurement reports containing charts and key metrics, or export all recorded measurement points as CSV files.
 - **Signal generator and Bode plot support:** If you own a **JDS6600** or **FY6900** signal generator, you can create Bode plots using a range of parameters. You can also configure alarms and generate detailed reports.
@@ -64,7 +64,7 @@ sessions.
 
 ### Digital Analyzer
 
-4-channel oscilloscopes with a Siglent logic analyzer can utilize the Digital Analyzer panel. Two-channel oscilloscopes open the panel in analog-only mode and decode I2C, UART and CAN from CH1/CH2. On four-channel instruments the analyzer automatically detects I2C, SPI, UART, CAN and I2S traffic and provides assistance with the measurement and troubleshooting of digital signals. A trigger setup panel configures trigger type, source and level, including pattern and serial-decode editors.
+4-channel oscilloscopes with a Siglent logic analyzer can utilize the Digital Analyzer panel. Two-channel oscilloscopes open the panel in analog-only mode and decode I2C, UART, CAN and two-wire SPI (clock plus MOSI or MISO) from CH1/CH2. On four-channel instruments the analyzer automatically detects I2C, SPI, UART, CAN and I2S traffic and provides assistance with the measurement and troubleshooting of digital signals. A trigger setup panel configures trigger type, source and level, including pattern and serial-decode editors.
 
 ![Digital Analyzer](docs/sdsremote_da.png)
 

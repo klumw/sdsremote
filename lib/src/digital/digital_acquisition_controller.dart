@@ -568,7 +568,15 @@ class DigitalAcquisitionController {
                 channel >= analogChannelBaseIndex &&
                 channel < analogChannelBaseIndex + analogChannelCount,
           );
-      if (!assignmentAllowed) assignment = null;
+      if (!assignmentAllowed) {
+        assignment = null;
+      } else if (!digitalChannelsAvailable && analogChannelCount < 3) {
+        // SPI on a two-channel instrument is a two-wire bus. A persisted
+        // four-wire assignment cannot keep its chip-select role.
+        final channels = Map<ProtocolRole, int>.of(assignment.channels)
+          ..remove(ProtocolRole.chipSelect);
+        assignment = assignment.copyWith(channels: channels);
+      }
     }
     final sanitized = settings.copyWith(
       protocol: protocolAllowed

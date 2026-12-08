@@ -69,6 +69,35 @@ class ScopeAcquisitionSession {
     return completed;
   }
 
+  /// Freezes the current frame without arming a new acquisition.
+  ///
+  /// The analog-only two-channel path uses this instead of
+  /// [prepareFrozenFrame]: `ARM` starts a new single acquisition on the
+  /// SDS1202X-E, reports `SAST Ready` instead of `Stop`, and then `TRMD STOP`
+  /// freezes an empty memory. Stopping the running acquisition keeps the
+  /// current frame and leaves the waveform data readable.
+  Future<bool> freezeCurrentFrame() async {
+    _freshFrameRequired = false;
+    final mode = _originalTriggerMode;
+    var changed = false;
+    // Stop unless the scope is already frozen. An unreadable mode also stops
+    // the scope; restoreTriggerMode then resumes AUTO because the state
+    // changed.
+    if (mode != 'STOP') {
+      try {
+        await instr.writeString('TRMD STOP');
+        changed = true;
+        // Give the firmware a moment to finish the current frame and freeze
+        // it before the waveform memory is read.
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      } catch (e) {
+        AppLogger().error('Failed to stop trigger: $e');
+      }
+    }
+    _triggerStateChanged = changed;
+    return true;
+  }
+
   /// Restores the trigger mode saved by [captureTriggerMode].
   ///
   /// When the original mode could not be read but the session changed the run

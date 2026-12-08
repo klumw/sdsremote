@@ -31,9 +31,11 @@ const List<DigitalProtocol> decodableDigitalProtocols = <DigitalProtocol>[
 /// Protocols that decode with at most two signal lines.
 ///
 /// A two-channel oscilloscope has no digital inputs, so the Digital Panel
-/// restricts decoding to these protocols on CH1 and CH2.
+/// restricts decoding to these protocols on CH1 and CH2. SPI is supported as
+/// a two-wire bus: clock plus MOSI or clock plus MISO, without chip select.
 const List<DigitalProtocol> twoChannelDigitalProtocols = <DigitalProtocol>[
   DigitalProtocol.i2c,
+  DigitalProtocol.spi,
   DigitalProtocol.uart,
   DigitalProtocol.can,
 ];
