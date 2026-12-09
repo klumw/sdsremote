@@ -16,11 +16,11 @@ Use this reference for protocol questions and for protocol troubleshooting.
 - Use analyzer_data levels with SCL as the reference to verify SDA stability around the sampling edge, and analyzer_measure edge_delay to quantify SDA-to-SCL timing.
 
 ### SPI
-- Signals: SCLK, MOSI, MISO and a chip select (usually active low).
+- Signals: SCLK, MOSI, MISO and a chip select (usually active low). On a two-channel instrument only the clock and one data line exist: SPI runs as a two-wire bus with SCLK plus MOSI or MISO and no chip select. Assign MOSI for the controller output and MISO for the peripheral output. Without a chip select the whole capture is decoded as one transfer.
 - CPOL and CPHA define four modes. Mode 0 samples on the first rising edge with SCLK idle low; mode 1 on the first falling edge; mode 2 on the first falling edge with SCLK idle high; mode 3 on the first rising edge. The slave defines the required mode.
 - Word length and bit order (MSB first or LSB first) must match the slave.
-- The chip select must stay active for the entire transfer; CS-to-clock setup, clock-to-CS hold and inter-word gaps matter.
-- Typical faults: wrong CPOL/CPHA mode, wrong bit order, CS polarity, CS toggling mid-transfer, MISO never driven, clock too fast for the slave, sampling on the wrong edge, shifted data by one bit, word length mismatch.
+- When a chip select is assigned, it must stay active for the entire transfer; CS-to-clock setup, clock-to-CS hold and inter-word gaps matter.
+- Typical faults: wrong CPOL/CPHA mode, wrong bit order, CS polarity, CS toggling mid-transfer, MISO never driven, clock too fast for the slave, sampling on the wrong edge, shifted data by one bit, word length mismatch, and a two-wire bus where the single data line is assigned to the wrong role (MOSI versus MISO).
 - Use analyzer_data levels with SCLK as the reference and the data line as the target to show whether data changes only on the correct clock phase; use edge_delay for setup/hold estimates.
 
 ### I2S and TDM

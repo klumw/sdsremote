@@ -2061,7 +2061,7 @@ The wave icon in the **Measurements** header opens the **Ripple & Noise** dialog
 
 * The Measurements header permanently shows **Trigger source CHx: Optimize for** followed by **Time-Domain Analysis** and **Frequency-Analysis**. The buttons are disabled when the trigger channel has no usable period.
 * **Time-Domain Analysis** sets a timebase that shows about four periods of the trigger source signal and refreshes the waveform view with a fresh acquisition.
-* **Frequency-Analysis** sets a timebase that shows about 50 periods, giving the spectrum enough cycles for a useful FFT, and refreshes the waveform in the same way.
+* **Frequency-Analysis** sets a timebase that shows at least 80 periods, giving the spectrum enough cycles for a useful FFT, and refreshes the waveform in the same way.
 * Both calculations use only the channel selected as the oscilloscope trigger source; other displayed channels do not influence the result. The timebase is never changed automatically.
 
 #### Difference Trace
