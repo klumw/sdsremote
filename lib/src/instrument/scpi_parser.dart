@@ -160,17 +160,34 @@ class ScpiParser {
     return 'ch${match.group(1)}';
   }
 
-  /// Parses a SCPI SANU response such as `"C1:WF SANU 50000,25000"` or
-  /// `"50000,25000"` returning a [(pointCount, triggerPosition)] pair.
+  /// Returns the `SANU?` query form for an instrument with [channelCount]
+  /// analog channels.
+  ///
+  /// Two-channel firmware (SDS1202X-E) does not answer the parameter-free
+  /// query — the transport read times out and the command queues an error —
+  /// but answers `SANU? C1`. Four-channel firmware answers the parameter-free
+  /// form and queues -108 "Parameter not allowed" for a channel argument.
+  static String sanuQuery(int channelCount) =>
+      channelCount >= 4 ? 'SANU?' : 'SANU? C1';
+
+  /// Parses a SCPI SANU response such as `"SANU 50000,25000"`,
+  /// `"SANU C1 50000,25000"` or `"C1:WF SANU 50000,25000"` returning a
+  /// [(pointCount, triggerPosition)] pair.
   ///
   /// Returns (0, 0) on parse failure.
   static (int pointCount, int triggerPosition) parseSanu(String raw) {
     var s = raw.trim();
     if (s.isEmpty) return (0, 0);
 
-    // Strip the command echo, e.g. "SANU " or "SANU C1 ".
-    if (s.toUpperCase().startsWith('SANU')) {
-      s = s.substring(4).trim();
+    // Strip the command echo, e.g. "SANU ", "SANU C1 " or "C1:WF SANU ".
+    final echo = s.toUpperCase().indexOf('SANU');
+    if (echo >= 0) {
+      s = s.substring(echo + 4).trim();
+      // Some firmware echoes the channel argument as well.
+      s = s.replaceFirst(
+        RegExp(r'^(?:CH|C|D)\s*\d+\s+', caseSensitive: false),
+        '',
+      );
     }
 
     final parts = s.split(',');
@@ -195,6 +212,33 @@ class ScpiParser {
       _ => 1.0,
     };
     return (number * multiplier).round();
+  }
+
+  /// Parses the analog channel count from a `CHS?` response.
+  ///
+  /// The response is a channel list such as `CH1,CH2,CH3,CH4`; some firmware
+  /// variants answer with a bare count or echo the query (`CHS 2`). Returns
+  /// null when the response cannot be interpreted.
+  static int? parseChannelCount(String raw) {
+    var trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    // Strip a command echo such as "CHS 2".
+    final echo = RegExp(r'^CHS\b\s*', caseSensitive: false);
+    if (echo.hasMatch(trimmed)) {
+      trimmed = trimmed.replaceFirst(echo, '').trim();
+      if (trimmed.isEmpty) return null;
+    }
+
+    final plain = int.tryParse(trimmed);
+    if (plain != null && plain > 0) return plain;
+
+    final channels = RegExp(
+      r'CH\s*([1-8])',
+      caseSensitive: false,
+    ).allMatches(trimmed).map((match) => int.parse(match.group(1)!)).toSet();
+    if (channels.isEmpty) return null;
+    return channels.reduce((a, b) => a > b ? a : b);
   }
 
   /// Parses a SCPI status string such as `"C1:TRA ON"`, `"C1:TRA OFF"`, `"1"`, `"0"`.

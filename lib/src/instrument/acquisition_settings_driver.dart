@@ -55,11 +55,17 @@ class ScpiAcquisitionSettingsGateway implements AcquisitionSettingsGateway {
     final rawTrmd = await _querySafe('TRMD?', warnings);
     final activeChannels = await _readActiveChannels(warnings);
 
-    // The SDS1104X-E answers `SANU? <channel>` with the correct record length
-    // but also queues -108 "Parameter not allowed" for the channel argument.
-    // Every dialog read would add another entry and eventually overflow the
-    // error queue (-350), so use the parameter-free query.
-    final rawSanu = await _querySafe('SANU?', warnings, maxLen: 1024);
+    // The SANU query form depends on the firmware. The SDS1104X-E (four
+    // channels) answers the parameter-free query and queues -108 "Parameter
+    // not allowed" for a channel argument; repeating that read would overflow
+    // the error queue (-350). Two-channel firmware (SDS1202X-E) does not
+    // answer the parameter-free query at all - the transport read times out -
+    // and answers `SANU? C1` instead.
+    final rawSanu = await _querySafe(
+      ScpiParser.sanuQuery(_channelCount),
+      warnings,
+      maxLen: 1024,
+    );
 
     final parsedMode = rawAcqw == null
         ? null

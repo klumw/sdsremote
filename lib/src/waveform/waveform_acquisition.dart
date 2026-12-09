@@ -54,6 +54,7 @@ class WaveformAcquisition {
     Vxi11Instrument? instr,
     int? maxTransferPoints,
     bool fullMemory = false,
+    int? channelCount,
     void Function(int doneBytes, int totalBytes)? onProgress,
     bool Function()? isCancelled,
   }) async {
@@ -158,8 +159,16 @@ class WaveformAcquisition {
       // factor.
       int recordPoints = 0;
       int triggerPosition = 0;
+      // The SANU query form depends on the firmware. Two-channel models
+      // (SDS1202X-E) answer `SANU? C1` only - the parameter-free query times
+      // out; four-channel models answer the parameter-free query and reject a
+      // channel argument. The instrument caches its `CHS?` count, so this
+      // costs at most one extra query per connection.
+      final String sanuQuery = ScpiParser.sanuQuery(
+        channelCount ?? await activeInstr.queryChannelCount() ?? 4,
+      );
       try {
-        final sanuRaw = (await activeInstr.queryString('SANU?')).trim();
+        final sanuRaw = (await activeInstr.queryString(sanuQuery)).trim();
         final sanu = ScpiParser.parseSanu(sanuRaw);
         recordPoints = sanu.$1;
         triggerPosition = sanu.$2;
@@ -313,7 +322,7 @@ class WaveformAcquisition {
           // Keep the previous sample rate.
         }
         try {
-          final sanuRaw = (await activeInstr.queryString('SANU?')).trim();
+          final sanuRaw = (await activeInstr.queryString(sanuQuery)).trim();
           triggerPosition = ScpiParser.parseSanu(sanuRaw).$2;
         } catch (_) {
           // Keep the previous trigger position.

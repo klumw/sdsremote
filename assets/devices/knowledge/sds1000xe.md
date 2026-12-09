@@ -337,6 +337,17 @@ USB storage), `PFDS`, `CSVS`, `FORM:DATA`, `OUTP`, `CRST`, `PACU`, `INTS`,
   entry with `Vxi11Instrument.writeWaveformTransferSetup`; other queue entries
   are logged instead of being discarded.
 
+### 10.3 Two-channel firmware (SDS1202X-E, firmware 1.3.27)
+
+- **`SANU?` needs the channel argument.** The parameter-free query is not
+  answered: the VXI-11 or USBTMC read runs into its timeout and the command
+  queues an error (the Acquire Setup dialog then reports
+  `SANU? failed: libusb bulk read error: -7 (TIMEOUT)` over USB). Use
+  `SANU? C1` on two-channel instruments; four-channel instruments use the
+  parameter-free form and reject the channel argument (section 10.2).
+- **`CHS?` echoes the query** (`CHS 2`) instead of returning a bare count.
+  The channel-count parser accepts both forms.
+
 ## 11. References
 
 - Command package:

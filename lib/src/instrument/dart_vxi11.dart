@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:usbtmc_dart/usbtmc_dart.dart';
 import '../core/async_mutex.dart';
 import '../core/logger.dart';
+import 'scpi_parser.dart';
 import 'scpi_traffic.dart';
 import 'scpi_transaction_lock.dart';
 
@@ -473,6 +474,38 @@ class Vxi11Instrument {
 
   /// Returns the most recent error message.
   String lastError() => _lastError;
+
+  /// Analog channel count reported by `CHS?`, cached per instance.
+  int? _channelCount;
+
+  /// In-flight `CHS?` query, shared by concurrent callers.
+  Future<int?>? _channelCountInFlight;
+
+  /// Number of analog channels of the connected instrument.
+  ///
+  /// The count decides the `SANU?` query form: two-channel firmware
+  /// (SDS1202X-E) answers `SANU? C1` only, four-channel firmware answers the
+  /// parameter-free query and rejects a channel argument. Queried once per
+  /// instance; returns null when the instrument does not report a usable
+  /// count.
+  Future<int?> queryChannelCount() {
+    final cached = _channelCount;
+    if (cached != null) return Future<int?>.value(cached);
+    return _channelCountInFlight ??= _queryChannelCount().whenComplete(() {
+      _channelCountInFlight = null;
+    });
+  }
+
+  Future<int?> _queryChannelCount() async {
+    try {
+      final count = ScpiParser.parseChannelCount(await queryString('CHS?'));
+      if (count != null) _channelCount = count;
+      return count;
+    } catch (e) {
+      AppLogger().warning('CHS? query failed: $e');
+      return null;
+    }
+  }
 
   /// Runs a USB operation and invalidates the shared connection when the
   /// failure means the device is gone or the pipe is broken.

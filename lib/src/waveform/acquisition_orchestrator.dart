@@ -327,6 +327,7 @@ class AcquisitionOrchestrator {
         ch2: isChannelEnabled(2),
         ch3: fourChannel && isChannelEnabled(3),
         ch4: fourChannel && isChannelEnabled(4),
+        channelCount: channelCount(),
         instr: instr,
         fullMemory: useFullMemory,
         onProgress: useFullMemory ? handleTransferProgress : null,
