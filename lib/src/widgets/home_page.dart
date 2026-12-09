@@ -44,6 +44,7 @@ import 'analog_marker_dialog.dart';
 import 'channel_settings_dialog.dart';
 import 'filename_prefix_dialog.dart';
 import 'lab_note_dialog.dart';
+import 'marker_label_dialog.dart';
 import 'scpi_console_dialog.dart';
 import 'trigger_setup_panel.dart';
 import 'unsaved_changes_dialog.dart';
@@ -566,14 +567,10 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// null = no gate drag.
   int? _gateDragEdge;
 
-  /// Analog marker being dragged by its handle: index into [_analogMarkers].
+  /// Analog marker being dragged: index into [_analogMarkers].
   int? _draggingMarkerIndex;
 
-  /// Horizontal distance between the pointer and the marker line when the
-  /// marker drag started, so the handle does not jump under the pointer.
-  double _markerDragOffsetPx = 0;
-
-  /// null = not hovering, 'x' = hovering over X-axis cursor, 'y' = hovering over Y-axis cursor, 'info' = hovering over cursor info panel, 'marker' = hovering over a time marker handle
+  /// null = not hovering, 'x' = hovering over X-axis cursor, 'y' = hovering over Y-axis cursor, 'info' = hovering over cursor info panel, 'marker' = hovering over a time marker line
   String? _hoveredCursorType;
 
   bool _ch1Enabled = true;
@@ -1421,6 +1418,9 @@ class _OsciHomePageState extends State<OsciHomePage>
                                 _useDetectedDigitalAssignment,
                             onOpenTriggerSetup: () =>
                                 unawaited(_openTriggerSetup()),
+                            canAddMarker:
+                                _digitalMarkers.length < _maxDigitalMarkers,
+                            onAddMarker: _addDigitalMarker,
                             zoomFactor: _zoomState.zoomFactor,
                             maxZoom: DigitalChart.maxZoom,
                             onZoomOut: _digitalZoomOut,
@@ -1442,7 +1442,7 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onOpenTriggerSetup: () =>
                                 unawaited(_openTriggerSetup()),
                             markers: _analogMarkers,
-                            onAddMarker: () => unawaited(_addAnalogMarker()),
+                            onAddMarker: _addAnalogMarker,
                             onEditMarker: (index) =>
                                 unawaited(_editAnalogMarker(index)),
                             onDeleteMarker: _deleteAnalogMarker,

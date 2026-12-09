@@ -60,6 +60,8 @@ class DigitalControlPanel extends StatefulWidget {
     this.onDetectNow,
     this.onUseDetectedAssignment,
     this.onOpenTriggerSetup,
+    this.canAddMarker = true,
+    this.onAddMarker,
     this.zoomFactor = 1.0,
     this.maxZoom = 16.0,
     this.onZoomOut,
@@ -156,6 +158,12 @@ class DigitalControlPanel extends StatefulWidget {
 
   /// Opens the trigger setup popup.
   final VoidCallback? onOpenTriggerSetup;
+
+  /// Whether another time marker can be added to the digital chart.
+  final bool canAddMarker;
+
+  /// Adds a named time marker to the digital chart. Null disables the action.
+  final VoidCallback? onAddMarker;
 
   /// Current zoom factor of the digital chart.
   final double zoomFactor;
@@ -357,6 +365,8 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   ),
                   const SizedBox(height: 16),
                   _buildHorizontalOptions(),
+                  const SizedBox(height: 16),
+                  _buildMarkers(),
                   if (widget.digitalChannelsAvailable) ...[
                     const SizedBox(height: 16),
                     _buildBusOptions(),
@@ -478,6 +488,86 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         ],
       ),
     );
+  }
+
+  /// Add action for the time markers of the digital chart.
+  ///
+  /// The markers themselves are drawn, dragged and labelled in the chart; the
+  /// panel only offers the add action, styled like the Wave Tools Markers row.
+  Widget _buildMarkers() {
+    final bool canAdd = widget.canAddMarker && widget.onAddMarker != null;
+    return SectionFrame(
+      title: 'Markers',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          _buildActionRow(
+            key: const ValueKey('digital-marker-add'),
+            icon: Icons.bookmark_add,
+            label: 'Add Time Marker',
+            tooltip: canAdd
+                ? 'Add a named time marker.'
+                : 'Up to four markers.',
+            onTap: canAdd ? widget.onAddMarker : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A full-width row that acts as a button, matching the Wave Tools rows.
+  ///
+  /// A null [onTap] greys the row out instead of hiding it.
+  Widget _buildActionRow({
+    Key? key,
+    required IconData icon,
+    required String label,
+    VoidCallback? onTap,
+    String? tooltip,
+  }) {
+    final bool enabled = onTap != null;
+    final row = Container(
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF172A45).withValues(alpha: 0.3),
+        border: Border.all(color: const Color(0xFF475569)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: Colors.white.withAlpha(enabled ? 180 : 60),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: enabled ? Colors.white70 : Colors.white38,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return tooltip == null ? row : Tooltip(message: tooltip, child: row);
   }
 
   /// Timebase arrow button styled like the knob arrows in the control panel.

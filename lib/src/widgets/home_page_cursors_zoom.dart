@@ -393,9 +393,9 @@ extension _HomeCursorsZoom on _OsciHomePageState {
       return;
     }
 
-    // Marker handles are grabbed directly at the top of the chart.
+    // The whole marker line is grabbable, like in the digital chart.
     if (_draggingMarkerIndex == null &&
-        _findMarkerHandle(localPos, size) != null) {
+        _findMarkerUnder(localPos, size) != null) {
       if (_hoveredCursorType != 'marker') {
         _setState(() => _hoveredCursorType = 'marker');
       }

@@ -8,6 +8,7 @@ import '../digital/digital_models.dart';
 import '../digital/digital_waveform_painter.dart';
 import '../digital/protocols/protocol_models.dart';
 import '../waveform/waveform_models.dart' show WaveformData, ZoomState;
+import 'marker_label_dialog.dart';
 
 /// Digital chart with vertical drag-to-reposition, mouse wheel zoom and
 /// automatic hover time measurement.
@@ -678,9 +679,10 @@ class _DigitalChartState extends State<DigitalChart> {
     );
     if (selected == null || !mounted) return;
     if (selected == 'edit-label') {
-      final String? label = await _promptLabel(
-        'Label for marker ${markerIndex + 1}',
-        current,
+      final String? label = await showMarkerLabelDialog(
+        context,
+        title: 'Label for marker ${markerIndex + 1}',
+        initial: current,
       );
       if (!mounted) return;
       if (label != null) {
@@ -723,7 +725,11 @@ class _DigitalChartState extends State<DigitalChart> {
     );
     if (selected == null || !mounted) return;
     if (selected == 'edit-label') {
-      final String? label = await _promptLabel('Label for D$channel', current);
+      final String? label = await showMarkerLabelDialog(
+        context,
+        title: 'Label for D$channel',
+        initial: current,
+      );
       if (!mounted) return;
       if (label != null) {
         widget.onChannelLabelChanged(channel, label.isEmpty ? null : label);
@@ -731,16 +737,6 @@ class _DigitalChartState extends State<DigitalChart> {
     } else if (selected == 'delete-label') {
       widget.onChannelLabelChanged(channel, null);
     }
-  }
-
-  /// Prompts for a label text. Returns `null` when cancelled, otherwise the
-  /// trimmed text; an empty result means the caller should delete the label.
-  Future<String?> _promptLabel(String title, String? initial) async {
-    final String? result = await showDialog<String>(
-      context: context,
-      builder: (context) => _LabelDialog(title: title, initial: initial ?? ''),
-    );
-    return result?.trim();
   }
 
   /// Lane under [y]: an analog row inside the analog band or a digital row.
@@ -794,55 +790,5 @@ class _DigitalChartState extends State<DigitalChart> {
       }
     }
     return best == null ? null : (channel: best, analog: false);
-  }
-}
-
-/// Dialog that owns its [TextEditingController], so the controller outlives
-/// the dialog's exit animation and the [TextField] unmount.
-class _LabelDialog extends StatefulWidget {
-  const _LabelDialog({required this.title, required this.initial});
-
-  final String title;
-  final String initial;
-
-  @override
-  State<_LabelDialog> createState() => _LabelDialogState();
-}
-
-class _LabelDialogState extends State<_LabelDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initial,
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() => Navigator.of(context).pop(_controller.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        maxLength: 24,
-        decoration: const InputDecoration(
-          hintText: 'Label text',
-          counterText: '',
-        ),
-        onSubmitted: (_) => _submit(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('OK')),
-      ],
-    );
   }
 }

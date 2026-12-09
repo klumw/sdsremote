@@ -56,8 +56,9 @@ extension _HomeAnalogMarkers on _OsciHomePageState {
   /// Index of the marker whose handle or dashed line is under
   /// [localPosition], or null.
   ///
-  /// The context menu accepts the whole marker line, while dragging starts
-  /// only at the handle above it.
+  /// Used for the grab-and-drag gesture and the context menu, matching the
+  /// digital chart: the top strip accepts the handle with a wider tolerance,
+  /// the rest of the chart the marker line.
   int? _findMarkerUnder(Offset localPosition, Size size) {
     final handle = _findMarkerHandle(localPosition, size);
     if (handle != null) return handle;
@@ -86,10 +87,15 @@ extension _HomeAnalogMarkers on _OsciHomePageState {
   }
 
   /// Shows the marker context menu at [globalPosition].
+  ///
+  /// The menu matches the digital chart menu: add or edit the marker label,
+  /// delete the label, then delete the marker itself.
   Future<void> _showMarkerMenu(Offset globalPosition, int index) async {
     if (index < 0 || index >= _analogMarkers.length) return;
     final overlay = Overlay.of(context).context.findRenderObject();
     if (overlay is! RenderBox) return;
+    final current = _analogMarkers[index].label?.trim();
+    final hasLabel = current != null && current.isNotEmpty;
     final selected = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
@@ -98,34 +104,69 @@ extension _HomeAnalogMarkers on _OsciHomePageState {
       ),
       items: <PopupMenuEntry<String>>[
         PopupMenuItem<String>(
-          value: 'delete-marker',
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.delete_outline, size: 16),
-              SizedBox(width: 8),
-              Text('Delete marker'),
-            ],
+          value: 'edit-label',
+          child: _markerMenuRow(
+            Icons.label_outline,
+            hasLabel ? 'Edit label…' : 'Add label…',
           ),
+        ),
+        if (hasLabel)
+          PopupMenuItem<String>(
+            value: 'delete-label',
+            child: _markerMenuRow(Icons.label_off_outlined, 'Delete label'),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          value: 'delete-marker',
+          child: _markerMenuRow(Icons.delete_outline, 'Delete marker'),
         ),
       ],
     );
-    if (selected == 'delete-marker') {
+    if (selected == null || !mounted) return;
+    if (selected == 'edit-label') {
+      final label = await showMarkerLabelDialog(
+        context,
+        title: 'Label for marker ${index + 1}',
+        initial: current,
+      );
+      if (!mounted || label == null) return;
+      _setAnalogMarkerLabel(index, label.isEmpty ? null : label);
+    } else if (selected == 'delete-label') {
+      _setAnalogMarkerLabel(index, null);
+    } else if (selected == 'delete-marker') {
       _deleteAnalogMarker(index);
     }
   }
 
-  /// Starts dragging the marker handle under the pointer.
+  /// Menu row with an icon and a label, matching the digital chart menu.
+  Widget _markerMenuRow(IconData icon, String text) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [Icon(icon, size: 16), const SizedBox(width: 8), Text(text)],
+  );
+
+  /// Sets or clears the label of an analog marker.
+  void _setAnalogMarkerLabel(int index, String? label) {
+    if (index < 0 || index >= _analogMarkers.length) return;
+    final marker = _analogMarkers[index];
+    _setState(() {
+      _analogMarkers[index] = WaveformMarker(
+        timeSeconds: marker.timeSeconds,
+        label: label,
+      );
+    });
+  }
+
+  /// Starts dragging the marker under the pointer.
+  ///
+  /// Like the digital chart, the whole marker line is grabbable, not only the
+  /// triangle at the top of the chart.
   bool _startMarkerDrag(DragStartDetails details) {
     final size = _getWaveformSize();
     if (size == null || size.width <= 0) return false;
-    final index = _findMarkerHandle(details.localPosition, size);
+    final index = _findMarkerUnder(details.localPosition, size);
     if (index == null) return false;
-    final markerX =
-        _analogMarkerFraction(_analogMarkers[index].timeSeconds) * size.width;
     _setState(() {
       _draggingMarkerIndex = index;
-      _markerDragOffsetPx = details.localPosition.dx - markerX;
       _hoveredCursorType = 'marker';
     });
     return true;
@@ -138,9 +179,7 @@ extension _HomeAnalogMarkers on _OsciHomePageState {
     if (index == null || index >= _analogMarkers.length) return;
     if (size == null || size.width <= 0) return;
 
-    final double x = (details.localPosition.dx - _markerDragOffsetPx)
-        .clamp(0.0, size.width)
-        .toDouble();
+    final double x = details.localPosition.dx.clamp(0.0, size.width).toDouble();
     final time = _analogTimeAtFraction(x / size.width);
     final marker = _analogMarkers[index];
     if (marker.timeSeconds == time) return;
@@ -158,7 +197,9 @@ extension _HomeAnalogMarkers on _OsciHomePageState {
     });
   }
 
-  Future<void> _addAnalogMarker() async {
+  /// Adds a marker directly, without a dialog; the label and position are
+  /// edited in the chart (drag the line, right-click for the label menu).
+  void _addAnalogMarker() {
     if (_analogMarkers.length >= analogMarkerLimit || !_waveformAcquired) {
       return;
     }
@@ -176,14 +217,7 @@ extension _HomeAnalogMarkers on _OsciHomePageState {
       if (!conflict) break;
       time += visibleSpan * 0.08;
     }
-    if (!mounted) return;
-    final result = await showAnalogMarkerDialog(
-      context,
-      initial: WaveformMarker(timeSeconds: time),
-      title: 'Add marker',
-    );
-    if (!mounted || result == null) return;
-    _setState(() => _analogMarkers.add(result));
+    _setState(() => _analogMarkers.add(WaveformMarker(timeSeconds: time)));
   }
 
   Future<void> _editAnalogMarker(int index) async {

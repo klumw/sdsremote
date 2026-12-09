@@ -1775,12 +1775,13 @@ differ slightly from the requested values because the scope quantizes skew and V
 The **Markers** section of the Wave Tools panel places up to four named time markers in the time-domain chart.
 Each marker is an amber dashed vertical line with a small triangle and a label that shows its name and the time.
 
-* **Add** — After a waveform is acquired, the **Add** button opens a dialog for the marker name and time. With X cursors  
-  enabled it starts at X cursor 1, otherwise at the trigger position; it is placed beside nearby markers so the lines do  
-  not overlap. A marker without a name is shown as `M1`, `M2` and so on. The time is entered in ns, µs, ms or s and is  
-  relative to the trigger event, like the X cursors (see [X Cursors (Time)](#x-cursors-time)).
-* **Move** — Grab the triangle or the upper end of a marker line with the mouse and drag it sideways; the marker and  
-  the `Δ` values follow the pointer.
+* **Add** — After a waveform is acquired, **Add Time Marker** places a new marker immediately, without a dialog. With X
+  cursors enabled it starts at X cursor 1, otherwise at the centre of the visible time window; it is placed beside nearby
+  markers so the lines do not overlap. A marker without a name is shown as `M1`, `M2` and so on.
+* **Label** — Right-click a marker line or its triangle and choose **Add label…** or **Edit label…** to name it (up to
+  24 characters). **Delete label** removes the name and the marker falls back to `M1`, `M2` and so on.
+* **Move** — Grab the marker line anywhere on the chart, or its triangle, and drag it sideways; the marker follows the
+  pointer and the `Δ` values update. The pointer shows a grab cursor over the whole line.
 * **Delta** — The chart shows the time difference to the previous marker as `Δ`.
 * **Delete** — Right-click a marker line or its triangle and choose **Delete marker** to remove it.
 
@@ -2382,7 +2383,6 @@ The header above the chart summarizes the acquisition:
   differs, the number of transferred points; the current timebase and the time of the last acquisition. The row scrolls
   horizontally when the window is narrow.
 * **Decode chip** — appears while a protocol decode is available and shows the protocol and format, the frame, clock, bus, baud or bit rate, the data width and the channel layout. Hover the chip for the assigned lines, the confidence and the detector's evidence.
-* **Add marker** — places a time marker near the centre of the visible window. Up to four markers are possible; the button is disabled when the limit is reached.
 * **Reset** — clears the lane positions, the visible data lines, the markers and the channel labels. Analog lanes return to visible. Disabled when there is nothing to reset.
 * **Refresh** — reads the channels that are switched on and redraws the chart. It is enabled as soon as at least one analog or digital channel is visible; the analog channels are also read while digital mode is off. While the transfer runs, the button shows the progress (`Reading 4/8`), and a progress bar appears below the header.
 * **AI Agent** — the AI button at the far right opens the [Digital Panel AI assistant](#97-digital-panel-ai-assistant).
@@ -2449,6 +2449,9 @@ The sidebar contains the instrument settings, in the same order as the controls.
   * The protocol-specific settings and the decoded content are described in [9.6 Protocol Decoding](#96-protocol-decoding).
 * **Zoom** — the same Zoom section as in the Wave Tools panel: **−** (Zoom out) halves and **+** (Zoom in) doubles the time-axis zoom between 1× and 16×; the middle label shows the current factor and the reset button returns to the full time range.
 * **Horizontal** — the two arrow buttons step the timebase through the 1-2-5 sequence from 1 ns/div to 100 s/div (down = smaller, up = larger); the current value is shown between them. A step writes `TDIV` and refreshes the record.
+* **Markers** — the **Add Time Marker** action places a time marker near the centre of the visible window, styled like the Markers
+  section of the Wave Tools panel. Up to four markers are possible; the action is disabled when the limit is reached. The markers themselves are
+  moved, labelled and deleted in the chart (see [9.3 Chart Controls](#93-chart-controls)).
 * **Thresholds** — on four-channel instruments, separate settings for **L8 · D0–D7** and **H8 · D8–D15**:
   * **Logic family** — TTL, CMOS, LVCMOS 3.3 V, LVCMOS 2.5 V or Custom (`L8:TSM` / `H8:TSM`). The readback threshold is shown below the selector.
   * **Custom threshold** — for the Custom family, enter the threshold in volts and press the check button or Enter (`L8:CUS` / `H8:CUS`). The value is validated and read back from the scope.

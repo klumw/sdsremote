@@ -248,8 +248,6 @@ extension _HomeDigitalView on _OsciHomePageState {
                     // The action buttons follow the decode chip so they stay
                     // next to the protocol information while it is visible.
                     const SizedBox(width: 12),
-                    _buildDigitalMarkerButton(),
-                    const SizedBox(width: 10),
                     _buildDigitalPositionResetButton(),
                     const SizedBox(width: 12),
                     _buildDigitalRefreshButton(),
@@ -299,32 +297,6 @@ extension _HomeDigitalView on _OsciHomePageState {
           onPressed: configured ? controller.toggleOpen : null,
         );
       },
-    );
-  }
-
-  Widget _buildDigitalMarkerButton() {
-    final bool canAdd = _digitalMarkers.length < _maxDigitalMarkers;
-    return Tooltip(
-      message: canAdd
-          ? 'Add time marker'
-          : 'Maximum of $_maxDigitalMarkers markers reached',
-      child: TextButton.icon(
-        key: const ValueKey('digital-header-add-marker'),
-        onPressed: canAdd ? _addDigitalMarker : null,
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          minimumSize: const Size(0, 40),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          foregroundColor: Colors.white70,
-          backgroundColor: const Color(0xFF172A45),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Colors.white24, width: 0.8),
-          ),
-        ),
-        icon: const Icon(Icons.bookmark_add, size: 14),
-        label: const Text('Add marker', style: TextStyle(fontSize: 10)),
-      ),
     );
   }
 
