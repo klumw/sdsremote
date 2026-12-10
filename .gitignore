@@ -15,8 +15,22 @@ tests/
 !/test/src/signal_generator/**
 !/test/src/bode/
 !/test/src/bode/**
+!/test/src/digital/
+/test/src/digital/*
+!/test/src/digital/protocols/
+/test/src/digital/protocols/*
+!/test/src/digital/protocols/can_fd_test_signals.dart
+!/test/src/digital/protocols/can_crc_test.dart
+!/test/src/digital/protocols/can_fd_signal_test.dart
+!/test/src/digital/protocols/can_fd_timing_test.dart
+!/test/src/digital/protocols/can_fd_protocol_test.dart
+!/test/src/digital/protocols/can_fd_analog_test.dart
+!/test/src/digital/protocols/can_fd_golden.dart
+!/test/src/digital/protocols/can_fd_golden_test.dart
 !/test/fixtures/
 !/test/fixtures/duplicate_pairs.json
+!/test/fixtures/can_fd/
+!/test/fixtures/can_fd/**
 !/test/jds6600_check.dart
 
 

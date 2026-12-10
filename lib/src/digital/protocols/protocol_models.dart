@@ -11,6 +11,7 @@ enum DigitalProtocol {
   i2c('I2C'),
   uart('UART'),
   can('CAN'),
+  canFd('CAN FD'),
   lin('LIN');
 
   const DigitalProtocol(this.label);
@@ -26,6 +27,7 @@ const List<DigitalProtocol> decodableDigitalProtocols = <DigitalProtocol>[
   DigitalProtocol.spi,
   DigitalProtocol.uart,
   DigitalProtocol.can,
+  DigitalProtocol.canFd,
 ];
 
 /// Protocols that decode with at most two signal lines.
@@ -38,6 +40,7 @@ const List<DigitalProtocol> twoChannelDigitalProtocols = <DigitalProtocol>[
   DigitalProtocol.spi,
   DigitalProtocol.uart,
   DigitalProtocol.can,
+  DigitalProtocol.canFd,
 ];
 
 /// Logical role of a digital line inside a protocol.

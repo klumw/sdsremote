@@ -860,6 +860,15 @@ extension _HomeDigitalView on _OsciHomePageState {
     if (decode.assignment.protocol == DigitalProtocol.can) {
       return _formatDigitalBitRate(hertz);
     }
+    if (decode.assignment.protocol == DigitalProtocol.canFd) {
+      final settings = decode.assignment.settings;
+      final double nominal =
+          (settings['nominalBitRate'] as num?)?.toDouble() ?? 500000;
+      final double data =
+          (settings['dataBitRate'] as num?)?.toDouble() ?? 2000000;
+      return '${_formatDigitalBitRate(nominal)} / '
+          '${_formatDigitalBitRate(data)}';
+    }
     return _formatDigitalDecodeFrequency(hertz);
   }
 

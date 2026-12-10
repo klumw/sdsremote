@@ -16,6 +16,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'digital_models.dart';
+import 'protocols/can_fd_models.dart';
 import 'protocols/can_protocol.dart';
 import 'protocols/i2c_protocol.dart';
 import 'protocols/i2s_protocol.dart';
@@ -469,6 +470,7 @@ class DigitalReport {
       DigitalProtocol.spi => 'Line',
       DigitalProtocol.uart => 'Line',
       DigitalProtocol.can => 'Type',
+      DigitalProtocol.canFd => 'Type',
       _ => 'Slot',
     };
     widgets.add(
@@ -501,6 +503,7 @@ class DigitalReport {
                 DigitalProtocol.spi => _spiElementLine(shown[index]),
                 DigitalProtocol.uart => _uartElementLine(shown[index]),
                 DigitalProtocol.can => _canElementType(shown[index]),
+                DigitalProtocol.canFd => _canFdElementType(shown[index]),
                 _ => _text(shown[index].metadata['slot']) ?? 'N/A',
               },
             ],
@@ -612,6 +615,45 @@ class DigitalReport {
         ],
       ];
     }
+    if (assignment.protocol == DigitalProtocol.canFd) {
+      final decoder = CanFdDecoderSettings.fromAssignment(assignment);
+      final bool differential =
+          decoder.inputMode == CanFdInputMode.differential ||
+          (decoder.inputMode == CanFdInputMode.auto &&
+              assignment.hasRole(ProtocolRole.canLow));
+      final double? manualThreshold = differential
+          ? decoder.differentialThresholdVolts
+          : decoder.singleEndedThresholdVolts;
+      return <List<String>>[
+        ['Nominal bit rate', '${decoder.nominalBitRate} bit/s'],
+        ['Data bit rate', '${decoder.dataBitRate} bit/s'],
+        [
+          'Sample points',
+          '${decoder.nominalSamplePointPercent.toStringAsFixed(1)} % / '
+              '${decoder.dataSamplePointPercent.toStringAsFixed(1)} %',
+        ],
+        [
+          'Input',
+          differential ? 'Differential (CAN_H + CAN_L)' : 'Single line',
+        ],
+        ['Threshold', decoder.thresholdMode.label],
+        if (manualThreshold != null)
+          ['Manual threshold', '${manualThreshold.toStringAsFixed(2)} V'],
+        [
+          'Hysteresis',
+          '${(differential ? decoder.differentialHysteresisPercent : decoder.singleEndedHysteresisPercent).toStringAsFixed(1)} %',
+        ],
+        ['Polarity', decoder.polarity.label],
+        [
+          'Deskew',
+          '${decoder.deskew.toStringAsFixed(1)} ${decoder.deskewUnit.label}',
+        ],
+        [
+          'CRC',
+          decoder.isoFd ? 'ISO 11898-1:2015' : 'Bosch 2012 (experimental)',
+        ],
+      ];
+    }
     if (assignment.protocol == DigitalProtocol.i2s) {
       final decoder = I2sDecoderSettings.fromAssignment(assignment);
       return <List<String>>[
@@ -710,6 +752,38 @@ class DigitalReport {
         ['Remote frames', '$remote'],
         ['CRC errors', '$crcErrors'],
       ];
+    } else if (decode.assignment.protocol == DigitalProtocol.canFd) {
+      final settings = CanFdDecoderSettings.fromAssignment(decode.assignment);
+      final int classic = decode.items
+          .where((item) => item.metadata['format'] == 'classic')
+          .length;
+      final int fd = decode.items
+          .where((item) => item.metadata['format'] == 'fd')
+          .length;
+      final int brs = decode.items
+          .where((item) => item.metadata['brs'] == true)
+          .length;
+      final int crcErrors = decode.items
+          .where((item) => item.metadata['crcOk'] == false)
+          .length;
+      final int stuffErrors = decode.items.where((item) {
+        final errors = item.metadata['errors'];
+        return errors is List && errors.contains('stuff');
+      }).length;
+      final int incomplete = decode.items
+          .where((item) => item.metadata['status'] == 'incomplete')
+          .length;
+      rows = <List<String>>[
+        ['Nominal bit rate', '${settings.nominalBitRate} bit/s'],
+        ['Data bit rate', '${settings.dataBitRate} bit/s'],
+        ['Frames', '${decode.frameCount}'],
+        ['Classic frames', '$classic'],
+        ['FD frames', '$fd'],
+        ['BRS frames', '$brs'],
+        ['CRC errors', '$crcErrors'],
+        ['Stuff errors', '$stuffErrors'],
+        ['Incomplete frames', '$incomplete'],
+      ];
     } else {
       rows = <List<String>>[
         ['Frame rate', _fmtFrequency(decode.framesPerSecond)],
@@ -761,6 +835,24 @@ class DigitalReport {
         'tx' => 'TX',
         _ => 'N/A',
       };
+
+  static String _canFdElementType(DecodedItem item) {
+    if (item.metadata['kind'] == 'errorFrame') {
+      return 'Error/overload frame';
+    }
+    if (item.metadata['status'] == 'incomplete') return 'Incomplete frame';
+    final bool fd = item.metadata['format'] == 'fd';
+    final bool extended = item.metadata['extended'] == true;
+    final String base =
+        '${fd ? 'FD ' : ''}${extended ? 'Extended' : 'Standard'} Data';
+    if (item.metadata['crcOk'] == false) return '$base CRC error';
+    final Object? errors = item.metadata['errors'];
+    if (errors is List && errors.contains('stuff')) {
+      return '$base stuff error';
+    }
+    if (item.metadata['acked'] == false) return '$base no ACK';
+    return base;
+  }
 
   static String _canElementType(DecodedItem item) {
     final bool extended = item.metadata['extended'] == true;
@@ -894,7 +986,9 @@ List<String> analyzeDigitalProtocolDeviations({
   // Every UART and CAN frame is independent; idle time between frames is
   // normal and is not a missing element in the decoded timeline.
   final bool isUart = decode.assignment.protocol == DigitalProtocol.uart;
-  final bool isCan = decode.assignment.protocol == DigitalProtocol.can;
+  final bool isCan =
+      decode.assignment.protocol == DigitalProtocol.can ||
+      decode.assignment.protocol == DigitalProtocol.canFd;
   if (!isUart && !isCan && items.length >= 2) {
     final durations = <double>[
       for (final item in items)

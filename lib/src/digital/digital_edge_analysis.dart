@@ -1072,10 +1072,24 @@ Map<String, dynamic> analyzerDecodeSummary(
   final shown = cap == 0 ? items.length : math.min(items.length, cap);
   return <String, dynamic>{
     'protocol': assignment.protocol.label,
-    if (assignment.protocol == DigitalProtocol.can)
+    if (assignment.protocol == DigitalProtocol.can ||
+        assignment.protocol == DigitalProtocol.canFd)
       'lineMode': assignment.hasRole(ProtocolRole.canLow)
           ? 'differential'
           : 'single',
+    if (assignment.protocol == DigitalProtocol.canFd)
+      'canFd': <String, dynamic>{
+        'classicFrames': items
+            .where((item) => item.metadata['format'] == 'classic')
+            .length,
+        'fdFrames': items
+            .where((item) => item.metadata['format'] == 'fd')
+            .length,
+        'brsFrames': items.where((item) => item.metadata['brs'] == true).length,
+        'errorFrames': items
+            .where((item) => item.metadata['kind'] == 'errorFrame')
+            .length,
+      },
     'roles': roles,
     'settings': <String, dynamic>{
       for (final entry in assignment.settings.entries)
@@ -1103,7 +1117,7 @@ Map<String, dynamic> analyzerDecodeSummary(
               ? null
               : _formatHex(items[index].value!),
           'bitCount': items[index].bitCount,
-          'metadata': _jsonSafe(items[index].metadata),
+          'metadata': _jsonSafe(_aiMetadata(items[index].metadata)),
         },
     ],
     if (detection != null)
@@ -1133,6 +1147,12 @@ String _formatHex(int value) {
   final hex = value.toRadixString(16).toUpperCase();
   return '0x${hex.length.isOdd ? '0$hex' : hex}';
 }
+
+Map<String, Object?> _aiMetadata(Map<String, Object?> metadata) =>
+    <String, Object?>{
+      for (final entry in metadata.entries)
+        if (entry.key != 'fieldRanges') entry.key: entry.value,
+    };
 
 Object? _jsonSafe(Object? value) {
   if (value == null || value is String || value is bool || value is num) {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import '../digital_models.dart';
+import 'can_crc.dart';
 import 'protocol_detector.dart';
 import 'protocol_models.dart';
 import 'signal_features.dart';
@@ -1054,15 +1055,7 @@ class CanProtocolDecoder implements DigitalProtocolDecoder {
   ///
   /// The bits are processed most significant first from the start of frame;
   /// the final register value is the transmitted CRC sequence.
-  static int _canCrc15(List<int> bits) {
-    var crc = 0;
-    for (final bit in bits) {
-      final int feedback = ((crc >> 14) & 1) ^ bit;
-      crc = (crc << 1) & 0x7FFF;
-      if (feedback != 0) crc ^= 0x4599;
-    }
-    return crc;
-  }
+  static int _canCrc15(List<int> bits) => canCrc15(bits);
 
   static List<String> _warningsFor({
     required CanDecoderSettings settings,

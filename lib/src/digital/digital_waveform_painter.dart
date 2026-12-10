@@ -1022,6 +1022,18 @@ class DigitalWaveformPainter extends CustomPainter {
   }
 
   static Color _decodeItemColor(DecodedItem item) {
+    if (item.protocol == DigitalProtocol.canFd) {
+      if (item.metadata['status'] == 'incomplete') {
+        return const Color(0xFF9E9E9E);
+      }
+      final Object? errors = item.metadata['errors'];
+      if (errors is List && errors.isNotEmpty) {
+        return const Color(0xFFFF7043);
+      }
+      return item.metadata['format'] == 'fd'
+          ? const Color(0xFF42A5F5)
+          : _decodeOutlineColor;
+    }
     // SPI data lines and the two UART lines use their own row and colour.
     final Object? line = item.metadata['line'];
     if (line == 'mosi' || line == 'rx') return const Color(0xFF26A69A);
@@ -1819,6 +1831,33 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         ..color = _color.withAlpha(235),
     );
 
+    final Object? fieldRanges = item.metadata['fieldRanges'];
+    if (fieldRanges is List && fieldRanges.isNotEmpty) {
+      final Paint tick = Paint()
+        ..color = _color.withAlpha(150)
+        ..strokeWidth = 1;
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTRB(left + 1, top, right - 1, top + badgeHeight),
+      );
+      for (final Object? raw in fieldRanges) {
+        if (raw is! Map) continue;
+        final Object? name = raw['name'];
+        if (name == 'fixedStuff' || name == 'ifs') continue;
+        for (final String key in const <String>['startSeconds', 'endSeconds']) {
+          final Object? value = raw[key];
+          if (value is! num) continue;
+          final double x =
+              plotRect.left +
+              (value.toDouble() - range.min) / span * plotRect.width;
+          if (x > left && x < right) {
+            canvas.drawLine(Offset(x, top), Offset(x, top + badgeHeight), tick);
+          }
+        }
+      }
+      canvas.restore();
+    }
+
     final TextPainter label = _measurementLabel(_decodeHoverText(item));
     final double centerX = (left + right) / 2;
     // Place the tooltip just above the decode strip so it never covers the
@@ -1830,6 +1869,19 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
 
   /// Full text of a decoded item for the decode-chip tooltip.
   String _decodeHoverText(DecodedItem item) {
+    if (item.protocol == DigitalProtocol.canFd) {
+      final parts = <String>[item.label];
+      if (item.bitCount != null) parts.add('${item.bitCount} bit');
+      final Object? format = item.metadata['format'];
+      if (format is String) {
+        parts.add(format == 'fd' ? 'CAN FD' : 'Classic');
+      }
+      if (item.metadata['brs'] == true) parts.add('BRS');
+      if (item.metadata['esi'] == true) parts.add('ESI');
+      final Object? crcType = item.metadata['crcType'];
+      if (crcType != null) parts.add('CRC-$crcType');
+      return parts.join(' · ');
+    }
     final String prefix = switch (item.metadata['line']) {
       'mosi' => 'MOSI ',
       'miso' => 'MISO ',

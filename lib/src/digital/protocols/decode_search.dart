@@ -116,4 +116,7 @@ String _printableAscii(int value, int bitCount) {
 }
 
 bool _isSampleIndexKey(String key) =>
-    key == 'firstBitSample' || key == 'lastBitSample' || key == 'ackSample';
+    key == 'firstBitSample' ||
+    key == 'lastBitSample' ||
+    key == 'ackSample' ||
+    key == 'fieldRanges';

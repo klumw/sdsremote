@@ -1,6 +1,7 @@
 import '../waveform/waveform_models.dart';
 import 'digital_converter.dart';
 import 'digital_models.dart';
+import 'protocols/can_fd_protocol.dart';
 import 'protocols/can_protocol.dart';
 import 'protocols/i2c_protocol.dart';
 import 'protocols/i2s_protocol.dart';
@@ -95,6 +96,7 @@ class DigitalAcquisitionController {
       const SpiProtocolDetector(),
       const UartProtocolDetector(),
       const CanProtocolDetector(),
+      const CanFdProtocolDetector(),
     ],
   );
 

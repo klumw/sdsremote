@@ -11,6 +11,6 @@ Use this skill before giving connection, threshold or acquisition advice.
 - Switch on only the lines being analyzed and use the labels to document the assignment.
 - Choose the timebase so that several complete protocol frames, transfers or words are visible. A decode needs at least one complete frame.
 - The record is a finite window. A signal or frame that starts before or ends after the record is truncated, not faulty. The summary marks lines with truncatedAtStart/truncatedAtEnd and the decode reports a boundary object. Ask for a longer timebase/record or a different trigger position instead of diagnosing a defect.
-- Use a sample rate high enough for the bit rate: at least ten samples per bit-clock period. When the record is decimated, the timing resolution reported by analyzer_measure is the limit.
+- Use a sample rate high enough for the bit rate: at least ten samples per bit-clock period. When the record is decimated, the timing resolution reported by analyzer_measure is the limit. For CAN FD the data phase is the limiting rate: check the samples per data bit separately (10 required, 20 recommended); the 50,000-point analog transfer limit can undersample long records at 2-8 Mbit/s.
 - For a two-wire bus, verify that both lines idle high; for SPI, verify the chip-select idle level and polarity when a chip select is assigned (a two-channel instrument has none); for I2S, verify that the word-select frequency equals the audio sample rate.
 - State the assumptions (logic family, threshold, supply voltage, bit rate) when the user has not provided them.

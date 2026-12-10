@@ -1,6 +1,6 @@
 ---
 name: Digital protocol reference
-description: I2C, SPI, I2S/TDM and CAN 2.0A/B know-how and the general protocol troubleshooting sequence; load for a protocol question.
+description: I2C, SPI, I2S/TDM, CAN 2.0A/B and CAN FD know-how and the general protocol troubleshooting sequence; load for a protocol question.
 ---
 
 Use this reference for protocol questions and for protocol troubleshooting.
@@ -39,6 +39,16 @@ Use this reference for protocol questions and for protocol troubleshooting.
 - A frame consists of the start of frame, arbitration and control fields, 0-8 data bytes, a 15-bit CRC, the acknowledge field and the end of frame. Bit stuffing inserts one opposite bit after five equal bits.
 - The decoder checks bit stuffing, CRC-15, CRC and ACK delimiters and end of frame. A CRC failure is a real frame error; an incomplete frame at the record boundary is truncation, not a fault.
 - Typical faults: wrong threshold (for a 5 V transceiver about 3.0 V for CAN_H and 2.0 V for CAN_L), missing common ground, missing bus termination, swapped CAN_H/CAN_L in differential mode, wrong bit rate.
+
+### CAN FD (ISO 11898-1:2015)
+- CAN FD uses the same dominant/recessive bus as CAN 2.0 but adds the FDF bit, a second data-phase bit rate, the BRS and ESI flags and up to 64 data bytes. Classic and FD frames appear in the same capture; the decoder reports the format per frame.
+- Select the decoder manually as CAN FD; there is no CAN FD auto-detection. Set the nominal and data bit rate and both sample points; typical values are 500 kbit/s / 2 Mbit/s with 80 % / 75 %.
+- Input modes: a single line (CAN_H, CAN_L or a transceiver RX pin) or a differential CAN_H/CAN_L pair. Analog channels use adaptive thresholds; digital lines use the panel threshold. The differential mode cancels common-mode noise and normally needs no deskew.
+- FD dynamic stuffing stops at the end of the data field; the stuff-count field and the CRC use fixed stuff bits. The decoder checks the stuff count and its parity, CRC-17 (up to 16 bytes) or CRC-21 (more), the fixed stuff bits, ACK/EOF and the FD form rules (dominant RRS and res).
+- BRS frames switch to the data bit rate at the BRS sample point and back at the CRC delimiter. A wrong data bit rate or sample point corrupts the data phase while the arbitration phase may still look valid.
+- Frame metadata: format, identifier, BRS, ESI, DLC and decoded length, data, stuff count received/calculated, CRC type and values, ACK, errors and per-field time ranges. Errors include stuff, form, CRC, stuff count/parity, incomplete and insufficient sampling.
+- Typical faults: wrong nominal/data bit rate, wrong sample points, too few samples per data bit (the 50,000-point analog transfer limit), swapped CAN_H/CAN_L, probing the wrong wire, or a non-ISO node (the experimental Non-ISO mode is off by default).
+- A CRC failure in the data phase is a real frame error; an incomplete frame at the record boundary is truncation, not a fault.
 
 ### General protocol troubleshooting
 1. Identify the lines by label and activity. A line with no edges is either idle, not probed correctly or has the wrong threshold.

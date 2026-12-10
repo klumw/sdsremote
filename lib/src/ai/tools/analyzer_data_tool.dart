@@ -109,7 +109,7 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
         'active during a transfer, or whether a line is stable at the sample '
         'edge. Set window_seconds to receive the nearest-edge statistics; '
         'with 0 only the levels are reported; '
-        '"decode" — the current I2S, I2C, SPI, UART or CAN decode with frame '
+        '"decode" — the current I2S, I2C, SPI, UART, CAN 2.0 or CAN FD decode with frame '
         'count, frame rate, word length, decoded values, decoder warnings, the '
         'CAN line mode (single or differential) and a boundary object that '
         'marks signals truncated by the capture window. '

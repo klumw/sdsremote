@@ -24,6 +24,8 @@ String detectedProtocolFormatLabel(ProtocolDecodeResult decode) {
       return 'UART ${uartFrameFormatLabel(UartDecoderSettings.fromAssignment(decode.assignment))}';
     case DigitalProtocol.can:
       return _canFormatLabel(decode);
+    case DigitalProtocol.canFd:
+      return _canFdFormatLabel(decode);
     case DigitalProtocol.tdm:
     case DigitalProtocol.lin:
       return decode.assignment.protocol.label;
@@ -46,6 +48,24 @@ String _canFormatLabel(ProtocolDecodeResult decode) {
   if (hasExtended) return 'CAN 2.0B';
   if (hasStandard) return 'CAN 2.0A';
   return 'CAN 2.0A/B';
+}
+
+/// CAN FD frame formats present in [decode]: classic only, FD only or both.
+String _canFdFormatLabel(ProtocolDecodeResult decode) {
+  var hasClassic = false;
+  var hasFd = false;
+  for (final item in decode.items) {
+    switch (item.metadata['format']) {
+      case 'fd':
+        hasFd = true;
+      case 'classic':
+        hasClassic = true;
+    }
+  }
+  if (hasClassic && hasFd) return 'CAN 2.0/FD';
+  if (hasFd) return 'CAN FD';
+  if (hasClassic) return 'CAN 2.0';
+  return 'CAN FD';
 }
 
 String _i2cFormatLabel(ProtocolDecodeResult decode) {
@@ -89,6 +109,7 @@ String decodedRateLabel(ProtocolDecodeResult decode) =>
       DigitalProtocol.spi => 'Clock rate',
       DigitalProtocol.uart => 'Baud rate',
       DigitalProtocol.can => 'Bit rate',
+      DigitalProtocol.canFd => 'Bit rates',
       _ => 'Sample rate',
     };
 
@@ -115,6 +136,10 @@ List<ProtocolRole> protocolRoles(DigitalProtocol protocol) =>
         ProtocolRole.tx,
       ],
       DigitalProtocol.can => const <ProtocolRole>[
+        ProtocolRole.canBus,
+        ProtocolRole.canLow,
+      ],
+      DigitalProtocol.canFd => const <ProtocolRole>[
         ProtocolRole.canBus,
         ProtocolRole.canLow,
       ],
@@ -148,7 +173,8 @@ String protocolRoleDisplayLabel(
   ProtocolAssignment assignment,
 ) {
   if (role == ProtocolRole.canBus &&
-      assignment.protocol == DigitalProtocol.can &&
+      (assignment.protocol == DigitalProtocol.can ||
+          assignment.protocol == DigitalProtocol.canFd) &&
       assignment.hasRole(ProtocolRole.canLow)) {
     return 'CAN H';
   }
@@ -161,7 +187,8 @@ String protocolRoleShortLabelFor(
   ProtocolAssignment? assignment,
 ) {
   if (role == ProtocolRole.canBus &&
-      assignment?.protocol == DigitalProtocol.can &&
+      (assignment?.protocol == DigitalProtocol.can ||
+          assignment?.protocol == DigitalProtocol.canFd) &&
       assignment?.hasRole(ProtocolRole.canLow) == true) {
     return 'CAN H';
   }

@@ -2344,7 +2344,7 @@ When a JDS6600 or FY6900 is configured and connected, the assistant can control 
 The **Digital Panel** turns SDS-Remote into a 16-channel logic analyzer for the digital lines D0–D15 of a supported Siglent MSO oscilloscope.
 It captures the digital lines and the analog channels in one acquisition, draws the digital lines as stacked logic traces,
 adds the analog channels as compressed waveform lanes above them, measures timing between the digital edges and decodes
-I2S, I2C, SPI, UART and CAN 2.0A/B traffic from the captured record. The analog lanes show the signal shape at the same time,
+I2S, I2C, SPI, UART, CAN 2.0A/B and CAN FD traffic from the captured record. The analog lanes show the signal shape at the same time,
 so protocol activity and signal integrity can be correlated directly. On a two-channel oscilloscope the panel works analog-only:
 CH1 and CH2 fill the chart, the digital switch, the digital channel groups and the digital thresholds are hidden, and decoding
 uses I2C, UART, CAN or two-wire SPI (clock plus MOSI or MISO) on the analog lanes.
@@ -2354,7 +2354,7 @@ uses I2C, UART, CAN or two-wire SPI (clock plus MOSI or MISO) on the analog lane
 The Digital Panel is the logic-analyzer view of SDS-Remote. It is used for:
 
 * **Timing analysis** — measure periods, pulse widths, duty cycle and the delay between edges on different data lines.
-* **Protocol analysis** — decode I2S, I2C, SPI, UART and CAN 2.0A/B traffic and inspect addresses, identifiers, data words, acknowledgements, bytes, frames and timing relationships.
+* **Protocol analysis** — decode I2S, I2C, SPI, UART, CAN 2.0A/B and CAN FD traffic and inspect addresses, identifiers, data words, acknowledgements, bytes, frames and timing relationships.
 * **Mixed-signal verification** — check idle levels, edge counts and logic thresholds of the data lines and correlate them with the analog channels of the same acquisition.
 * **Documentation** — place up to four labelled time markers and use the decoded values for reports.
 
@@ -2534,13 +2534,13 @@ sources; CH3, CH4 and the digital inputs D0–D15 do not exist there.
 
 ### 9.6 Protocol Decoding
 
-The Digital Panel decodes **I2S, I2C, SPI, UART and CAN** entirely from the captured digital and analog record; the
+The Digital Panel decodes **I2S, I2C, SPI, UART, CAN 2.0A/B and CAN FD** entirely from the captured digital and analog record; the
 oscilloscope itself is not asked to decode. Analog channels are available as CH1–CH4 on four-channel instruments and as
 CH1–CH2 on two-channel instruments, with logic levels derived from the middle of their voltage swing. The result is drawn as
 a decode strip below the data lanes and summarized in the header's decode chip. Every decode refers to the last acquired
 record: after a scope change press **Refresh**, and changing a decode setting re-decodes the current record immediately. The
 decode settings are application-only, do not change the oscilloscope and are restored on the next start. On a two-channel
-instrument I2C, SPI, UART and CAN are available and the analog lanes are the only signal source; SPI runs as a two-wire bus
+instrument I2C, SPI, UART, CAN and CAN FD are available and the analog lanes are the only signal source; SPI runs as a two-wire bus
 with the clock plus MOSI or MISO and no chip select.
 
 **Detection and assignment**
@@ -2697,10 +2697,38 @@ Bit stuffing inserts one opposite bit after five equal bits so the receivers sta
 
 **Limits**
 
-* Classic CAN 2.0A/B only; CAN FD, CAN XL and the CAN FD data phase are not decoded.
+* The CAN 2.0 decoder handles classic CAN 2.0A/B only; use the separate **CAN FD** decoder for FD traffic. CAN XL is not decoded.
 * One CAN bus per decoder assignment. For a second bus, use another capture or switch the protocol.
 * The decoder requires a complete frame; a record that starts or ends in the middle of a frame loses that frame. Such a frame is truncated by the capture window, not a protocol fault.
 * Differential mode needs both lines on digital inputs with a suitable threshold; it does not use the analog channels.
+
+**CAN FD (ISO 11898-1:2015)**
+
+CAN FD keeps the CAN 2.0 arbitration and error behaviour but adds a flexible data phase: the arbitration phase runs at the nominal bit
+rate, and a frame can switch to a higher data bit rate for the control, data and CRC fields. The FDF bit marks an FD frame, BRS marks
+the switch and ESI reports the error state. FD frames carry up to 64 data bytes, use a stuff count and CRC-17 or CRC-21, and use fixed
+stuff bits in the CRC field. Classical and FD frames can be decoded from the same record.
+
+* **Input modes:** connect CAN_H and CAN_L to two analog channels and assign them to **CAN H** and **CAN L** for the differential mode,
+  or connect a single wire (CAN_H, CAN_L or the transceiver RX pin) to one channel for the single-ended mode. Digital lines work as
+  well. The decoder finds the thresholds automatically from the two signal levels; choose **Level → Manual** to set one yourself.
+* **Bit rates:** set the nominal rate (arbitration, default 500 kbit/s), the data rate (default 2 Mbit/s) and both sample points
+  (default 80 % and 75 %). BRS frames switch at the BRS sample point and back at the CRC delimiter. With BRS=0 the whole FD frame
+  runs at the nominal rate.
+* **Settings:** Input (Auto, Single ended, Differential), Nominal and Data bit rate, SP nom (sample point nominal), SP data (sample
+  point data), Polarity, Level (Automatic, Manual), Deskew with interpolation and CRC (ISO 11898-1:2015 or the experimental
+  Bosch 2012 variant).
+* **Deskew:** a differential pair can be skewed by unequal probe cables. Enter the CAN_L delay in samples or nanoseconds;
+  interpolation keeps the delay accurate at fractions of a sample.
+* **Plausibility:** the decoder warns when the signal hub is too small, when CAN_H and CAN_L appear swapped, when the common-mode level
+  deviates strongly from 2.5 V, or when fewer than 10 samples per data bit are available (20 are recommended).
+* **Checks:** the decoder checks the FD form rules (dominant RRS and res), dynamic and fixed stuffing, the stuff count and its parity,
+  CRC-17/CRC-21, the delimiters, ACK and the end of frame. A frame error aborts the frame and decoding continues at the next bus idle.
+* **Display:** the CAN FD row shows the format, BRS and the payload. FD frames are blue, classic frames green, error frames orange-red
+  and incomplete frames grey. Hover a badge for the full label and the field boundaries; the header chip shows both bit rates.
+* **Limits:** no TDC, CAN XL or live streaming; the decoder is passive. Auto detect is not available for CAN FD; select it manually.
+  The analog transfer is limited to 50,000 points per channel, so long records at high data rates can be undersampled. The Non-ISO
+  (Bosch 2012) mode is experimental and off by default. CRC-21 and the physical fixed-stuff placement still need real reference frames.
 
 **Reading the decode**
 

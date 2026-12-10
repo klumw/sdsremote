@@ -232,7 +232,10 @@ String _metadataText(DecodedItem item, String key) {
 }
 
 bool _isSampleIndexKey(String key) =>
-    key == 'firstBitSample' || key == 'lastBitSample' || key == 'ackSample';
+    key == 'firstBitSample' ||
+    key == 'lastBitSample' ||
+    key == 'ackSample' ||
+    key == 'fieldRanges';
 
 String _number(double value) => value.isFinite ? value.toStringAsFixed(9) : '';
 

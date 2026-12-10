@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../digital/digital_models.dart';
+import '../digital/protocols/can_fd_models.dart';
+import '../digital/protocols/can_fd_protocol.dart';
 import '../digital/protocols/can_protocol.dart';
 import '../digital/protocols/decode_export.dart';
 import '../digital/protocols/i2s_protocol.dart';
@@ -1005,10 +1007,12 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                 scale: 0.7,
                 child: Switch(
                   key: const ValueKey('digital-decode-auto'),
-                  value: settings.autoDetect,
+                  value: protocol == DigitalProtocol.canFd
+                      ? false
+                      : settings.autoDetect,
                   activeThumbColor: Colors.cyanAccent,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: canConfigure
+                  onChanged: canConfigure && protocol != DigitalProtocol.canFd
                       ? (value) {
                           final detected = detection?.assignment;
                           widget.onDecodeSettingsChanged!(
@@ -1342,6 +1346,39 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         _buildDecodeCanPolarity(assignment, enabled),
       ];
     }
+    if (protocol == DigitalProtocol.canFd) {
+      return <Widget>[
+        _buildDecodeCanFdInput(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeCanFdRate(
+          assignment,
+          enabled,
+          label: 'Nominal',
+          key: 'digital-decode-canfd-nominal-bitrate',
+          rates: canFdNominalBitRates,
+          setting: 'nominalBitRate',
+        ),
+        const SizedBox(height: 4),
+        _buildDecodeCanFdRate(
+          assignment,
+          enabled,
+          label: 'Data',
+          key: 'digital-decode-canfd-data-bitrate',
+          rates: canFdDataBitRates,
+          setting: 'dataBitRate',
+        ),
+        const SizedBox(height: 4),
+        _buildDecodeCanFdSamplePoints(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeCanFdPolarity(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeCanFdThreshold(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeCanFdDeskew(assignment, enabled),
+        const SizedBox(height: 4),
+        _buildDecodeCanFdCrcStandard(assignment, enabled),
+      ];
+    }
     if (protocol != DigitalProtocol.i2s) return const <Widget>[];
     return <Widget>[
       _buildDecodeWordLength(assignment, enabled),
@@ -1605,6 +1642,346 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       onChanged: enabled
           ? (value) {
               if (value != null) _updateDecodeSetting('polarity', value.name);
+            }
+          : null,
+    );
+  }
+
+  CanFdDecoderSettings _canFdSettings(ProtocolAssignment? assignment) =>
+      CanFdDecoderSettings.fromAssignment(
+        assignment ??
+            const ProtocolAssignment(
+              protocol: DigitalProtocol.canFd,
+              channels: <ProtocolRole, int>{},
+            ),
+      );
+
+  Widget _buildDecodeCanFdInput(ProtocolAssignment? assignment, bool enabled) {
+    final settings = _canFdSettings(assignment);
+    return _buildDecodeDropdownRow<CanFdInputMode>(
+      key: const ValueKey('digital-decode-canfd-input'),
+      label: 'Input',
+      value: settings.inputMode,
+      items: <DropdownMenuItem<CanFdInputMode>>[
+        for (final mode in CanFdInputMode.values)
+          DropdownMenuItem<CanFdInputMode>(
+            value: mode,
+            child: Text(mode.label),
+          ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) _updateDecodeSetting('inputMode', value.name);
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeCanFdRate(
+    ProtocolAssignment? assignment,
+    bool enabled, {
+    required String label,
+    required String key,
+    required List<int> rates,
+    required String setting,
+  }) {
+    final settings = _canFdSettings(assignment);
+    final int configured = setting == 'nominalBitRate'
+        ? settings.nominalBitRate
+        : settings.dataBitRate;
+    final List<int> values = <int>{
+      ...rates,
+      if (configured > 0) configured,
+    }.toList()..sort();
+    return _buildDecodeDropdownRow<int>(
+      key: ValueKey(key),
+      label: label,
+      value: configured,
+      items: <DropdownMenuItem<int>>[
+        for (final int rate in values)
+          DropdownMenuItem<int>(
+            value: rate,
+            child: Text(_canBitRateLabel(rate)),
+          ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) _updateDecodeSetting(setting, value);
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeCanFdSamplePoints(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final settings = _canFdSettings(assignment);
+    final List<double> nominalPoints = <double>{
+      70,
+      75,
+      80,
+      87.5,
+      settings.nominalSamplePointPercent,
+    }.toList()..sort();
+    final List<double> dataPoints = <double>{
+      70,
+      75,
+      80,
+      87.5,
+      settings.dataSamplePointPercent,
+    }.toList()..sort();
+    return Column(
+      children: <Widget>[
+        _buildDecodeDropdownRow<double>(
+          key: const ValueKey('digital-decode-canfd-nominal-sp'),
+          label: 'SP nom',
+          value: settings.nominalSamplePointPercent,
+          items: <DropdownMenuItem<double>>[
+            for (final double point in nominalPoints)
+              DropdownMenuItem<double>(
+                value: point,
+                child: Text('${point.toStringAsFixed(1)} %'),
+              ),
+          ],
+          onChanged: enabled
+              ? (value) {
+                  if (value != null) {
+                    _updateDecodeSetting('nominalSamplePointPercent', value);
+                  }
+                }
+              : null,
+        ),
+        _buildDecodeDropdownRow<double>(
+          key: const ValueKey('digital-decode-canfd-data-sp'),
+          label: 'SP data',
+          value: settings.dataSamplePointPercent,
+          items: <DropdownMenuItem<double>>[
+            for (final double point in dataPoints)
+              DropdownMenuItem<double>(
+                value: point,
+                child: Text('${point.toStringAsFixed(1)} %'),
+              ),
+          ],
+          onChanged: enabled
+              ? (value) {
+                  if (value != null) {
+                    _updateDecodeSetting('dataSamplePointPercent', value);
+                  }
+                }
+              : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDecodeCanFdPolarity(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final settings = _canFdSettings(assignment);
+    return _buildDecodeDropdownRow<CanFdPolarity>(
+      key: const ValueKey('digital-decode-canfd-polarity'),
+      label: 'Polarity',
+      value: settings.polarity,
+      items: <DropdownMenuItem<CanFdPolarity>>[
+        for (final value in CanFdPolarity.values)
+          DropdownMenuItem<CanFdPolarity>(
+            value: value,
+            child: Text(value.label),
+          ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) _updateDecodeSetting('polarity', value.name);
+            }
+          : null,
+    );
+  }
+
+  Widget _buildDecodeCanFdThreshold(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final settings = _canFdSettings(assignment);
+    final bool differential =
+        settings.inputMode == CanFdInputMode.differential ||
+        (settings.inputMode == CanFdInputMode.auto &&
+            assignment?.hasRole(ProtocolRole.canLow) == true);
+    final Widget modeRow = _buildDecodeDropdownRow<CanFdThresholdMode>(
+      key: const ValueKey('digital-decode-canfd-threshold-mode'),
+      label: 'Level',
+      value: settings.thresholdMode,
+      items: <DropdownMenuItem<CanFdThresholdMode>>[
+        for (final mode in CanFdThresholdMode.values)
+          DropdownMenuItem<CanFdThresholdMode>(
+            value: mode,
+            child: Text(mode.label),
+          ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('thresholdMode', value.name);
+              }
+            }
+          : null,
+    );
+    if (settings.thresholdMode != CanFdThresholdMode.manual) return modeRow;
+    final List<double> values = differential
+        ? const <double>[0.5, 0.6, 0.7, 0.8, 0.9]
+        : const <double>[2.5, 2.75, 3.0, 3.25, 3.5];
+    final double? configured = differential
+        ? settings.differentialThresholdVolts
+        : settings.singleEndedThresholdVolts;
+    final double value = configured != null && values.contains(configured)
+        ? configured
+        : values[2];
+    return Column(
+      children: <Widget>[
+        modeRow,
+        _buildDecodeDropdownRow<double>(
+          key: const ValueKey('digital-decode-canfd-threshold'),
+          label: 'Thresh.',
+          value: value,
+          items: <DropdownMenuItem<double>>[
+            for (final double threshold in values)
+              DropdownMenuItem<double>(
+                value: threshold,
+                child: Text('${threshold.toStringAsFixed(2)} V'),
+              ),
+          ],
+          onChanged: enabled
+              ? (selected) {
+                  if (selected == null) return;
+                  _updateDecodeSetting(
+                    differential
+                        ? 'differentialThresholdVolts'
+                        : 'singleEndedThresholdVolts',
+                    selected,
+                  );
+                }
+              : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDecodeCanFdDeskew(ProtocolAssignment? assignment, bool enabled) {
+    final settings = _canFdSettings(assignment);
+    final bool nanoseconds = settings.deskewUnit == CanFdDeskewUnit.nanoseconds;
+    final List<double> baseValues = nanoseconds
+        ? const <double>[0, 5, 10, 15, 20, 25, 50, 100]
+        : const <double>[0, 1, 2, 3, 4, 5, 8, 10];
+    final List<double> values = <double>{
+      ...baseValues,
+      settings.deskew,
+    }.toList()..sort();
+    return Column(
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: _buildDecodeDropdownRow<CanFdDeskewUnit>(
+                key: const ValueKey('digital-decode-canfd-deskew-unit'),
+                label: 'Deskew',
+                value: settings.deskewUnit,
+                items: <DropdownMenuItem<CanFdDeskewUnit>>[
+                  for (final unit in CanFdDeskewUnit.values)
+                    DropdownMenuItem<CanFdDeskewUnit>(
+                      value: unit,
+                      child: Text(unit.label),
+                    ),
+                ],
+                onChanged: enabled
+                    ? (value) {
+                        if (value != null) {
+                          _updateDecodeSetting('deskewUnit', value.name);
+                        }
+                      }
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: 86,
+              child: _buildDecodeDropdownRow<double>(
+                key: const ValueKey('digital-decode-canfd-deskew'),
+                label: '',
+                value: settings.deskew,
+                items: <DropdownMenuItem<double>>[
+                  for (final double value in values)
+                    DropdownMenuItem<double>(
+                      value: value,
+                      child: Text(
+                        nanoseconds
+                            ? '${value.toStringAsFixed(0)} ns'
+                            : '${value.toStringAsFixed(0)} smp',
+                      ),
+                    ),
+                ],
+                onChanged: enabled
+                    ? (value) {
+                        if (value != null) {
+                          _updateDecodeSetting('deskew', value);
+                        }
+                      }
+                    : null,
+              ),
+            ),
+          ],
+        ),
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text(
+                'Interpolate',
+                style: TextStyle(color: Colors.white54, fontSize: 10),
+              ),
+            ),
+            Transform.scale(
+              scale: 0.7,
+              child: Switch(
+                key: const ValueKey('digital-decode-canfd-deskew-interpolate'),
+                value: settings.interpolateDeskew,
+                activeThumbColor: Colors.cyanAccent,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: enabled
+                    ? (value) =>
+                          _updateDecodeSetting('interpolateDeskew', value)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDecodeCanFdCrcStandard(
+    ProtocolAssignment? assignment,
+    bool enabled,
+  ) {
+    final settings = _canFdSettings(assignment);
+    final CanFdCrcStandard standard = settings.isoFd
+        ? CanFdCrcStandard.iso
+        : CanFdCrcStandard.bosch2012;
+    return _buildDecodeDropdownRow<CanFdCrcStandard>(
+      key: const ValueKey('digital-decode-canfd-crc-standard'),
+      label: 'CRC',
+      value: standard,
+      items: <DropdownMenuItem<CanFdCrcStandard>>[
+        for (final value in CanFdCrcStandard.values)
+          DropdownMenuItem<CanFdCrcStandard>(
+            value: value,
+            child: Text(value.label),
+          ),
+      ],
+      onChanged: enabled
+          ? (value) {
+              if (value != null) {
+                _updateDecodeSetting('crcStandard', value.name);
+              }
             }
           : null,
     );
@@ -2064,10 +2441,13 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     if (callback == null) return;
     final settings = widget.decodeSettings;
     if (settings.protocol == protocol) return;
-    final bool autoDetect = settings.autoDetect;
+    // CAN FD has no automatic detector in this version; select it manually.
+    final bool autoDetect =
+        settings.autoDetect && protocol != DigitalProtocol.canFd;
     callback(
       settings.copyWith(
         protocol: protocol,
+        autoDetect: autoDetect,
         assignment: autoDetect
             ? null
             : ProtocolAssignment(
