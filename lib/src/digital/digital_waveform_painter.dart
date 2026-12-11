@@ -1831,33 +1831,6 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
         ..color = _color.withAlpha(235),
     );
 
-    final Object? fieldRanges = item.metadata['fieldRanges'];
-    if (fieldRanges is List && fieldRanges.isNotEmpty) {
-      final Paint tick = Paint()
-        ..color = _color.withAlpha(150)
-        ..strokeWidth = 1;
-      canvas.save();
-      canvas.clipRect(
-        Rect.fromLTRB(left + 1, top, right - 1, top + badgeHeight),
-      );
-      for (final Object? raw in fieldRanges) {
-        if (raw is! Map) continue;
-        final Object? name = raw['name'];
-        if (name == 'fixedStuff' || name == 'ifs') continue;
-        for (final String key in const <String>['startSeconds', 'endSeconds']) {
-          final Object? value = raw[key];
-          if (value is! num) continue;
-          final double x =
-              plotRect.left +
-              (value.toDouble() - range.min) / span * plotRect.width;
-          if (x > left && x < right) {
-            canvas.drawLine(Offset(x, top), Offset(x, top + badgeHeight), tick);
-          }
-        }
-      }
-      canvas.restore();
-    }
-
     final TextPainter label = _measurementLabel(_decodeHoverText(item));
     final double centerX = (left + right) / 2;
     // Place the tooltip just above the decode strip so it never covers the
