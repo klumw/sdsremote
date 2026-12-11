@@ -159,10 +159,6 @@ extension _HomeDigitalView on _OsciHomePageState {
               ],
             ),
           ),
-          if (_zoomState.zoomFactor > 1.0) ...[
-            const SizedBox(height: 8),
-            _buildHorizontalPanSlider(),
-          ],
         ],
       ),
     );
@@ -245,18 +241,10 @@ extension _HomeDigitalView on _OsciHomePageState {
                         ),
                       ),
                     ],
-                    // The action buttons follow the decode chip so they stay
-                    // next to the protocol information while it is visible.
-                    const SizedBox(width: 12),
-                    _buildDigitalPositionResetButton(),
-                    const SizedBox(width: 12),
-                    _buildDigitalRefreshButton(),
                   ],
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            _buildDigitalAiButton(),
           ],
         ),
         if (controller.isAcquiringDigital) ...[
@@ -302,71 +290,14 @@ extension _HomeDigitalView on _OsciHomePageState {
 
   /// Whether the Reset button has anything to clear.
   bool get _hasDigitalResetTarget =>
+      _zoomState.zoomFactor > DigitalChart.minZoom ||
+      _zoomState.panX != 0.5 ||
       _digitalController.hasCustomOffsets ||
       _digitalController.hasCustomAnalogOffsets ||
       _digitalController.hasHiddenAnalogChannels ||
       _digitalController.hasSelection ||
       _digitalMarkers.isNotEmpty ||
       _digitalChannelLabels.any((label) => label != null && label.isNotEmpty);
-
-  Widget _buildDigitalPositionResetButton() {
-    return Tooltip(
-      message: 'Reset digital view',
-      child: TextButton.icon(
-        key: const ValueKey('digital-header-reset'),
-        onPressed: _hasDigitalResetTarget ? _resetDigitalView : null,
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          minimumSize: const Size(0, 40),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          foregroundColor: Colors.white70,
-          backgroundColor: const Color(0xFF172A45),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Colors.white24, width: 0.8),
-          ),
-        ),
-        icon: const Icon(Icons.restart_alt, size: 14),
-        label: const Text('Reset', style: TextStyle(fontSize: 10)),
-      ),
-    );
-  }
-
-  Widget _buildDigitalRefreshButton() {
-    final controller = _digitalController;
-    final bool anyAnalogVisible = [
-      for (var channel = 0; channel < _analogChannelCount; channel++)
-        channel < controller.analogChannelVisible.length &&
-            controller.analogChannelVisible[channel],
-    ].any((visible) => visible);
-    // Refresh is possible as soon as one analog or digital channel is
-    // visible; the analog lanes do not need the digital mode. On a
-    // two-channel instrument the hidden digital selection does not count.
-    final bool anyDigitalVisible =
-        controller.digitalChannelsAvailable && controller.hasSelection;
-    final enabled =
-        _isOnline &&
-        !_isMacroPlaying &&
-        !controller.isAcquiringDigital &&
-        (anyDigitalVisible || anyAnalogVisible);
-    return FilledButton.icon(
-      key: const ValueKey('digital-acquire'),
-      onPressed: enabled ? () => unawaited(_acquireDigital()) : null,
-      icon: controller.isAcquiringDigital
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.refresh, size: 18),
-      label: Text(
-        controller.isAcquiringDigital
-            ? 'Reading ${controller.progressDone}/'
-                  '${controller.progressTotal}'
-            : 'Refresh',
-      ),
-    );
-  }
 
   Widget _digitalStatusChip(String label, {Color? color, String? tooltip}) {
     final chip = Container(
@@ -545,8 +476,8 @@ extension _HomeDigitalView on _OsciHomePageState {
     }
   }
 
-  /// Steps the scope timebase through the 1-2-5 sequence and refreshes the
-  /// digital record.
+  /// Steps the scope timebase through the 1-2-5 sequence, clears the chart
+  /// immediately and refreshes the digital record.
   Future<void> _stepDigitalTimebase(int direction) async {
     if (!_canControlDigital) return;
     final double current = _digitalController.tdDiv;
@@ -567,12 +498,20 @@ extension _HomeDigitalView on _OsciHomePageState {
     }
     final double next = _digitalTimebaseSteps[index];
     if ((next - current).abs() <= current * 1e-6) return;
+    // Clear the chart immediately on the button press: the displayed record
+    // belongs to the old timebase and must not stay visible while the scope
+    // applies the new value and the record is read again.
+    _setState(() {
+      _digitalController.clearDisplayedTraces();
+    });
     final String value = next.toStringAsExponential(2).toUpperCase();
     if (!await _sendCommand('TDIV $value')) return;
     _setState(() {
       _digitalController.tdDiv = next;
     });
-    if (!mounted || !_digitalController.digitalEnabled) return;
+    // The timebase also changes the analog lanes of the Digital Panel, so the
+    // record is refreshed even when digital mode is off.
+    if (!mounted) return;
     // Let the instrument apply the new timebase before reading the record.
     await Future.delayed(
       const Duration(milliseconds: _OsciHomePageState._refreshDelayMs),
@@ -723,10 +662,14 @@ extension _HomeDigitalView on _OsciHomePageState {
     unawaited(_persistAnalogChannelOffsets());
   }
 
-  /// Full digital reset: channel positions, active data lines, marker data
-  /// and labels.
+  /// Full digital reset: channel positions, active data lines, marker data,
+  /// labels and the horizontal zoom.
   void _resetDigitalView() {
     _setState(() {
+      _zoomState = _zoomState.copyWith(
+        zoomFactor: DigitalChart.minZoom,
+        panX: 0.5,
+      );
       _digitalController.resetChannelOffsets();
       if (_digitalController.digitalChannelsAvailable) {
         _digitalController.setChannelRangeVisible(0, 15, false);

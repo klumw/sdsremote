@@ -21,7 +21,6 @@ class HomePageTopBar extends StatelessWidget {
     required this.waveformAcquired,
     required this.digitalAcquired,
     required this.isAcquiringDigital,
-    required this.showDigital,
     required this.digitalAnalogOnly,
     required this.digitalAvailable,
     required this.isOnline,
@@ -59,7 +58,6 @@ class HomePageTopBar extends StatelessWidget {
   final bool waveformAcquired;
   final bool digitalAcquired;
   final bool isAcquiringDigital;
-  final bool showDigital;
   final bool digitalAnalogOnly;
   final bool digitalAvailable;
   final bool isOnline;
@@ -255,31 +253,29 @@ class HomePageTopBar extends StatelessWidget {
               ? null
               : onAcquireWaveform,
         ),
-        if (showDigital) ...[
-          const SizedBox(width: 16),
-          // Acquire Digital (MSO) channels
-          OsciToolbarButton(
-            label: isAcquiringDigital ? "Acquiring..." : "Digital",
-            active: activePanel == ActivePanel.none && digitalAcquired,
-            icon: isAcquiringDigital
-                ? const AnimatedSyncIcon(size: 25, color: Colors.white)
-                : const Icon(Icons.stairs, size: 25),
-            tooltip: digitalAvailable
-                ? (digitalAnalogOnly
-                      ? 'Digital panel (analog channels only)'
-                      : 'Digital channels (D0-D15)')
-                : 'Digital mode is not available on this instrument',
-            onPressed:
-                (digitalAvailable &&
-                    !isAcquiringDigital &&
-                    !isAcquiring &&
-                    !isAcquiringWaveform &&
-                    isOnline &&
-                    !isMacroPlaying)
-                ? onAcquireDigital
-                : null,
-          ),
-        ],
+        const SizedBox(width: 16),
+        // Acquire Digital (MSO) channels
+        OsciToolbarButton(
+          label: isAcquiringDigital ? "Acquiring..." : "Digital",
+          active: activePanel == ActivePanel.none && digitalAcquired,
+          icon: isAcquiringDigital
+              ? const AnimatedSyncIcon(size: 25, color: Colors.white)
+              : const Icon(Icons.stairs, size: 25),
+          tooltip: digitalAvailable
+              ? (digitalAnalogOnly
+                    ? 'Digital panel (analog channels only)'
+                    : 'Digital channels (D0-D15)')
+              : 'Digital mode is not available on this instrument',
+          onPressed:
+              (digitalAvailable &&
+                  !isAcquiringDigital &&
+                  !isAcquiring &&
+                  !isAcquiringWaveform &&
+                  isOnline &&
+                  !isMacroPlaying)
+              ? onAcquireDigital
+              : null,
+        ),
         const SizedBox(width: 16),
         // Profiles
         OsciToolbarButton(

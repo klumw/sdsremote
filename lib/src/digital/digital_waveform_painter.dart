@@ -717,9 +717,10 @@ class DigitalWaveformPainter extends CustomPainter {
 
   /// Draws the analog channels as compressed lanes above the digital traces.
   ///
-  /// Every lane auto-fits the visible voltage range of its channel so the
-  /// waveform fills the lane like a logic trace fills its row. A per-column
-  /// min/max envelope keeps peaks visible at any decimation.
+  /// Every lane auto-fits the voltage range of its complete captured record,
+  /// so panning the signal out of the visible window never rescales the lane
+  /// into amplified noise. A per-column min/max envelope keeps peaks visible
+  /// at any decimation.
   void _drawAnalogTraces(
     Canvas canvas,
     Rect plotRect,
@@ -775,31 +776,30 @@ class DigitalWaveformPainter extends CustomPainter {
       final bool expandToDisplay =
           dataSpan <= 0 || dataSpan < visibleSpan * 0.25;
       var found = false;
+      // Scale over the complete record, not only the visible columns: after
+      // panning away from the signal a visible-window fit would amplify noise.
+      var recordMinVoltage = double.infinity;
+      var recordMaxVoltage = double.negativeInfinity;
       for (var index = 0; index < points.length; index++) {
+        final double voltage = points[index].$2;
+        if (voltage < recordMinVoltage) recordMinVoltage = voltage;
+        if (voltage > recordMaxVoltage) recordMaxVoltage = voltage;
         final double x = expandToDisplay
             ? index / (points.length - 1) * plotRect.width
             : (points[index].$1 - range.min) / visibleSpan * plotRect.width;
         if (x < 0 || x >= plotRect.width) continue;
         final int column = x.floor().clamp(0, columns - 1);
-        final double voltage = points[index].$2;
         if (voltage < lows[column]) lows[column] = voltage;
         if (voltage > highs[column]) highs[column] = voltage;
         found = true;
       }
       if (!found) continue;
 
-      var minVoltage = double.infinity;
-      var maxVoltage = double.negativeInfinity;
-      for (var column = 0; column < columns; column++) {
-        if (highs[column] < lows[column]) continue;
-        if (lows[column] < minVoltage) minVoltage = lows[column];
-        if (highs[column] > maxVoltage) maxVoltage = highs[column];
-      }
-      if (!minVoltage.isFinite || !maxVoltage.isFinite) continue;
-      var padding = (maxVoltage - minVoltage) * 0.08;
+      if (!recordMinVoltage.isFinite || !recordMaxVoltage.isFinite) continue;
+      var padding = (recordMaxVoltage - recordMinVoltage) * 0.08;
       if (padding <= 0) padding = 0.5;
-      final double vMin = minVoltage - padding;
-      final double vMax = maxVoltage + padding;
+      final double vMin = recordMinVoltage - padding;
+      final double vMax = recordMaxVoltage + padding;
       final double vMid = (vMin + vMax) / 2;
       final double vRange = vMax - vMin;
 

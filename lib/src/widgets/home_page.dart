@@ -1421,6 +1421,10 @@ class _OsciHomePageState extends State<OsciHomePage>
                             canAddMarker:
                                 _digitalMarkers.length < _maxDigitalMarkers,
                             onAddMarker: _addDigitalMarker,
+                            onResetView: _hasDigitalResetTarget
+                                ? _resetDigitalView
+                                : null,
+                            headerAction: _buildDigitalAiButton(),
                             zoomFactor: _zoomState.zoomFactor,
                             maxZoom: DigitalChart.maxZoom,
                             onZoomOut: _digitalZoomOut,

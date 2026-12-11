@@ -64,11 +64,13 @@ class DigitalControlPanel extends StatefulWidget {
     this.onOpenTriggerSetup,
     this.canAddMarker = true,
     this.onAddMarker,
+    this.onResetView,
     this.zoomFactor = 1.0,
     this.maxZoom = 16.0,
     this.onZoomOut,
     this.onZoomIn,
     this.onZoomReset,
+    this.headerAction,
   });
 
   /// Width of the digital control sidebar.
@@ -167,6 +169,10 @@ class DigitalControlPanel extends StatefulWidget {
   /// Adds a named time marker to the digital chart. Null disables the action.
   final VoidCallback? onAddMarker;
 
+  /// Resets the digital view: channel positions, markers and horizontal zoom.
+  /// Null disables the action.
+  final VoidCallback? onResetView;
+
   /// Current zoom factor of the digital chart.
   final double zoomFactor;
 
@@ -176,6 +182,10 @@ class DigitalControlPanel extends StatefulWidget {
   final VoidCallback? onZoomOut;
   final VoidCallback? onZoomIn;
   final VoidCallback? onZoomReset;
+
+  /// Optional action shown at the right end of the panel header, for example
+  /// the AI assistant button.
+  final Widget? headerAction;
 
   @override
   State<DigitalControlPanel> createState() => _DigitalControlPanelState();
@@ -374,6 +384,16 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                     _buildBusOptions(),
                   ],
                   const SizedBox(height: 16),
+                  _buildActionRow(
+                    key: const ValueKey('digital-reset-view'),
+                    icon: Icons.restart_alt,
+                    label: 'Reset View',
+                    tooltip: widget.onResetView != null
+                        ? 'Reset channel positions, markers and horizontal zoom.'
+                        : 'Nothing to reset.',
+                    onTap: widget.onResetView,
+                  ),
+                  const SizedBox(height: 16),
                   _buildDecodeSection(),
                   const SizedBox(height: 16),
                   ZoomSection(
@@ -435,6 +455,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   : null,
             ),
           ),
+        if (widget.headerAction != null) ...[
+          const SizedBox(width: 8),
+          widget.headerAction!,
+        ],
       ],
     );
   }

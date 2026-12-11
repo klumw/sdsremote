@@ -296,6 +296,24 @@ class DigitalAcquisitionController {
     protocolEngine.invalidate();
   }
 
+  /// Drops the displayed digital and analog traces before a new acquisition
+  /// while keeping the device settings, the channel selection and the lane
+  /// positions.
+  ///
+  /// Used when a horizontal setting changes: the old record no longer matches
+  /// the new timebase, so the chart shows no stale data lines while the new
+  /// record is read.
+  void clearDisplayedTraces() {
+    traces = List<DigitalTrace?>.filled(16, null);
+    analogTraces = List<WaveformData?>.filled(4, null);
+    analogLogicTraces = List<DigitalTrace?>.filled(4, null);
+    _rebuildProtocolTraces();
+    lastRaw = null;
+    protocolDetection = null;
+    protocolDecode = null;
+    protocolEngine.invalidate();
+  }
+
   void setChannelVisible(int channel, bool visible) {
     if (channel < 0 || channel >= channelVisible.length) return;
     final updated = List<bool>.from(channelVisible);

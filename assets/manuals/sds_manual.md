@@ -2396,9 +2396,10 @@ The header above the chart summarizes the acquisition:
   instruments, in the channel colors; hidden channels are dimmed. A custom label appears as a badge next to a digital lane.
 * **Analog lanes** — each analog channel the oscilloscope provides is drawn as a compressed waveform in its own lane above the
   digital lines on four-channel instruments; on a two-channel instrument the two lanes fill the chart. Every lane is scaled
-  automatically to its visible voltage range, so the waveform fills the lane while its shape stays readable. The analog lanes
-  come from the same acquisition as the digital record and therefore line up in time. For the hover measurement, protocol
-  decoding and the analyzer measurements the analog signal is converted to logic levels at the middle of its voltage swing.
+  automatically to the voltage range of the complete captured record, so the waveform keeps its size while scrolling and panning;
+  a window that contains only noise is not amplified. The analog lanes come from the same acquisition as the digital record and
+  therefore line up in time. For the hover measurement, protocol decoding and the analyzer measurements the analog signal is
+  converted to logic levels at the middle of its voltage swing.
 * **Wheel zoom** — the mouse wheel zooms the time axis between 1× and 16× (scroll up = zoom in, scroll down = zoom out). While zoomed, a horizontal pan slider appears below the chart and dragging the chart horizontally pans the visible time window.
 * **Lane drag** — dragging a lane up or down moves that channel to another row inside its group (analog channels among the
   available CH1–CH4 or CH1–CH2 channels, digital lines among D0–D15 on four-channel instruments). The lane positions are

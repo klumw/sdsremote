@@ -187,7 +187,6 @@ extension _HomeChrome on _OsciHomePageState {
       waveformAcquired: _waveformAcquired,
       digitalAcquired: _digitalAcquired,
       isAcquiringDigital: _digitalController.isAcquiringDigital,
-      showDigital: _isOnline && _numChannels >= 2,
       digitalAnalogOnly: _numChannels < 4,
       digitalAvailable: _digitalSupported != false,
       isOnline: _isOnline,
