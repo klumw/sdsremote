@@ -52,30 +52,50 @@ double? estimatePhaseFromSamples({
 
   final vinLevel = _midLevel(vin);
   final voutLevel = _midLevel(vout);
-  final vinCrossings = _risingCrossings(times, vin, vinLevel);
-  final voutCrossings = _risingCrossings(times, vout, voutLevel);
+  // Quantised or noisy small signals chatter across the mid level near a zero
+  // crossing. Requiring the signal to move 10 % of its peak-to-peak range past
+  // the level before accepting the edge rejects those spurious crossings;
+  // the edge time is still interpolated at the exact mid-level crossing.
+  final vinCrossings = _risingCrossings(
+    times,
+    vin,
+    vinLevel,
+    hysteresis: _range(vin) * 0.1,
+  );
+  final voutCrossings = _risingCrossings(
+    times,
+    vout,
+    voutLevel,
+    hysteresis: _range(vout) * 0.1,
+  );
   if (vinCrossings.isEmpty || voutCrossings.isEmpty) return null;
 
-  // Pair the closest Vin/Vout rising crossings within half a period. This
-  // also handles a leading output whose matching crossing lies before the
-  // first Vin crossing in the record.
+  // Pair each Vout rising edge with the nearest Vin rising edge within half a
+  // period. This also handles a leading output whose matching crossing lies
+  // before the first Vin crossing in the record. The phase uses the median
+  // delay over all cycles so one remaining outlier crossing cannot decide it.
   final period = 1.0 / frequencyHz;
-  double? bestVin;
-  double? bestVout;
-  var bestDistance = double.infinity;
-  for (final vinCrossing in vinCrossings) {
-    for (final voutCrossing in voutCrossings) {
+  final delays = <double>[];
+  for (final voutCrossing in voutCrossings) {
+    double? nearestVin;
+    var nearestDistance = double.infinity;
+    for (final vinCrossing in vinCrossings) {
       final distance = (voutCrossing - vinCrossing).abs();
-      if (distance <= period * 0.5 && distance < bestDistance) {
-        bestDistance = distance;
-        bestVin = vinCrossing;
-        bestVout = voutCrossing;
+      if (distance <= period * 0.5 && distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestVin = vinCrossing;
       }
     }
+    if (nearestVin != null) delays.add(voutCrossing - nearestVin);
   }
-  if (bestVin == null || bestVout == null) return null;
+  if (delays.isEmpty) return null;
 
-  return phaseFromDelay(frequencyHz, bestVout - bestVin);
+  delays.sort();
+  final middle = delays.length ~/ 2;
+  final delay = delays.length.isOdd
+      ? delays[middle]
+      : (delays[middle - 1] + delays[middle]) / 2.0;
+  return phaseFromDelay(frequencyHz, delay);
 }
 
 List<(double, double)> _channelPoints(WaveformRawData raw, int channel) {
@@ -110,20 +130,49 @@ double _midLevel(List<double> values) {
   return (min + max) / 2.0;
 }
 
+double _range(List<double> values) {
+  var min = double.infinity;
+  var max = double.negativeInfinity;
+  for (final value in values) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  final range = max - min;
+  return range.isFinite && range > 0 ? range : 0;
+}
+
 List<double> _risingCrossings(
   List<double> times,
   List<double> values,
-  double level,
-) {
+  double level, {
+  double hysteresis = 0.0,
+}) {
   final crossings = <double>[];
+  var armed = values.isNotEmpty && values.first <= level;
+  double? candidate;
   for (var index = 1; index < values.length; index++) {
     final previous = values[index - 1];
     final current = values[index];
-    if (previous <= level && current > level && current != previous) {
+    if (armed &&
+        candidate == null &&
+        previous <= level &&
+        current > level &&
+        current != previous) {
       final fraction = (level - previous) / (current - previous);
-      crossings.add(
-        times[index - 1] + fraction * (times[index] - times[index - 1]),
-      );
+      candidate =
+          times[index - 1] + fraction * (times[index] - times[index - 1]);
+    }
+    if (armed && candidate != null && current >= level + hysteresis) {
+      crossings.add(candidate);
+      armed = false;
+      candidate = null;
+    } else if (current <= level - hysteresis) {
+      armed = true;
+      candidate = null;
+    } else if (armed && candidate != null && current < level) {
+      // The signal fell back below the mid level before confirming the edge:
+      // noise chatter, not a rising crossing.
+      candidate = null;
     }
   }
   return crossings;

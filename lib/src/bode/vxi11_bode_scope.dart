@@ -38,12 +38,6 @@ class Vxi11BodeScope implements BodeScope {
   /// [BodePlotService] for amplitude sweeps.
   Future<void> Function(bool enabled)? pauseSignal;
 
-  /// The scope's `C1-C2:MEAD? PHA` returns `phase(C1) - phase(C2)`, i.e. the
-  /// input relative to the output. The plot shows the output relative to the
-  /// input (positive = lead, negative = lag), so the sign is inverted.
-  /// Verified with an RC low-pass: the lagging output is displayed negative.
-  static const double meadSign = -1.0;
-
   Vxi11Instrument? _instrument;
   String? _originalTriggerMode;
   bool _changedTriggerMode = false;
@@ -466,44 +460,27 @@ class Vxi11BodeScope implements BodeScope {
     final useWaveformPhase = vin != null && vout != null && vout < vin * 0.03;
 
     if (measurePhase) {
+      double? meadPhaseDeg;
       if (_meadConfigured && !useWaveformPhase) {
         // The scope accepts the ascending pair for the query. The pair order
-        // is C1-C2 on the wire; reverse the sign when the configured input is
-        // CH2 and the output is CH1.
+        // is C1-C2 on the wire; the helper reverses the sign when the
+        // configured input is CH2 and the output is CH1.
         meadRaw = await _query('C1-C2:MEAD? PHA');
-        var value = parseMeadPhase(meadRaw);
-        // A physical phase lies in [-180, 180]; a larger raw value is a
-        // scope measurement glitch, not something to wrap into range.
-        if (value != null && value.abs() <= 180.0) {
-          if (vinChannel == 2 && voutChannel == 1) value = -value;
-          phaseDeg = wrapPhaseDeg(meadSign * value);
-          phaseSource = BodePhaseSource.mead;
-        }
-      }
-      if (phaseDeg == null) {
-        final waveformPhase = await _waveformPhase(
-          frequencyHz,
-          vinChannel,
-          voutChannel,
+        meadPhaseDeg = meadPhaseToDisplayDeg(
+          parseMeadPhase(meadRaw),
+          vinChannel: vinChannel,
+          voutChannel: voutChannel,
         );
-        if (waveformPhase != null) {
-          phaseDeg = waveformPhase;
-          phaseSource = BodePhaseSource.waveform;
-        }
-      } else if (phaseDeg.abs() > 170.0) {
-        // Near the ±180° wrap the scope occasionally locks onto the opposite
-        // edge. Cross-check with the waveform; a genuine inversion agrees.
-        final waveformPhase = await _waveformPhase(
-          frequencyHz,
-          vinChannel,
-          voutChannel,
-        );
-        if (waveformPhase != null &&
-            wrapPhaseDeg(waveformPhase - phaseDeg).abs() > 90.0) {
-          phaseDeg = waveformPhase;
-          phaseSource = BodePhaseSource.waveform;
-        }
       }
+      final resolution = await resolveBodePhase(
+        meadPhaseDeg: meadPhaseDeg,
+        allowMead: _meadConfigured,
+        useWaveformPhase: useWaveformPhase,
+        measureWaveformPhase: () =>
+            _waveformPhase(frequencyHz, vinChannel, voutChannel),
+      );
+      phaseDeg = resolution.phaseDeg;
+      phaseSource = resolution.source;
     }
 
     final delaySeconds = phaseDeg == null

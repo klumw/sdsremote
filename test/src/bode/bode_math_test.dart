@@ -135,6 +135,202 @@ void main() {
       expect(phaseFromDelay(1000, 0.000125), closeTo(-45, 1e-9));
       expect(phaseFromDelay(1000, -0.000125), closeTo(45, 1e-9));
     });
+
+    test('unwraps across the ±180° boundary', () {
+      expect(unwrapPhaseDeg(-170, 142.59), closeTo(-217.41, 1e-9));
+      expect(unwrapPhaseDeg(170, -142.59), closeTo(217.41, 1e-9));
+      expect(unwrapPhaseDeg(-169.53, -170.43), closeTo(-170.43, 1e-9));
+      // Already unwrapped values stay unchanged.
+      expect(unwrapPhaseDeg(-170.43, -217.41), closeTo(-217.41, 1e-9));
+    });
+
+    test('unwraps a sweep series and keeps gaps stable', () {
+      final phases = unwrapPhaseSeries(<double?>[
+        -57.29,
+        -123.98,
+        -170.43,
+        142.59,
+        null,
+        150.0,
+      ]);
+
+      expect(phases[0], closeTo(-57.29, 1e-9));
+      expect(phases[1], closeTo(-123.98, 1e-9));
+      expect(phases[2], closeTo(-170.43, 1e-9));
+      expect(phases[3], closeTo(-217.41, 1e-9));
+      expect(phases[4], isNull);
+      expect(phases[5], closeTo(-210.0, 1e-9));
+    });
+
+    test('supports multiple wraps in one sweep', () {
+      final phases = unwrapPhaseSeries(<double?>[170.0, -170.0, -150.0, 170.0]);
+      expect(phases[0], closeTo(170.0, 1e-9));
+      expect(phases[1], closeTo(190.0, 1e-9));
+      expect(phases[2], closeTo(210.0, 1e-9));
+      expect(phases[3], closeTo(170.0, 1e-9));
+    });
+
+    test('phase axis expands for unwrapped values', () {
+      expect(phaseAxisTicks(const <double?>[]), [-180, -90, 0, 90, 180]);
+      expect(phaseAxisTicks(const <double?>[-217.41, -150]), [
+        -270,
+        -180,
+        -90,
+        0,
+        90,
+        180,
+      ]);
+      expect(phaseAxisTicks(const <double?>[0, 217.41]), [
+        -180,
+        -90,
+        0,
+        90,
+        180,
+        270,
+      ]);
+      expect(phaseAxisTicks(const <double?>[-720, -300]), [
+        -720,
+        -540,
+        -360,
+        -180,
+        0,
+        180,
+      ]);
+    });
+  });
+
+  group('meadPhaseToDisplayDeg', () {
+    test('inverts the scope sign for the default wiring', () {
+      expect(
+        meadPhaseToDisplayDeg(5.76, vinChannel: 1, voutChannel: 2),
+        closeTo(-5.76, 1e-9),
+      );
+      expect(
+        meadPhaseToDisplayDeg(170.43, vinChannel: 1, voutChannel: 2),
+        closeTo(-170.43, 1e-9),
+      );
+    });
+
+    test('wraps a lag beyond 180° into the plot range', () {
+      expect(
+        meadPhaseToDisplayDeg(217.41, vinChannel: 1, voutChannel: 2),
+        closeTo(142.59, 1e-9),
+      );
+      expect(
+        meadPhaseToDisplayDeg(-217.41, vinChannel: 1, voutChannel: 2),
+        closeTo(-142.59, 1e-9),
+      );
+    });
+
+    test('handles reversed channel wiring', () {
+      expect(
+        meadPhaseToDisplayDeg(90, vinChannel: 2, voutChannel: 1),
+        closeTo(90, 1e-9),
+      );
+      expect(
+        meadPhaseToDisplayDeg(-90, vinChannel: 2, voutChannel: 1),
+        closeTo(-90, 1e-9),
+      );
+    });
+
+    test('rejects missing and implausible values', () {
+      expect(
+        meadPhaseToDisplayDeg(null, vinChannel: 1, voutChannel: 2),
+        isNull,
+      );
+      expect(
+        meadPhaseToDisplayDeg(double.nan, vinChannel: 1, voutChannel: 2),
+        isNull,
+      );
+      expect(meadPhaseToDisplayDeg(721, vinChannel: 1, voutChannel: 2), isNull);
+    });
+  });
+
+  group('resolveBodePhase', () {
+    test('keeps valid MEAD when the waveform agrees near ±180°', () async {
+      var waveformCalls = 0;
+      final resolution = await resolveBodePhase(
+        meadPhaseDeg: -170.43,
+        allowMead: true,
+        useWaveformPhase: false,
+        measureWaveformPhase: () async {
+          waveformCalls++;
+          return -170.5;
+        },
+      );
+
+      expect(waveformCalls, 1);
+      expect(resolution.phaseDeg, -170.43);
+      expect(resolution.source, BodePhaseSource.mead);
+    });
+
+    test(
+      'does not call the waveform estimator for a normal MEAD value',
+      () async {
+        final resolution = await resolveBodePhase(
+          meadPhaseDeg: -123.98,
+          allowMead: true,
+          useWaveformPhase: false,
+          measureWaveformPhase: () async {
+            fail('waveform phase must not be measured for a normal MEAD value');
+          },
+        );
+
+        expect(resolution.phaseDeg, -123.98);
+        expect(resolution.source, BodePhaseSource.mead);
+      },
+    );
+
+    test(
+      'trusts the waveform when MEAD looks locked to the opposite edge',
+      () async {
+        final resolution = await resolveBodePhase(
+          meadPhaseDeg: -175.0,
+          allowMead: true,
+          useWaveformPhase: false,
+          measureWaveformPhase: () async => 5.0,
+        );
+
+        expect(resolution.phaseDeg, 5.0);
+        expect(resolution.source, BodePhaseSource.waveform);
+      },
+    );
+
+    test('uses the waveform when MEAD is unavailable', () async {
+      final resolution = await resolveBodePhase(
+        meadPhaseDeg: null,
+        allowMead: true,
+        useWaveformPhase: false,
+        measureWaveformPhase: () async => 5.86,
+      );
+
+      expect(resolution.phaseDeg, 5.86);
+      expect(resolution.source, BodePhaseSource.waveform);
+    });
+
+    test('uses the waveform below the crosstalk threshold', () async {
+      final resolution = await resolveBodePhase(
+        meadPhaseDeg: -170.43,
+        allowMead: true,
+        useWaveformPhase: true,
+        measureWaveformPhase: () async => -168.5,
+      );
+
+      expect(resolution.phaseDeg, -168.5);
+      expect(resolution.source, BodePhaseSource.waveform);
+    });
+
+    test('returns no phase when neither source yields one', () async {
+      final resolution = await resolveBodePhase(
+        meadPhaseDeg: null,
+        allowMead: false,
+        useWaveformPhase: false,
+        measureWaveformPhase: () async => null,
+      );
+
+      expect(resolution.phaseDeg, isNull);
+      expect(resolution.source, BodePhaseSource.none);
+    });
   });
 
   group('gain', () {

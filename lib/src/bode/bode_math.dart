@@ -1,6 +1,7 @@
 /// Pure math and validation for the Bode Plot.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import '../data_logger/data_logger_models.dart' show computeGainDb;
@@ -393,6 +394,137 @@ double? parseMeadPhase(String raw) {
   if (match == null) return null;
   final value = double.tryParse(match.group(1)!);
   return value != null && value.isFinite ? value : null;
+}
+
+/// Converts a raw `C1-C2:MEAD? PHA` value into the phase shown in the plot.
+///
+/// The scope reports `phase(C1) - phase(C2)`, i.e. the input relative to the
+/// output for the default CH1 = input, CH2 = output wiring. The plot shows the
+/// output relative to the input (positive = lead, negative = lag), so the sign
+/// is inverted. MEAD can report lags beyond 180° (for example 217.41° at
+/// 500 kHz); those readings are valid and are wrapped into (-180, 180]
+/// instead of being discarded. Values outside ±360° are treated as a scope
+/// measurement glitch.
+double? meadPhaseToDisplayDeg(
+  double? rawValue, {
+  required int vinChannel,
+  required int voutChannel,
+}) {
+  if (rawValue == null || !rawValue.isFinite || rawValue.abs() > 360.0) {
+    return null;
+  }
+  var value = rawValue;
+  if (vinChannel == 2 && voutChannel == 1) value = -value;
+  return wrapPhaseDeg(-value);
+}
+
+/// Unwraps [currentWrappedDeg] so it stays continuous with
+/// [previousUnwrappedDeg].
+///
+/// The scope returns phase values wrapped into (-180, 180]. Each new value is
+/// shifted by a multiple of 360° so it differs from the previous unwrapped
+/// value by at most 180°. A curve crossing -180° therefore continues at -181°
+/// instead of jumping back to +179°.
+double unwrapPhaseDeg(double previousUnwrappedDeg, double currentWrappedDeg) {
+  final wrappedCurrent = wrapPhaseDeg(currentWrappedDeg);
+  final wrappedPrevious = wrapPhaseDeg(previousUnwrappedDeg);
+  final delta = wrappedCurrent - wrappedPrevious;
+  if (delta > 180.0) {
+    return previousUnwrappedDeg + delta - 360.0;
+  }
+  if (delta < -180.0) {
+    return previousUnwrappedDeg + delta + 360.0;
+  }
+  return previousUnwrappedDeg + delta;
+}
+
+/// Unwraps a phase series in point order; missing values stay null.
+///
+/// Null or non-finite values do not advance the reference phase, so a gap does
+/// not introduce an artificial 360° jump in the following points.
+List<double?> unwrapPhaseSeries(Iterable<double?> phases) {
+  final result = <double?>[];
+  double? previous;
+  for (final raw in phases) {
+    if (raw == null || !raw.isFinite) {
+      result.add(null);
+      continue;
+    }
+    final wrapped = wrapPhaseDeg(raw);
+    final unwrapped = previous == null
+        ? wrapped
+        : unwrapPhaseDeg(previous, wrapped);
+    result.add(unwrapped);
+    previous = unwrapped;
+  }
+  return result;
+}
+
+/// Grid ticks of the phase chart for the finite [values].
+///
+/// The chart always covers at least -180°…180°. When the unwrapped phase
+/// leaves that range, the axis expands in 90° steps. Very wide ranges use a
+/// wider step so the chart stays readable.
+List<double> phaseAxisTicks(Iterable<double?> values) {
+  var minValue = -180.0;
+  var maxValue = 180.0;
+  for (final value in values) {
+    if (value == null || !value.isFinite) continue;
+    if (value < minValue) minValue = value;
+    if (value > maxValue) maxValue = value;
+  }
+  var step = 90.0;
+  while ((maxValue - minValue) / step > 8.0) {
+    step *= 2.0;
+  }
+  final first = ((minValue / step) + 1e-9).floorToDouble() * step;
+  final last = ((maxValue / step) - 1e-9).ceilToDouble() * step;
+  final count = ((last - first) / step).round();
+  final ticks = <double>[];
+  for (var index = 0; index <= count; index++) {
+    final value = first + index * step;
+    ticks.add(value == 0 ? 0.0 : value);
+  }
+  return ticks;
+}
+
+/// Resolved phase of one sweep point and the source it came from.
+class BodePhaseResolution {
+  const BodePhaseResolution(this.phaseDeg, this.source);
+
+  final double? phaseDeg;
+  final BodePhaseSource source;
+}
+
+/// Resolves the phase of one sweep point from the MEAD reading and the
+/// waveform-based fallback.
+///
+/// A valid MEAD value is preferred. Below the output threshold
+/// ([useWaveformPhase]) or without MEAD the waveform estimate is used. Near
+/// the ±180° wrap the scope can lock onto the opposite edge, so a MEAD value
+/// close to ±180° is cross-checked against the waveform estimate; the
+/// waveform replaces it only when both disagree by more than 90°.
+Future<BodePhaseResolution> resolveBodePhase({
+  required double? meadPhaseDeg,
+  required bool allowMead,
+  required bool useWaveformPhase,
+  required Future<double?> Function() measureWaveformPhase,
+}) async {
+  if (allowMead && !useWaveformPhase && meadPhaseDeg != null) {
+    if (meadPhaseDeg.abs() > 170.0) {
+      final waveformPhase = await measureWaveformPhase();
+      if (waveformPhase != null &&
+          wrapPhaseDeg(waveformPhase - meadPhaseDeg).abs() > 90.0) {
+        return BodePhaseResolution(waveformPhase, BodePhaseSource.waveform);
+      }
+    }
+    return BodePhaseResolution(meadPhaseDeg, BodePhaseSource.mead);
+  }
+  final waveformPhase = await measureWaveformPhase();
+  if (waveformPhase != null) {
+    return BodePhaseResolution(waveformPhase, BodePhaseSource.waveform);
+  }
+  return const BodePhaseResolution(null, BodePhaseSource.none);
 }
 
 /// Compact SI frequency label, e.g. `1.2 kHz`.

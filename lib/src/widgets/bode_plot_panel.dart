@@ -1456,8 +1456,13 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
     double height,
   ) {
     final hovered = _hoverFrequencyHz!;
+    final phaseValues = unwrapPhaseSeries(
+      _points.map((point) => point.phaseDeg),
+    );
     BodePoint? nearest;
-    for (final point in _points) {
+    var nearestIndex = -1;
+    for (var index = 0; index < _points.length; index++) {
+      final point = _points[index];
       if (point.frequencyHz <= 0 || !point.frequencyHz.isFinite) continue;
       // The x-axis is logarithmic, so "nearest" is the closest point on the
       // log-frequency axis.
@@ -1465,6 +1470,7 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
           (math.log(point.frequencyHz) - math.log(hovered)).abs() <
               (math.log(nearest.frequencyHz) - math.log(hovered)).abs()) {
         nearest = point;
+        nearestIndex = index;
       }
     }
     if (nearest == null) return const SizedBox.shrink();
@@ -1483,7 +1489,9 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
         Colors.cyanAccent,
       ),
     ];
-    final phase = nearest.phaseDeg;
+    final phase = nearestIndex >= 0 && nearestIndex < phaseValues.length
+        ? phaseValues[nearestIndex]
+        : null;
     if (config.measurePhase && phase != null && phase.isFinite) {
       rows.add(
         row('Phase', '${phase.toStringAsFixed(1)}°', Colors.orangeAccent),
@@ -1575,6 +1583,9 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
     final config = _runConfig ?? _draft;
     final amplitudeSweep = config.mode == BodeMode.amplitudeSweep;
     final last = _points.isNotEmpty ? _points.last : null;
+    final lastPhaseDeg = !amplitudeSweep && _points.isNotEmpty
+        ? unwrapPhaseSeries(_points.map((point) => point.phaseDeg)).last
+        : null;
     final progress = service == null
         ? '0 / 0'
         : '${service.completedPoints} / ${service.totalPoints}';
@@ -1628,7 +1639,7 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                   Text(
                     'Last: ${formatFrequencyHz(last.frequencyHz)} · '
                     '${last.gainDb?.toStringAsFixed(2) ?? '—'} dB · '
-                    '${last.phaseDeg?.toStringAsFixed(1) ?? '—'}°',
+                    '${lastPhaseDeg?.toStringAsFixed(1) ?? '—'}°',
                     style: const TextStyle(
                       color: Colors.white54,
                       fontSize: 12,
@@ -2473,11 +2484,14 @@ class _BodePlotPainter extends CustomPainter {
     if (start <= 0 || stop <= start) return;
 
     final xTicks = _frequencyTicks(_xMin, _xMax);
-    final gainTicks = isPhase
-        ? const [-180.0, -90.0, 0.0, 90.0, 180.0]
-        : _gainTicks();
-    final yMin = isPhase ? -180.0 : gainTicks.first;
-    final yMax = isPhase ? 180.0 : gainTicks.last;
+    final phaseValues = isPhase
+        ? unwrapPhaseSeries(
+            points.map((point) => point.phaseDeg).toList(growable: false),
+          )
+        : null;
+    final valueTicks = isPhase ? phaseAxisTicks(phaseValues!) : _gainTicks();
+    final yMin = valueTicks.first;
+    final yMax = valueTicks.last;
 
     final gridPaint = Paint()
       ..color = Colors.white12
@@ -2495,7 +2509,7 @@ class _BodePlotPainter extends CustomPainter {
         );
       }
     }
-    for (final tick in gainTicks) {
+    for (final tick in valueTicks) {
       final y = _yFor(tick, yMin, yMax, rect);
       canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), gridPaint);
       _drawText(
@@ -2528,7 +2542,14 @@ class _BodePlotPainter extends CustomPainter {
       );
     }
 
-    _drawSeries(canvas, rect, yMin, yMax, isPhase: isPhase);
+    _drawSeries(
+      canvas,
+      rect,
+      yMin,
+      yMax,
+      isPhase: isPhase,
+      phaseValues: phaseValues,
+    );
     if (!isPhase) {
       _drawAnalysisMarkers(canvas, rect);
     }
@@ -2594,6 +2615,7 @@ class _BodePlotPainter extends CustomPainter {
     double yMin,
     double yMax, {
     required bool isPhase,
+    List<double?>? phaseValues,
   }) {
     _drawSeriesValues(
       canvas,
@@ -2602,6 +2624,7 @@ class _BodePlotPainter extends CustomPainter {
       yMax,
       (point) => isPhase ? point.phaseDeg : point.gainDb,
       isPhase ? Colors.orangeAccent : Colors.cyanAccent,
+      valuesOverride: phaseValues,
     );
   }
 
@@ -2614,6 +2637,7 @@ class _BodePlotPainter extends CustomPainter {
     Color color, {
     bool requireValid = false,
     double? minValue,
+    List<double?>? valuesOverride,
   }) {
     final linePaint = Paint()
       ..color = color
@@ -2626,9 +2650,12 @@ class _BodePlotPainter extends CustomPainter {
     canvas.clipRect(rect);
 
     Path? path;
-    var lastValid = false;
-    for (final point in points) {
-      final value = valueOf(point);
+    var hasPoint = false;
+    for (var index = 0; index < points.length; index++) {
+      final point = points[index];
+      final value = valuesOverride != null && index < valuesOverride.length
+          ? valuesOverride[index]
+          : valueOf(point);
       final xValue = config.mode == BodeMode.amplitudeSweep
           ? point.amplitudeVpp
           : point.frequencyHz;
@@ -2638,7 +2665,7 @@ class _BodePlotPainter extends CustomPainter {
           (minValue != null && value < minValue) ||
           xValue == null ||
           !xValue.isFinite) {
-        lastValid = false;
+        hasPoint = false;
         if (path != null) {
           canvas.drawPath(path, linePaint);
           path = null;
@@ -2647,7 +2674,7 @@ class _BodePlotPainter extends CustomPainter {
       }
       final x = _xFor(xValue, rect);
       if (!x.isFinite) {
-        lastValid = false;
+        hasPoint = false;
         if (path != null) {
           canvas.drawPath(path, linePaint);
           path = null;
@@ -2655,13 +2682,13 @@ class _BodePlotPainter extends CustomPainter {
         continue;
       }
       final offset = Offset(x, _yFor(value, yMin, yMax, rect));
-      if (!lastValid) {
+      if (!hasPoint) {
         path = Path()..moveTo(offset.dx, offset.dy);
       } else {
         path?.lineTo(offset.dx, offset.dy);
       }
       canvas.drawCircle(offset, 2.2, pointPaint);
-      lastValid = true;
+      hasPoint = true;
     }
     if (path != null) canvas.drawPath(path, linePaint);
 
