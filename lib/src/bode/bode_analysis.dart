@@ -50,8 +50,10 @@ class BodeAnalysisSummary {
 }
 
 /// Returns the maximum gain and its frequency, or `null` without valid data.
-({double gainDb, double frequencyHz})? findPeak(List<BodePoint> points) {
-  final valid = _validGainPoints(points);
+({double gainDb, double frequencyHz})? findPeak(List<BodePoint> points) =>
+    _findPeak(_validGainPoints(points));
+
+({double gainDb, double frequencyHz})? _findPeak(List<(double, double)> valid) {
   if (valid.isEmpty) return null;
 
   var best = valid.first;
@@ -66,11 +68,13 @@ class BodeAnalysisSummary {
 /// [referenceGainDb] defaults to the peak gain, so the result is the
 /// half-power roll-off frequency. Returns `null` when the curve never falls
 /// through that level.
-double? findMinus3Db(List<BodePoint> points, {double? referenceGainDb}) {
-  final valid = _validGainPoints(points);
+double? findMinus3Db(List<BodePoint> points, {double? referenceGainDb}) =>
+    _findMinus3Db(_validGainPoints(points), referenceGainDb: referenceGainDb);
+
+double? _findMinus3Db(List<(double, double)> valid, {double? referenceGainDb}) {
   if (valid.isEmpty) return null;
 
-  final reference = referenceGainDb ?? findPeak(points)?.gainDb;
+  final reference = referenceGainDb ?? _findPeak(valid)?.gainDb;
   if (reference == null || !reference.isFinite) return null;
   final target = reference - 3;
 
@@ -89,8 +93,10 @@ double? findMinus3Db(List<BodePoint> points, {double? referenceGainDb}) {
 ///
 /// The first crossing in ascending frequency order is returned, regardless of
 /// its direction. Returns `null` when no crossing exists.
-double? findGainCrossover(List<BodePoint> points, {double targetDb = 0}) {
-  final valid = _validGainPoints(points);
+double? findGainCrossover(List<BodePoint> points, {double targetDb = 0}) =>
+    _findGainCrossover(_validGainPoints(points), targetDb);
+
+double? _findGainCrossover(List<(double, double)> valid, double targetDb) {
   if (valid.isEmpty) return null;
 
   for (var i = 0; i + 1 < valid.length; i++) {
@@ -124,7 +130,7 @@ BodeAnalysisSummary analyzeBode(
     return const BodeAnalysisSummary(notes: ['no valid gain points']);
   }
 
-  final peak = findPeak(points);
+  final peak = _findPeak(valid);
   if (peak == null) {
     return const BodeAnalysisSummary(notes: ['no valid gain points']);
   }
@@ -132,7 +138,7 @@ BodeAnalysisSummary analyzeBode(
   final target = reference - 3;
   final notes = <String>[];
 
-  final upper = findMinus3Db(points, referenceGainDb: reference);
+  final upper = _findMinus3Db(valid, referenceGainDb: reference);
   if (upper == null) {
     notes.add('no -3 dB crossing found');
   }
@@ -156,7 +162,7 @@ BodeAnalysisSummary analyzeBode(
       ? peak.frequencyHz / bandwidth
       : null;
 
-  final unity = findGainCrossover(points);
+  final unity = _findGainCrossover(valid, 0);
   if (unity == null) {
     notes.add('gain never crosses 0 dB');
   }

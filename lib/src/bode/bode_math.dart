@@ -70,20 +70,7 @@ String? bodeBelowAmplitudeSweepVppNote(double? vinVpp, double? voutVpp) {
 /// Throws [ArgumentError] for invalid start/stop/count combinations; the UI
 /// should call [validateBodeConfig] first to show a friendly message.
 List<double> buildAmplitudePoints(BodeConfig config) {
-  if (config.pointCount < 2) {
-    throw ArgumentError.value(
-      config.pointCount,
-      'pointCount',
-      'Must be at least 2',
-    );
-  }
-  if (config.pointCount > 50) {
-    throw ArgumentError.value(
-      config.pointCount,
-      'pointCount',
-      'Must be at most 50',
-    );
-  }
+  _validatePointCount(config.pointCount);
   final start = config.startAmplitudeVpp;
   final stop = config.stopAmplitudeVpp;
   if (!start.isFinite || start < bodeMinAmplitudeStartVpp) {
@@ -100,49 +87,7 @@ List<double> buildAmplitudePoints(BodeConfig config) {
       'Must be greater than startAmplitudeVpp',
     );
   }
-
-  final points = <double>[];
-  for (var index = 0; index < config.pointCount; index++) {
-    final t = index / (config.pointCount - 1);
-    final amplitude = config.amplitudeSpacing == BodeSpacing.logarithmic
-        ? start * math.pow(stop / start, t)
-        : start + (stop - start) * t;
-    points.add(amplitude.toDouble());
-  }
-  return points;
-}
-
-/// Smallest 1-2-5 V/div step that keeps [maxVpp] within about five
-/// divisions.
-///
-/// An amplitude sweep keeps the input channel on this fixed scale. Changing
-/// the scale per point is avoided because the SDS1104X-E can freeze the input
-/// channel on a SCPI V/div write during an active drive.
-double amplitudeSweepVdiv(double maxVpp) {
-  final value = maxVpp / 5.0;
-  if (!value.isFinite || value <= 0) return 0.0005;
-  final exponent = (math.log(value) / math.ln10).floor();
-  final magnitude = math.pow(10, exponent).toDouble();
-  for (final step in const [1.0, 2.0, 5.0, 10.0]) {
-    final candidate = step * magnitude;
-    if (candidate >= value) return candidate.clamp(0.0005, 10.0).toDouble();
-  }
-  return 10.0;
-}
-
-/// Smallest vertical scale that can still display an [offsetVolts] DC level.
-///
-/// The SDS1000X-E vertical position control covers ±2 V at scales up to
-/// 100 mV/div, ±20 V up to 1 V/div and ±200 V up to 10 V/div. Auto-ranging a
-/// channel with a DC offset below that limit would move the trace off-screen,
-/// so V/div changes are clamped to this value.
-double minimumVdivForOffset(double offsetVolts) {
-  if (!offsetVolts.isFinite) return 10.0;
-  final offset = offsetVolts.abs();
-  if (offset <= 2.0) return 0.0005;
-  if (offset <= 20.0) return 0.2;
-  if (offset <= 200.0) return 2.0;
-  return 10.0;
+  return _buildPoints(config.pointCount, start, stop, config.amplitudeSpacing);
 }
 
 /// Removes an additive peak-to-peak noise floor from a measured Vpp value.
@@ -162,20 +107,7 @@ double noiseCorrectedVpp(double measuredVpp, double? noiseVpp) {
 /// Throws [ArgumentError] for invalid start/stop/count combinations; the UI
 /// should call [validateBodeConfig] first to show a friendly message.
 List<double> buildFrequencyPoints(BodeConfig config) {
-  if (config.pointCount < 2) {
-    throw ArgumentError.value(
-      config.pointCount,
-      'pointCount',
-      'Must be at least 2',
-    );
-  }
-  if (config.pointCount > 50) {
-    throw ArgumentError.value(
-      config.pointCount,
-      'pointCount',
-      'Must be at most 50',
-    );
-  }
+  _validatePointCount(config.pointCount);
   final start = config.startFrequencyHz;
   final stop = config.stopFrequencyHz;
   if (!start.isFinite || start <= 0) {
@@ -188,14 +120,32 @@ List<double> buildFrequencyPoints(BodeConfig config) {
       'Must be greater than startFrequencyHz',
     );
   }
+  return _buildPoints(config.pointCount, start, stop, config.spacing);
+}
 
+void _validatePointCount(int pointCount) {
+  if (pointCount < 2) {
+    throw ArgumentError.value(pointCount, 'pointCount', 'Must be at least 2');
+  }
+  if (pointCount > 50) {
+    throw ArgumentError.value(pointCount, 'pointCount', 'Must be at most 50');
+  }
+}
+
+/// Log- or linear-spaced values from [start] to [stop] in [pointCount] steps.
+List<double> _buildPoints(
+  int pointCount,
+  double start,
+  double stop,
+  BodeSpacing spacing,
+) {
   final points = <double>[];
-  for (var index = 0; index < config.pointCount; index++) {
-    final t = index / (config.pointCount - 1);
-    final frequency = config.spacing == BodeSpacing.logarithmic
+  for (var index = 0; index < pointCount; index++) {
+    final t = index / (pointCount - 1);
+    final value = spacing == BodeSpacing.logarithmic
         ? start * math.pow(stop / start, t)
         : start + (stop - start) * t;
-    points.add(frequency.toDouble());
+    points.add(value.toDouble());
   }
   return points;
 }
@@ -280,13 +230,8 @@ String? _validateFrequencySweepConfig(
     return 'Amplitude must be at least '
         '${formatAmplitudeVpp(bodeMinFrequencySweepAmplitudeVpp)}.';
   }
-  final limits = info?.limits ?? SiggenLimits.jds6600;
-  if (!config.offsetV.isFinite ||
-      config.offsetV < limits.minOffsetV ||
-      config.offsetV > limits.maxOffsetV) {
-    return 'Offset must be between '
-        '${limits.minOffsetV} and ${limits.maxOffsetV} V.';
-  }
+  final offsetError = _validateOffset(config, info);
+  if (offsetError != null) return offsetError;
 
   if (info != null) {
     if (start < info.limits.minFrequencyHz) {
@@ -300,17 +245,12 @@ String? _validateFrequencySweepConfig(
           '${config.waveform.displayNameFor(info.family)} limit of '
           '${formatFrequencyHz(maxFrequency)} for ${info.modelName}.';
     }
-    try {
-      if (info.family == SiggenFamily.fy6900) {
-        Fy6900Protocol.validateAmplitude(info, stop, config.amplitudeVpp);
-        Fy6900Protocol.validateOffsetAtFrequency(info, stop, config.offsetV);
-      } else {
-        Jds6600Protocol.validateAmplitude(info, stop, config.amplitudeVpp);
-        Jds6600Protocol.validateOffset(config.offsetV);
-      }
-    } on Jds6600RangeException catch (e) {
-      return e.message;
-    }
+    return _validateGeneratorLevels(
+      info: info,
+      frequencyHz: stop,
+      amplitudesVpp: [config.amplitudeVpp],
+      offsetV: config.offsetV,
+    );
   }
   return null;
 }
@@ -333,13 +273,8 @@ String? _validateAmplitudeSweepConfig(
   if (!stop.isFinite || stop <= start) {
     return 'Stop amplitude must be greater than the start amplitude.';
   }
-  final limits = info?.limits ?? SiggenLimits.jds6600;
-  if (!config.offsetV.isFinite ||
-      config.offsetV < limits.minOffsetV ||
-      config.offsetV > limits.maxOffsetV) {
-    return 'Offset must be between '
-        '${limits.minOffsetV} and ${limits.maxOffsetV} V.';
-  }
+  final offsetError = _validateOffset(config, info);
+  if (offsetError != null) return offsetError;
 
   if (info != null) {
     if (frequency < info.limits.minFrequencyHz) {
@@ -353,23 +288,50 @@ String? _validateAmplitudeSweepConfig(
           '${config.waveform.displayNameFor(info.family)} limit of '
           '${formatFrequencyHz(maxFrequency)} for ${info.modelName}.';
     }
-    try {
-      if (info.family == SiggenFamily.fy6900) {
-        Fy6900Protocol.validateAmplitude(info, frequency, start);
-        Fy6900Protocol.validateAmplitude(info, frequency, stop);
-        Fy6900Protocol.validateOffsetAtFrequency(
-          info,
-          frequency,
-          config.offsetV,
-        );
-      } else {
-        Jds6600Protocol.validateAmplitude(info, frequency, start);
-        Jds6600Protocol.validateAmplitude(info, frequency, stop);
-        Jds6600Protocol.validateOffset(config.offsetV);
+    return _validateGeneratorLevels(
+      info: info,
+      frequencyHz: frequency,
+      amplitudesVpp: [start, stop],
+      offsetV: config.offsetV,
+    );
+  }
+  return null;
+}
+
+/// Returns an error when [config.offsetV] is outside the generator limits.
+String? _validateOffset(BodeConfig config, Jds6600DeviceInfo? info) {
+  final limits = info?.limits ?? SiggenLimits.jds6600;
+  if (!config.offsetV.isFinite ||
+      config.offsetV < limits.minOffsetV ||
+      config.offsetV > limits.maxOffsetV) {
+    return 'Offset must be between '
+        '${limits.minOffsetV} and ${limits.maxOffsetV} V.';
+  }
+  return null;
+}
+
+/// Validates the generator level limits at [frequencyHz] for every entry in
+/// [amplitudesVpp].
+String? _validateGeneratorLevels({
+  required Jds6600DeviceInfo info,
+  required double frequencyHz,
+  required List<double> amplitudesVpp,
+  required double offsetV,
+}) {
+  try {
+    if (info.family == SiggenFamily.fy6900) {
+      for (final amplitudeVpp in amplitudesVpp) {
+        Fy6900Protocol.validateAmplitude(info, frequencyHz, amplitudeVpp);
       }
-    } on Jds6600RangeException catch (e) {
-      return e.message;
+      Fy6900Protocol.validateOffsetAtFrequency(info, frequencyHz, offsetV);
+    } else {
+      for (final amplitudeVpp in amplitudesVpp) {
+        Jds6600Protocol.validateAmplitude(info, frequencyHz, amplitudeVpp);
+      }
+      Jds6600Protocol.validateOffset(offsetV);
     }
+  } on Jds6600RangeException catch (e) {
+    return e.message;
   }
   return null;
 }
@@ -381,18 +343,6 @@ Duration effectiveSettling(BodeConfig config, double frequencyHz) {
   final cycles = frequencyHz > 0 ? 3.0 / frequencyHz : 0.0;
   final seconds = math.min(5.0, math.max(configured, math.max(cycles, 0.8)));
   return Duration(milliseconds: (seconds * 1000).round());
-}
-
-/// Extracts the last finite number from a scope response.
-///
-/// Used for PAVA/MEAD replies, whose exact echo prefixes vary; the Data
-/// Logger uses the same last-number convention.
-double? parseLastNumber(String raw) {
-  final matches = RegExp(r'[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?').allMatches(raw);
-  if (matches.isEmpty) return null;
-  final value = double.tryParse(matches.last.group(0)!);
-  if (value == null || !value.isFinite) return null;
-  return value;
 }
 
 /// Extracts the value belonging to [channel] and [measurement] from a PAVA
@@ -459,11 +409,14 @@ String formatAmplitudeVpp(double vpp) {
   return '${_trim(vpp)} Vpp';
 }
 
+final RegExp _trailingZeros = RegExp(r'0+$');
+final RegExp _trailingDot = RegExp(r'\.$');
+
 String _trim(double value) {
   var text = value.toStringAsFixed(value.abs() >= 100 ? 0 : 3);
   if (text.contains('.')) {
-    text = text.replaceFirst(RegExp(r'0+$'), '');
-    text = text.replaceFirst(RegExp(r'\.$'), '');
+    text = text.replaceFirst(_trailingZeros, '');
+    text = text.replaceFirst(_trailingDot, '');
   }
   return text;
 }

@@ -14,9 +14,6 @@ import 'protocols/protocol_models.dart';
 /// Number of digital lanes in the chart.
 const int digitalLaneCount = 16;
 
-/// Maximum number of analog lanes shown above the digital lanes.
-const int maxAnalogLaneCount = 4;
-
 /// Total number of lanes: the analog band plus the digital lanes.
 ///
 /// Two-channel instruments have no digital lines; [showDigitalLanes] removes
@@ -279,14 +276,15 @@ class DigitalWaveformPainter extends CustomPainter {
     required ZoomState zoom,
   }) {
     if (result == null || result.items.isEmpty) return null;
+    // Reject pointers outside the strip before the row-key scan: this runs on
+    // every hover event, and hovering a data lane must not walk the decode.
+    final double rowOffset = local.dy - decodeTop;
+    if (rowOffset < 0 || local.dx < labelGutter) return null;
     final List<String> rowKeys = decodeRowKeys(result);
     if (rowKeys.isEmpty) return null;
-    final double rowOffset = local.dy - decodeTop;
-    if (rowOffset < 0 || rowOffset >= rowKeys.length * decodeRowHeight) {
-      return null;
-    }
+    if (rowOffset >= rowKeys.length * decodeRowHeight) return null;
     final double plotWidth = math.max(0.0, size.width - labelGutter);
-    if (local.dx < labelGutter || plotWidth <= 0 || tdDiv <= 0) return null;
+    if (plotWidth <= 0 || tdDiv <= 0) return null;
     final int rowIndex = (rowOffset / decodeRowHeight).floor().clamp(
       0,
       rowKeys.length - 1,
@@ -624,16 +622,10 @@ class DigitalWaveformPainter extends CustomPainter {
       showDigitalLanes: showDigitalLanes,
     );
     final double fontSize = (laneHeight * 0.55).clamp(8.0, 11.0);
-    for (var index = 0; index < analogCount; index++) {
-      final bool visible = index < analogChannelVisible.length
-          ? analogChannelVisible[index]
-          : false;
-      final Color color = waveformChannelColors[index].withAlpha(
-        visible ? 230 : 90,
-      );
+    void paintLaneLabel(String text, Color color, double centerY) {
       final painter = TextPainter(
         text: TextSpan(
-          text: 'CH${index + 1}',
+          text: text,
           style: TextStyle(
             color: color,
             fontSize: fontSize,
@@ -642,6 +634,16 @@ class DigitalWaveformPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
+      painter.paint(canvas, Offset(6, centerY - painter.height / 2));
+    }
+
+    for (var index = 0; index < analogCount; index++) {
+      final bool visible = index < analogChannelVisible.length
+          ? analogChannelVisible[index]
+          : false;
+      final Color color = waveformChannelColors[index].withAlpha(
+        visible ? 230 : 90,
+      );
       final double offset = index < analogChannelOffsets.length
           ? analogChannelOffsets[index]
           : 0.0;
@@ -654,23 +656,12 @@ class DigitalWaveformPainter extends CustomPainter {
             offset,
             showDigitalLanes: showDigitalLanes,
           );
-      painter.paint(canvas, Offset(6, centerY - painter.height / 2));
+      paintLaneLabel('CH${index + 1}', color, centerY);
     }
     final int digitalLabels = showDigitalLanes ? digitalLaneCount : 0;
     for (var channel = 0; channel < digitalLabels; channel++) {
       final visible = channelVisible[channel];
       final color = digitalChannelColors[channel].withAlpha(visible ? 230 : 90);
-      final painter = TextPainter(
-        text: TextSpan(
-          text: 'D$channel',
-          style: TextStyle(
-            color: color,
-            fontSize: fontSize,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
       final double centerY =
           laneTop +
           digitalChannelCenterY(
@@ -680,7 +671,7 @@ class DigitalWaveformPainter extends CustomPainter {
             analogChannelCount: analogCount,
             showDigitalLanes: showDigitalLanes,
           );
-      painter.paint(canvas, Offset(6, centerY - painter.height / 2));
+      paintLaneLabel('D$channel', color, centerY);
 
       final String? name = channel < channelLabels.length
           ? channelLabels[channel]
@@ -740,6 +731,9 @@ class DigitalWaveformPainter extends CustomPainter {
     );
     final double amplitude = laneHeight * 0.7;
     final int columns = math.max(2, plotRect.width.ceil());
+    // Reused across lanes so a repaint allocates two buffers, not two per lane.
+    final lows = Float64List(columns);
+    final highs = Float64List(columns);
 
     for (var channel = 0; channel < analogChannelCount; channel++) {
       if (channel >= analogChannelVisible.length ||
@@ -764,8 +758,6 @@ class DigitalWaveformPainter extends CustomPainter {
           );
       final double laneTopY = centerY - laneHeight / 2;
 
-      final lows = Float64List(columns);
-      final highs = Float64List(columns);
       for (var column = 0; column < columns; column++) {
         lows[column] = double.infinity;
         highs[column] = double.negativeInfinity;
@@ -1479,7 +1471,7 @@ class DigitalWaveformPainter extends CustomPainter {
         oldDelegate.digitalEnabled != digitalEnabled ||
         oldDelegate.showDigitalLanes != showDigitalLanes ||
         !identical(oldDelegate.decodeResult, decodeResult) ||
-        !setEquals(
+        !identical(
           oldDelegate.decodeHighlightIndices,
           decodeHighlightIndices,
         ) ||
@@ -1619,8 +1611,8 @@ class DigitalHoverMeasurementPainter extends CustomPainter {
     final DigitalTimebase? tb = timebase;
     if (channel == null || x == null || tb == null) return;
     if (tb.pointCount <= 1 || tb.sampleInterval <= 0 || tdDiv <= 0) return;
-    final bool analog = channel >= digitalLaneCount;
-    final int laneChannel = analog ? channel - digitalLaneCount : channel;
+    final bool analog = isAnalogChannelIndex(channel);
+    final int laneChannel = analog ? channel - analogChannelBaseIndex : channel;
     if (!analog && (!digitalEnabled || !showDigitalLanes)) return;
     final List<DigitalTrace?> laneTraces = analog ? analogLogicTraces : traces;
     final List<bool> laneVisible = analog

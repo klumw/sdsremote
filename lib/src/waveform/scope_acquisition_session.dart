@@ -45,14 +45,20 @@ class ScopeAcquisitionSession {
   /// Freezes a complete frame, arming one acquisition when necessary.
   ///
   /// Returns whether the armed acquisition completed. When the trigger never
-  /// fires (wrong level, missing signal), the wait times out and the caller
-  /// uses the last completed frame.
+  /// fires (wrong level, missing signal), the scope is resumed in its original
+  /// continuous mode so a complete frame exists before it is frozen.
   Future<bool> prepareFrozenFrame({required double timebase}) async {
     _freshFrameRequired = await _needsFreshFrame();
     final bool completed = _freshFrameRequired
         ? await _armAndWaitForComplete(timebase: timebase)
         : true;
     var changed = _freshFrameRequired;
+    if (_freshFrameRequired && !completed) {
+      // The single shot is still waiting for a trigger with an empty frame
+      // buffer. Resume the original mode before freezing so the scope
+      // produces a complete frame again.
+      await _resumeAfterStalledArm();
+    }
 
     // Freeze the display so the transferred frame stays stable. When the
     // single acquisition above already stopped the scope this is a no-op.
@@ -241,11 +247,18 @@ class ScopeAcquisitionSession {
   }
 
   /// Whether the scope must complete a fresh acquisition before it is frozen.
+  ///
+  /// Only an actively triggered sweep (`SAST?` reports `Trig'd`) can complete
+  /// a single-shot `ARM` and stop on its own, so only that state is frozen
+  /// after a fresh frame. A free-running `Auto` scope has no trigger event,
+  /// and `Ready`/`Arm` means the acquisition is waiting for one; `ARM` would
+  /// stay armed, time out, and `TRMD STOP` would freeze an empty memory and
+  /// wipe the displayed trace. Those states are stopped directly to keep the
+  /// last completed frame.
   Future<bool> _needsFreshFrame() async {
     final status = await _queryAcquisitionStatus();
-    if (status != null) return !status.contains('stop');
-    final mode = _originalTriggerMode?.toUpperCase();
-    return mode == 'AUTO' || mode == 'NORM';
+    if (status == null) return false;
+    return status.contains('trig');
   }
 
   /// Arms one single acquisition and waits until the scope has stopped.
@@ -269,9 +282,45 @@ class ScopeAcquisitionSession {
     }
     AppLogger().warning(
       'The single acquisition did not complete within '
-      '${(timeoutMs / 1000).round()} s (TDIV=$timebase); using the last '
-      'completed frame.',
+      '${(timeoutMs / 1000).round()} s (TDIV=$timebase); resuming the '
+      'original trigger mode instead of freezing the empty memory.',
     );
     return false;
+  }
+
+  /// Leaves a single-shot `ARM` that never triggered and waits for a frame.
+  ///
+  /// `ARM` clears the displayed frame buffer and waits for a trigger event.
+  /// When none arrives (`SAST?` stays `Ready`/`Arm`), the buffer remains
+  /// empty. Resuming the original continuous trigger mode lets the scope
+  /// produce a complete frame again so the following `TRMD STOP` freezes
+  /// valid data instead of an empty memory.
+  Future<void> _resumeAfterStalledArm() async {
+    final mode = _originalTriggerMode?.toUpperCase();
+    final resumeMode =
+        mode == null || mode.isEmpty || mode == 'STOP' || mode == 'SINGLE'
+        ? 'AUTO'
+        : _originalTriggerMode!;
+    try {
+      await instr.writeString('TRMD $resumeMode');
+    } catch (e) {
+      AppLogger().error(
+        'Failed to resume trigger mode after the ARM timeout: $e',
+      );
+      return;
+    }
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      final status = await _queryAcquisitionStatus();
+      if (status != null &&
+          (status.contains('auto') || status.contains('trig'))) {
+        return;
+      }
+    }
+    AppLogger().warning(
+      'The scope did not resume continuous acquisition after the ARM '
+      'timeout (TRMD $resumeMode); the frozen frame may be empty.',
+    );
   }
 }

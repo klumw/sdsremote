@@ -10,9 +10,11 @@ extension _HomeDigitalDecode on _OsciHomePageState {
   void _refreshDigitalDecodeSearch() {
     final decode = _digitalController.activeProtocolDecode;
     final query = _digitalDecodeSearchQuery.trim();
-    _digitalDecodeSearch = decode == null || query.isEmpty
+    final search = decode == null || query.isEmpty
         ? null
         : searchDecodedItems(decode, query);
+    _digitalDecodeSearch = search;
+    _digitalDecodeHighlightIndices = search?.indices.toSet() ?? const <int>{};
   }
 
   /// Applies a new search query to the decode strip.

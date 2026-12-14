@@ -22,10 +22,6 @@ class BodeViewport {
 
   bool get isZoomed => zoom > minZoom + 1e-6;
 
-  /// Label for the zoom controls, e.g. `2.0x`.
-  String get zoomLabel =>
-      zoom < 10 ? '${zoom.toStringAsFixed(1)}x' : '${zoom.toStringAsFixed(0)}x';
-
   /// Maximum zoom for a sweep with [pointCount] samples.
   ///
   /// The limit keeps at least two adjacent samples in view, so the zoom depth
@@ -137,8 +133,6 @@ class BodeViewport {
       centerFraction: _clampCenter(newCenter, zoom, maxZoom),
     );
   }
-
-  BodeViewport reset() => const BodeViewport();
 
   static double _clampCenter(double center, double zoom, double maxZoom) {
     final half = 0.5 / zoom.clamp(minZoom, maxZoom);

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show compute;
 import '../core/logger.dart';
 import '../digital/digital_acquisition.dart';
 import '../digital/digital_acquisition_controller.dart';
+import '../digital/digital_models.dart';
 import '../instrument/dart_vxi11.dart';
 import '../instrument/scope_worker_queue.dart';
 import '../instrument/scpi_parser.dart';
@@ -514,7 +515,9 @@ class AcquisitionOrchestrator {
     digital.isAcquiringDigital = true;
     digital.lastError = null;
     digital.progressDone = 0;
-    final bool digitalChannelsAvailable = channelCount() >= 4;
+    final bool digitalChannelsAvailable = instrumentHasDigitalChannels(
+      channelCount(),
+    );
     final selected = digitalChannelsAvailable
         ? digital.selectedChannels
         : const <int>[];
@@ -673,7 +676,7 @@ class AcquisitionOrchestrator {
         instr: instr,
         channels: selection,
         analogChannels: analogSelection,
-        digitalChannelsAvailable: channelCount() >= 4,
+        digitalChannelsAvailable: instrumentHasDigitalChannels(channelCount()),
         isCancelled: () => context.isCancelled,
         onProgress: (done, total) {
           digital.progressDone = done;

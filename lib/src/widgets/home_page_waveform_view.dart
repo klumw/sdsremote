@@ -15,6 +15,26 @@ extension _HomeWaveformView on _OsciHomePageState {
   /// flag.
   bool get _isWaveformAnalysisAvailable => widget.debugMode;
 
+  /// Mouse cursor for the current hover or drag state of the waveform chart.
+  MouseCursor get _waveformCursor {
+    if (_refMoving) {
+      return _draggingRef
+          ? SystemMouseCursors.grabbing
+          : SystemMouseCursors.move;
+    }
+    if (_draggingPan) return SystemMouseCursors.grabbing;
+    return switch (_hoveredCursorType) {
+      'x' => SystemMouseCursors.resizeColumn,
+      'y' => SystemMouseCursors.resizeRow,
+      'info' => SystemMouseCursors.move,
+      'marker' =>
+        _draggingMarkerIndex != null
+            ? SystemMouseCursors.grabbing
+            : SystemMouseCursors.grab,
+      _ => SystemMouseCursors.basic,
+    };
+  }
+
   /// First and last timestamp across all acquired channels and Math traces,
   /// used to place the cursor read-out along the visible time axis.
   (double?, double?) _waveformTimeBounds() {
@@ -292,23 +312,7 @@ extension _HomeWaveformView on _OsciHomePageState {
             builder: (context, constraints) => RepaintBoundary(
               key: _waveformKey,
               child: MouseRegion(
-                cursor: _refMoving
-                    ? (_draggingRef
-                          ? SystemMouseCursors.grabbing
-                          : SystemMouseCursors.move)
-                    : _draggingPan
-                    ? SystemMouseCursors.grabbing
-                    : _hoveredCursorType == 'x'
-                    ? SystemMouseCursors.resizeColumn
-                    : _hoveredCursorType == 'y'
-                    ? SystemMouseCursors.resizeRow
-                    : _hoveredCursorType == 'info'
-                    ? SystemMouseCursors.move
-                    : _hoveredCursorType == 'marker'
-                    ? (_draggingMarkerIndex != null
-                          ? SystemMouseCursors.grabbing
-                          : SystemMouseCursors.grab)
-                    : SystemMouseCursors.basic,
+                cursor: _waveformCursor,
                 onHover: _onCursorHover,
                 child: Listener(
                   // Scrolling over the chart zooms the time axis in and out.

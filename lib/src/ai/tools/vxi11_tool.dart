@@ -3,6 +3,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../core/logger.dart';
 import '../../devices/device_agent_context.dart';
 import '../../instrument/dart_vxi11.dart';
+import '../../instrument/scpi_parser.dart';
 import 'agent_command_policy.dart';
 
 /// Blocklist applied to every agent SCPI call.
@@ -74,7 +75,9 @@ Tool<Map<String, dynamic>> createVxi11Tool({
         'controls (Default, Auto Setup, Run/Stop, the trigger mode keys, '
         'channel on/off and the channel voltage/position knobs); they return '
         'error_code AGENT_SAFETY_BLOCKED and must not be retried with an '
-        'alias. After a successful write (a scope setting change) the '
+        'alias. Trace-visibility writes (C<n>:TRA ON/OFF) are read back and '
+        'repeated up to two attempts; an unconfirmed state returns '
+        'success=false. After a successful write (a scope setting change) the '
         'tool automatically refreshes the waveform acquisition and returns '
         'the result as waveformUpdate; a failed refresh does not undo the '
         'write. '
@@ -175,20 +178,69 @@ Tool<Map<String, dynamic>> createVxi11Tool({
         Map<String, dynamic> result;
         switch (operation) {
           case 'write':
-            await instrument.writeString(command);
-            // Keep scope changes visible at the default log level: the
-            // waveform refresh and the agent's later reasoning depend on the
-            // exact value that was sent.
-            logger.log('SCPI write: $command (host: $effectiveHost)');
-            result = {
-              'success': true,
-              'operation': 'write',
-              'command': command,
-              'response': null,
-              if (validation != null && validation.warnings.isNotEmpty)
-                'warnings': validation.warnings,
-              'host': effectiveHost,
-            };
+            final traceWrite = _parseTraceWrite(
+              command,
+              validation?.command?.commandId,
+            );
+            if (traceWrite == null) {
+              await instrument.writeString(command);
+              // Keep scope changes visible at the default log level: the
+              // waveform refresh and the agent's later reasoning depend on
+              // the exact value that was sent.
+              logger.log('SCPI write: $command (host: $effectiveHost)');
+              result = {
+                'success': true,
+                'operation': 'write',
+                'command': command,
+                'response': null,
+                if (validation != null && validation.warnings.isNotEmpty)
+                  'warnings': validation.warnings,
+                'host': effectiveHost,
+              };
+            } else {
+              final verification = await _writeVerifiedTrace(
+                instrument: instrument,
+                command: command,
+                traceWrite: traceWrite,
+                logger: logger,
+                host: effectiveHost,
+              );
+              if (!verification.verified) {
+                final failure = <String, dynamic>{
+                  'success': false,
+                  'operation': 'write',
+                  'command': command,
+                  'error':
+                      'Channel ${traceWrite.channel} did not report '
+                      '${traceWrite.on ? 'ON' : 'OFF'} after '
+                      '${verification.attempts} attempts; the last read-back '
+                      'was ${verification.readBack ?? 'unreadable'}.',
+                  'attempts': verification.attempts,
+                  if (verification.readBack != null)
+                    'read_back': verification.readBack,
+                  if (validation != null && validation.warnings.isNotEmpty)
+                    'warnings': validation.warnings,
+                  'host': effectiveHost,
+                };
+                logger.warning(
+                  'SCPI write not verified: $command '
+                  '(${failure['error']}, host: $effectiveHost)',
+                );
+                logger.logToolCall(input: args, output: failure);
+                return failure;
+              }
+              result = {
+                'success': true,
+                'operation': 'write',
+                'command': command,
+                'response': null,
+                'verified': true,
+                'attempts': verification.attempts,
+                if (validation != null && validation.warnings.isNotEmpty)
+                  'warnings': validation.warnings,
+                'host': effectiveHost,
+              };
+            }
 
           case 'query':
             // One atomic transaction: no other instrument instance can send
@@ -255,6 +307,79 @@ Tool<Map<String, dynamic>> createVxi11Tool({
       }
     },
   );
+}
+
+/// A profile-resolved trace-visibility write such as `C1:TRA ON`.
+class _TraceWrite {
+  const _TraceWrite(this.channel, this.on);
+
+  final int channel;
+  final bool on;
+
+  String get query => 'C$channel:TRA?';
+}
+
+/// Parses a profile-resolved trace-visibility write.
+///
+/// Only commands the active profile resolves to the `tra` command id are
+/// recognised, so the retry rule is never applied to an unvalidated header.
+_TraceWrite? _parseTraceWrite(String command, String? resolvedCommandId) {
+  if (resolvedCommandId != 'tra') return null;
+  final match = RegExp(
+    r'^\s*:?(?:C|CH)([1-4])\s*:\s*TR(?:A|ACE)\s+(ON|OFF|1|0)\s*$',
+    caseSensitive: false,
+  ).firstMatch(command);
+  if (match == null) return null;
+  final state = match.group(2)!.toUpperCase();
+  return _TraceWrite(int.parse(match.group(1)!), state == 'ON' || state == '1');
+}
+
+/// Writes a trace-visibility change, reads the state back and repeats the
+/// write once when the channel still reports the old state.
+///
+/// The SDS1000X-E profile documents that `TRA ON` can be acknowledged while
+/// the channel is still off and that the command must be repeated until the
+/// read-back matches. The deterministic `switch_channel` tool applies the
+/// same two-attempt rule.
+Future<({bool verified, int attempts, String? readBack})> _writeVerifiedTrace({
+  required Vxi11Instrument instrument,
+  required String command,
+  required _TraceWrite traceWrite,
+  required AppLogger logger,
+  required String host,
+}) async {
+  const maxAttempts = 2;
+  String? readBack;
+  bool? observed;
+  var attempts = 0;
+  while (attempts < maxAttempts) {
+    attempts++;
+    await instrument.writeString(command);
+    logger.log(
+      'SCPI write: $command (host: $host, attempt $attempts/$maxAttempts)',
+    );
+    try {
+      readBack = (await instrument.queryString(
+        traceWrite.query,
+        maxLen: 4096,
+      )).trim();
+      observed = ScpiParser.tryParseStatus(readBack);
+    } on Object catch (error) {
+      readBack = null;
+      observed = null;
+      logger.warning('SCPI trace verification failed for $command: $error');
+    }
+    if (observed == traceWrite.on) {
+      if (attempts > 1) {
+        logger.log(
+          'SCPI write confirmed after repeat: $command '
+          '(read-back: $readBack, host: $host)',
+        );
+      }
+      return (verified: true, attempts: attempts, readBack: readBack);
+    }
+  }
+  return (verified: false, attempts: attempts, readBack: readBack);
 }
 
 /// Whether [command] changes a scope setting or state.

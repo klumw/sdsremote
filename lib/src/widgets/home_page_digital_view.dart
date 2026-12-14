@@ -45,10 +45,6 @@ const List<double> _digitalTimebaseSteps = <double>[
 ];
 
 extension _HomeDigitalView on _OsciHomePageState {
-  /// Number of analog channels of the connected instrument (2 or 4).
-  int get _analogChannelCount =>
-      _numChannels < 0 ? 0 : (_numChannels > 4 ? 4 : _numChannels);
-
   bool get _canControlDigital =>
       _isOnline && !_isMacroPlaying && !_digitalController.isAcquiringDigital;
 
@@ -70,6 +66,8 @@ extension _HomeDigitalView on _OsciHomePageState {
 
   Widget _buildDigitalView() {
     final controller = _digitalController;
+    final bool allChannelsHidden =
+        controller.allChannelsHidden && controller.allAnalogChannelsHidden;
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -102,9 +100,7 @@ extension _HomeDigitalView on _OsciHomePageState {
                         markerDistanceFraction: _digitalMarkerDistanceFraction,
                         channelLabels: _digitalChannelLabels,
                         decodeResult: controller.activeProtocolDecode,
-                        decodeHighlightIndices:
-                            _digitalDecodeSearch?.indices.toSet() ??
-                            const <int>{},
+                        decodeHighlightIndices: _digitalDecodeHighlightIndices,
                         onMarkerMoved: _moveDigitalMarker,
                         onMarkerDeleted: _deleteDigitalMarker,
                         onMarkerDistanceMoved:
@@ -114,7 +110,7 @@ extension _HomeDigitalView on _OsciHomePageState {
                         onZoomChanged: _onZoomFactorChanged,
                         onPanXChanged: _onPanXChanged,
                         onChannelRowChanged: _setDigitalChannelRow,
-                        analogChannelCount: _analogChannelCount,
+                        analogChannelCount: controller.analogChannelCount,
                         analogTraces: controller.analogTraces,
                         analogLogicTraces: controller.analogLogicTraces,
                         analogChannelVisible: controller.analogChannelVisible,
@@ -125,9 +121,7 @@ extension _HomeDigitalView on _OsciHomePageState {
                     ),
                   ),
                 ),
-                if (controller.allChannelsHidden &&
-                    controller.allAnalogChannelsHidden &&
-                    !controller.isAcquiringDigital)
+                if (allChannelsHidden && !controller.isAcquiringDigital)
                   _buildDigitalOverlayCard(
                     title: 'All channels are hidden',
                     message: controller.digitalChannelsAvailable
@@ -136,8 +130,7 @@ extension _HomeDigitalView on _OsciHomePageState {
                         : 'Switch on at least one channel in the Analog '
                               'Channels group.',
                   ),
-                if ((!controller.allChannelsHidden ||
-                        !controller.allAnalogChannelsHidden) &&
+                if (!allChannelsHidden &&
                     !controller.hasAnyTrace &&
                     !controller.hasAnyAnalogTrace &&
                     !controller.isAcquiringDigital)
@@ -677,7 +670,7 @@ extension _HomeDigitalView on _OsciHomePageState {
       _digitalController.resetAnalogChannelOffsets();
       _digitalController.setAnalogChannelRangeVisible(
         0,
-        _analogChannelCount - 1,
+        _digitalController.analogChannelCount - 1,
         true,
       );
       _digitalMarkers.clear();
@@ -804,13 +797,9 @@ extension _HomeDigitalView on _OsciHomePageState {
       return _formatDigitalBitRate(hertz);
     }
     if (decode.assignment.protocol == DigitalProtocol.canFd) {
-      final settings = decode.assignment.settings;
-      final double nominal =
-          (settings['nominalBitRate'] as num?)?.toDouble() ?? 500000;
-      final double data =
-          (settings['dataBitRate'] as num?)?.toDouble() ?? 2000000;
-      return '${_formatDigitalBitRate(nominal)} / '
-          '${_formatDigitalBitRate(data)}';
+      final settings = CanFdDecoderSettings.fromAssignment(decode.assignment);
+      return '${_formatDigitalBitRate(settings.nominalBitRate.toDouble())} / '
+          '${_formatDigitalBitRate(settings.dataBitRate.toDouble())}';
     }
     return _formatDigitalDecodeFrequency(hertz);
   }

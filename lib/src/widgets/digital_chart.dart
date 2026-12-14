@@ -121,8 +121,8 @@ class _DigitalChartState extends State<DigitalChart> {
   /// Scroll distance (logical pixels) that multiplies the zoom by 1.25.
   static const double _scrollNotch = 120.0;
 
-  int? _draggingChannel;
-  int? _draggingAnalogChannel;
+  /// Lane being dragged: a digital or analog channel row.
+  ({int channel, bool analog})? _draggingLane;
   int? _draggingMarker;
   bool _draggingMarkerDistance = false;
   bool _draggingView = false;
@@ -137,8 +137,7 @@ class _DigitalChartState extends State<DigitalChart> {
   /// direction is decided on the first update, because the pan-start details
   /// still report the pointer-down position.
   Offset? _pendingDragStart;
-  int? _pendingDragChannel;
-  int? _pendingAnalogChannel;
+  ({int channel, bool analog})? _pendingDragLane;
 
   /// Zoom target of the current frame, so several wheel events within one
   /// frame compound instead of overwriting each other before the parent
@@ -193,7 +192,7 @@ class _DigitalChartState extends State<DigitalChart> {
     );
     final bool valid = lane != null && dx >= DigitalWaveformPainter.labelGutter;
     final int? nextChannel = valid
-        ? (lane.analog ? digitalLaneCount + lane.channel : lane.channel)
+        ? (lane.analog ? channelIndexForAnalog(lane.channel) : lane.channel)
         : null;
     final double? nextX = valid ? dx : null;
     final DecodedItem? nextDecodeItem = DigitalWaveformPainter.decodeItemAt(
@@ -257,8 +256,7 @@ class _DigitalChartState extends State<DigitalChart> {
           onPointerSignal: _onPointerSignal,
           child: MouseRegion(
             cursor:
-                _draggingChannel != null ||
-                    _draggingAnalogChannel != null ||
+                _draggingLane != null ||
                     _draggingMarker != null ||
                     _draggingMarkerDistance ||
                     _draggingView ||
@@ -330,12 +328,7 @@ class _DigitalChartState extends State<DigitalChart> {
                   );
                   setState(() {
                     _pendingDragStart = start;
-                    _pendingDragChannel = lane != null && !lane.analog
-                        ? lane.channel
-                        : null;
-                    _pendingAnalogChannel = lane != null && lane.analog
-                        ? lane.channel
-                        : null;
+                    _pendingDragLane = lane;
                   });
                   return;
                 }
@@ -345,30 +338,21 @@ class _DigitalChartState extends State<DigitalChart> {
                   laneHeight,
                 );
                 if (lane == null) return;
-                setState(() {
-                  if (lane.analog) {
-                    _draggingAnalogChannel = lane.channel;
-                  } else {
-                    _draggingChannel = lane.channel;
-                  }
-                });
+                setState(() => _draggingLane = lane);
               },
               onPanUpdate: (details) {
                 final Offset? pendingStart = _pendingDragStart;
                 if (pendingStart != null) {
                   final Offset delta = details.localPosition - pendingStart;
                   if (delta.dx.abs() < 2.0 && delta.dy.abs() < 2.0) return;
-                  final int? pendingChannel = _pendingDragChannel;
-                  final int? pendingAnalog = _pendingAnalogChannel;
+                  final ({int channel, bool analog})? pendingLane =
+                      _pendingDragLane;
                   setState(() {
                     _pendingDragStart = null;
-                    _pendingDragChannel = null;
-                    _pendingAnalogChannel = null;
+                    _pendingDragLane = null;
                     final bool vertical = delta.dy.abs() > delta.dx.abs();
-                    if (vertical && pendingAnalog != null) {
-                      _draggingAnalogChannel = pendingAnalog;
-                    } else if (vertical && pendingChannel != null) {
-                      _draggingChannel = pendingChannel;
+                    if (vertical && pendingLane != null) {
+                      _draggingLane = pendingLane;
                     } else {
                       _draggingView = true;
                       _panDragStartPanX = widget.zoom.panX;
@@ -411,18 +395,17 @@ class _DigitalChartState extends State<DigitalChart> {
                 if (laneHeight <= 0 || laneY < 0 || laneY >= laneAreaHeight) {
                   return;
                 }
-                final int? analogChannel = _draggingAnalogChannel;
-                if (analogChannel != null) {
+                final lane = _draggingLane;
+                if (lane == null) return;
+                if (lane.analog) {
                   if (widget.analogChannelCount <= 0) return;
                   final row = (laneY / laneHeight).floor().clamp(
                     0,
                     widget.analogChannelCount - 1,
                   );
-                  widget.onAnalogChannelRowChanged?.call(analogChannel, row);
+                  widget.onAnalogChannelRowChanged?.call(lane.channel, row);
                   return;
                 }
-                final channel = _draggingChannel;
-                if (channel == null) return;
                 final double digitalY =
                     laneY -
                     analogLaneBandHeight(
@@ -435,7 +418,7 @@ class _DigitalChartState extends State<DigitalChart> {
                   0,
                   digitalLaneCount - 1,
                 );
-                widget.onChannelRowChanged(channel, row);
+                widget.onChannelRowChanged(lane.channel, row);
               },
               onPanEnd: (_) => _stopDrag(),
               onPanCancel: _stopDrag,
@@ -511,8 +494,7 @@ class _DigitalChartState extends State<DigitalChart> {
   }
 
   void _stopDrag() {
-    if (_draggingChannel == null &&
-        _draggingAnalogChannel == null &&
+    if (_draggingLane == null &&
         _draggingMarker == null &&
         !_draggingMarkerDistance &&
         !_draggingView &&
@@ -520,14 +502,12 @@ class _DigitalChartState extends State<DigitalChart> {
       return;
     }
     setState(() {
-      _draggingChannel = null;
-      _draggingAnalogChannel = null;
+      _draggingLane = null;
       _draggingMarker = null;
       _draggingMarkerDistance = false;
       _draggingView = false;
       _pendingDragStart = null;
-      _pendingDragChannel = null;
-      _pendingAnalogChannel = null;
+      _pendingDragLane = null;
     });
   }
 
@@ -636,7 +616,7 @@ class _DigitalChartState extends State<DigitalChart> {
     final double laneY = y - digitalMarkerBandHeight - analogHeight;
     if (laneHeight <= 0 || laneY < 0 || laneY >= digitalHeight) return null;
     final int row = (laneY / laneHeight).floor().clamp(0, digitalLaneCount - 1);
-    for (var channel = 0; channel < 16; channel++) {
+    for (var channel = 0; channel < digitalLaneCount; channel++) {
       final double offset = widget.channelOffsets[channel];
       final int channelRow = channel + (offset.isFinite ? offset.round() : 0);
       if (channelRow == row) return channel;
@@ -763,7 +743,13 @@ class _DigitalChartState extends State<DigitalChart> {
         final double offset = channel < widget.analogChannelOffsets.length
             ? widget.analogChannelOffsets[channel]
             : 0.0;
-        final double center = (channel + 0.5 + offset) * laneHeight;
+        final double center = analogChannelCenterY(
+          channel,
+          laneAreaHeight,
+          widget.analogChannelCount,
+          offset,
+          showDigitalLanes: widget.showDigitalLanes,
+        );
         final double distance = (laneY - center).abs();
         if (distance < bestDistance) {
           bestDistance = distance;
@@ -772,18 +758,19 @@ class _DigitalChartState extends State<DigitalChart> {
       }
       return best == null ? null : (channel: best, analog: true);
     }
-    final double digitalY = laneY - analogHeight;
-    final double digitalHeight = laneAreaHeight - analogHeight;
-    if (!widget.showDigitalLanes || digitalY < 0 || digitalY >= digitalHeight) {
-      return null;
-    }
+    if (!widget.showDigitalLanes) return null;
     int? best;
     var bestDistance = laneHeight * 0.75;
-    for (var channel = 0; channel < 16; channel++) {
+    for (var channel = 0; channel < digitalLaneCount; channel++) {
       if (!widget.channelVisible[channel]) continue;
-      final double center =
-          (channel + 0.5 + widget.channelOffsets[channel]) * laneHeight;
-      final double distance = (digitalY - center).abs();
+      final double center = digitalChannelCenterY(
+        channel,
+        laneAreaHeight,
+        widget.channelOffsets[channel],
+        analogChannelCount: widget.analogChannelCount,
+        showDigitalLanes: widget.showDigitalLanes,
+      );
+      final double distance = (laneY - center).abs();
       if (distance < bestDistance) {
         bestDistance = distance;
         best = channel;

@@ -386,40 +386,6 @@ class BodePoint {
     return vpp / rms;
   }
 
-  BodePoint copyWith({
-    double? frequencyHz,
-    double? amplitudeVpp,
-    double? vinRms,
-    double? voutRms,
-    double? vinVpp,
-    double? voutVpp,
-    double? gainDb,
-    double? phaseDeg,
-    double? delaySeconds,
-    double? thdPercent,
-    Map<String, double?>? measurements,
-    BodePhaseSource? phaseSource,
-    bool? valid,
-    String? note,
-  }) {
-    return BodePoint(
-      frequencyHz: frequencyHz ?? this.frequencyHz,
-      amplitudeVpp: amplitudeVpp ?? this.amplitudeVpp,
-      vinRms: vinRms ?? this.vinRms,
-      voutRms: voutRms ?? this.voutRms,
-      vinVpp: vinVpp ?? this.vinVpp,
-      voutVpp: voutVpp ?? this.voutVpp,
-      gainDb: gainDb ?? this.gainDb,
-      phaseDeg: phaseDeg ?? this.phaseDeg,
-      delaySeconds: delaySeconds ?? this.delaySeconds,
-      thdPercent: thdPercent ?? this.thdPercent,
-      measurements: measurements ?? this.measurements,
-      phaseSource: phaseSource ?? this.phaseSource,
-      valid: valid ?? this.valid,
-      note: note ?? this.note,
-    );
-  }
-
   @override
   bool operator ==(Object other) {
     return other is BodePoint &&

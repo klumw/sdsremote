@@ -8,7 +8,7 @@ library;
 import 'dart:math' as math;
 
 import '../ai/tools/audio/audio_analysis_context.dart';
-import '../bode/bode_math.dart';
+import '../data_logger/data_logger_models.dart' show parseScpiNumber;
 import '../instrument/dart_vxi11.dart';
 import 'frequency_series_service.dart';
 
@@ -65,8 +65,8 @@ class Vxi11FrequencySeriesScope implements FrequencySeriesScope {
       await _write('C$channel:TRA ON');
     }
 
-    _originalTdiv = parseLastNumber(await _query('TDIV?'));
-    _originalVdiv = parseLastNumber(await _query('C$channel:VDIV?'));
+    _originalTdiv = parseScpiNumber(await _query('TDIV?'));
+    _originalVdiv = parseScpiNumber(await _query('C$channel:VDIV?'));
     _vdiv = _originalVdiv;
 
     final target = _niceVdiv(amplitudeVpp / 4);
@@ -86,7 +86,7 @@ class Vxi11FrequencySeriesScope implements FrequencySeriesScope {
     }
     // ASET may replace the vertical scale chosen in prepare; keep the actual
     // value so the per-point auto-scaling starts from the real state.
-    _vdiv = parseLastNumber(await _query('C$_channel:VDIV?')) ?? _vdiv;
+    _vdiv = parseScpiNumber(await _query('C$_channel:VDIV?')) ?? _vdiv;
   }
 
   @override

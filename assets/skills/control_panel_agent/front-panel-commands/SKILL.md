@@ -3,7 +3,7 @@ name: Front-panel commands
 description: Reference table of the Control Panel's $$SY_FP button and knob commands. AI agents may send the non-destructive controls; destructive controls are blocked.
 ---
 
-AI agents may send non-destructive `$$SY_FP` commands. These destructive controls are blocked and return `AGENT_SAFETY_BLOCKED`: Default (13), Auto Setup (11), Run/Stop (12), Trigger Auto/Normal/Single (17/19/20), the channel on/off keys (39-42) and the channel voltage/position knobs (35-38, 43-46). Use the Control Panel directly for those. The Control Panel's direct buttons and knobs and the macro player are not affected.
+AI agents may send non-destructive `$$SY_FP` commands. These destructive controls are blocked and return `AGENT_SAFETY_BLOCKED`: Default (13), Auto Setup (11), Run/Stop (12), Trigger Auto/Normal/Single (17/19/20), the channel on/off keys (39-42) and the channel voltage/position knobs (35-38, 43-46). Use the Control Panel directly for those. The Control Panel's direct buttons and knobs and the macro player are not affected. The channel display state itself is not blocked: a request such as "CH1 ON" or "CH1 OFF" is a setting change through scpi_instrument_agent, not a press of the on/off key.
 
 Use this table to translate a button, soft key or knob request into the exact `$$SY_FP` command. These commands are internal instructions to the instrument agent; never show them to the user.
 

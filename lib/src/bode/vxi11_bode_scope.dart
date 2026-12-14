@@ -5,7 +5,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import '../core/logger.dart';
+import '../data_logger/data_logger_models.dart'
+    show computeGainDb, parseScpiNumber;
 import '../instrument/dart_vxi11.dart';
+import '../instrument/vertical_scale.dart' show minimumVdivForOffset;
 import '../waveform/analysis/sweep_point_measurements.dart';
 import '../waveform/clock_detection.dart';
 import '../waveform/waveform_acquisition.dart';
@@ -330,9 +333,7 @@ class Vxi11BodeScope implements BodeScope {
     final gainLinear = vinRms != null && voutRms != null && vinRms > 0
         ? voutRms / vinRms
         : null;
-    final gainDb = gainLinear != null && gainLinear > 0
-        ? 20 * math.log(gainLinear) / math.ln10
-        : null;
+    final gainDb = computeGainDb(voutRms, vinRms);
     final values = <BodeMetric, double?>{
       BodeMetric.vinVpp: vinVpp,
       BodeMetric.vinVrms: vinRms,
@@ -594,7 +595,7 @@ class Vxi11BodeScope implements BodeScope {
       var accepted = true;
       try {
         final error = await _query('SYST:ERR?');
-        accepted = parseLastNumber(error) == 0;
+        accepted = parseScpiNumber(error) == 0;
       } catch (_) {
         // Some firmware has no error queue; assume the documented syntax.
       }
@@ -665,7 +666,7 @@ class Vxi11BodeScope implements BodeScope {
   }
 
   Future<double?> _queryDouble(String command) async {
-    return parseLastNumber(await _query(command));
+    return parseScpiNumber(await _query(command));
   }
 
   /// Scales the input channel for the expected generator amplitude.
@@ -754,28 +755,11 @@ class Vxi11BodeScope implements BodeScope {
   /// of the SDS1104X-E (see [pauseSignal]); pausing the drive around the
   /// write keeps the channel usable.
   Future<void> _changeVinVdiv(double target) async {
-    final pause = pauseSignal;
-    try {
-      if (pause != null) {
-        await pause(false);
-        // The probe/DUT network can hold the input level for a moment; the
-        // V/div write is only safe once the drive has really decayed.
-        await Future<void>.delayed(const Duration(milliseconds: 1000));
-      }
-      await _write('C$_vinChannel:VDIV ${target}V');
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      _vinVdiv = target;
-      AppLogger(agentName: 'Bode', toolName: 'range').log(
-        'CH$_vinChannel VDIV -> ${target.toStringAsFixed(4)} V/div '
-        '(generator paused: ${pause != null})',
-      );
-    } finally {
-      if (pause != null) {
-        await pause(true);
-        // Let the generator output settle before the next measurement.
-        await Future<void>.delayed(const Duration(milliseconds: 1200));
-      }
-    }
+    await _applyVinVdivPath(<double>[target]);
+    AppLogger(agentName: 'Bode', toolName: 'range').log(
+      'CH$_vinChannel VDIV -> ${target.toStringAsFixed(4)} V/div '
+      '(generator paused: ${pauseSignal != null})',
+    );
   }
 
   /// Locks the input channel to [vdiv] for the whole amplitude sweep.

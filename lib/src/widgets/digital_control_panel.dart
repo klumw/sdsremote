@@ -16,6 +16,7 @@ import '../digital/protocols/uart_protocol.dart';
 import '../waveform/waveform_measurements.dart' show formatTime;
 import '../waveform/waveform_models.dart' show waveformChannelColors;
 import 'section_frame.dart';
+import 'section_action_row.dart';
 import 'trigger_section.dart';
 import 'zoom_section.dart';
 
@@ -198,6 +199,13 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       ? decodableDigitalProtocols
       : twoChannelDigitalProtocols;
 
+  /// [protocol] when the connected instrument can decode it, otherwise the
+  /// first decodable protocol.
+  DigitalProtocol _decodableProtocol(DigitalProtocol protocol) =>
+      _decodableProtocols.contains(protocol)
+      ? protocol
+      : _decodableProtocols.first;
+
   /// Drop-down value that switches the UART bit-rate row to the custom field.
   static const int _customBaudRate = -1;
 
@@ -378,13 +386,17 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   const SizedBox(height: 16),
                   _buildHorizontalOptions(),
                   const SizedBox(height: 16),
-                  _buildMarkers(),
+                  MarkerAddSection(
+                    actionKey: const ValueKey('digital-marker-add'),
+                    canAdd: widget.canAddMarker && widget.onAddMarker != null,
+                    onAdd: widget.onAddMarker,
+                  ),
                   if (widget.digitalChannelsAvailable) ...[
                     const SizedBox(height: 16),
                     _buildBusOptions(),
                   ],
                   const SizedBox(height: 16),
-                  _buildActionRow(
+                  SectionActionRow(
                     key: const ValueKey('digital-reset-view'),
                     icon: Icons.restart_alt,
                     label: 'Reset View',
@@ -516,86 +528,6 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
-  /// Add action for the time markers of the digital chart.
-  ///
-  /// The markers themselves are drawn, dragged and labelled in the chart; the
-  /// panel only offers the add action, styled like the Wave Tools Markers row.
-  Widget _buildMarkers() {
-    final bool canAdd = widget.canAddMarker && widget.onAddMarker != null;
-    return SectionFrame(
-      title: 'Markers',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 10),
-          _buildActionRow(
-            key: const ValueKey('digital-marker-add'),
-            icon: Icons.bookmark_add,
-            label: 'Add Time Marker',
-            tooltip: canAdd
-                ? 'Add a named time marker.'
-                : 'Up to four markers.',
-            onTap: canAdd ? widget.onAddMarker : null,
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// A full-width row that acts as a button, matching the Wave Tools rows.
-  ///
-  /// A null [onTap] greys the row out instead of hiding it.
-  Widget _buildActionRow({
-    Key? key,
-    required IconData icon,
-    required String label,
-    VoidCallback? onTap,
-    String? tooltip,
-  }) {
-    final bool enabled = onTap != null;
-    final row = Container(
-      key: key,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF172A45).withValues(alpha: 0.3),
-        border: Border.all(color: const Color(0xFF475569)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: Colors.white.withAlpha(enabled ? 180 : 60),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: enabled ? Colors.white70 : Colors.white38,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    return tooltip == null ? row : Tooltip(message: tooltip, child: row);
-  }
-
   /// Timebase arrow button styled like the knob arrows in the control panel.
   Widget _buildTimebaseArrowButton({
     required Key key,
@@ -671,67 +603,20 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         index < widget.analogChannelVisible.length &&
             widget.analogChannelVisible[index],
     ].every((visible) => visible);
-    final String label = count <= 1 ? 'CH1' : 'CH1–CH$count';
     final bool canChange =
         _canControl && widget.onAnalogChannelGroupChanged != null;
-    return _buildGroupPanel(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
-                ),
-              ),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: canChange
-                      ? () => unawaited(
-                          widget.onAnalogChannelGroupChanged!(
-                            0,
-                            count - 1,
-                            !allVisible,
-                          ),
-                        )
-                      : null,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF172A45),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF475569)),
-                    ),
-                    child: Text(
-                      allVisible ? 'All off' : 'All on',
-                      style: TextStyle(
-                        color: canChange ? Colors.cyanAccent : Colors.white24,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (var channel = 0; channel < count; channel++)
-                _buildAnalogChannelChip(channel),
-            ],
-          ),
-        ],
-      ),
+    return _buildChannelGroupFrame(
+      label: count <= 1 ? 'CH1' : 'CH1–CH$count',
+      allVisible: allVisible,
+      onToggleAll: canChange
+          ? () => unawaited(
+              widget.onAnalogChannelGroupChanged!(0, count - 1, !allVisible),
+            )
+          : null,
+      chips: [
+        for (var channel = 0; channel < count; channel++)
+          _buildAnalogChannelChip(channel),
+      ],
     );
   }
 
@@ -746,78 +631,44 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         ? waveformChannelColors[channel]
         : Colors.white70;
     final bool enabled = _canControl && widget.onAnalogChannelChanged != null;
-    return InkWell(
+    return _buildChannelChipFrame(
       key: ValueKey('analog-channel-CH${channel + 1}'),
+      label: 'CH${channel + 1}',
+      color: color,
+      visible: visible,
+      showWarning: !hasData,
       onTap: enabled
           ? () => unawaited(widget.onAnalogChannelChanged!(channel, !visible))
           : null,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        width: 55,
-        height: 28,
-        decoration: BoxDecoration(
-          color: visible ? color.withAlpha(45) : const Color(0xFF101D33),
-          border: Border.all(
-            color: visible ? color.withAlpha(200) : Colors.white24,
-            width: 1,
-          ),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'CH${channel + 1}',
-              style: TextStyle(
-                color: visible ? color : Colors.white38,
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (visible && !hasData) ...[
-              const SizedBox(width: 3),
-              const Icon(Icons.warning_amber, size: 10, color: Colors.orange),
-            ],
-          ],
-        ),
-      ),
     );
   }
 
-  /// Recessed section frame that groups related controls, used by the
-  /// channel, decode and threshold groups.
-  Widget _buildGroupPanel(Widget child) {
-    return SectionFrame(child: child);
-  }
+  /// Recessed section frame that groups related controls.
+  Widget _buildGroupPanel(Widget child) => SectionFrame(child: child);
 
-  Widget _buildChannelGroup(String group, int first, int last) {
-    final allVisible = [
-      for (var i = first; i <= last; i++) widget.channelVisible[i],
-    ].every((visible) => visible);
-    return _buildGroupPanel(
-      Column(
+  /// Recessed group with a title row, an All on/off action and channel chips.
+  Widget _buildChannelGroupFrame({
+    required String label,
+    required bool allVisible,
+    required VoidCallback? onToggleAll,
+    required List<Widget> chips,
+  }) {
+    return SectionFrame(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Expanded(
                 child: Text(
-                  '$group · D$first–D$last',
+                  label,
                   style: const TextStyle(color: Colors.white54, fontSize: 11),
                 ),
               ),
               Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  onTap: _canControl
-                      ? () => unawaited(
-                          widget.onChannelGroupChanged(
-                            first,
-                            last,
-                            !allVisible,
-                          ),
-                        )
-                      : null,
+                  onTap: onToggleAll,
                   borderRadius: BorderRadius.circular(6),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -832,7 +683,9 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                     child: Text(
                       allVisible ? 'All off' : 'All on',
                       style: TextStyle(
-                        color: _canControl ? Colors.cyanAccent : Colors.white24,
+                        color: onToggleAll != null
+                            ? Colors.cyanAccent
+                            : Colors.white24,
                         fontSize: 11,
                       ),
                     ),
@@ -842,16 +695,28 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ],
           ),
           const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (var channel = first; channel <= last; channel++)
-                _buildChannelChip(channel),
-            ],
-          ),
+          Wrap(spacing: 6, runSpacing: 6, children: chips),
         ],
       ),
+    );
+  }
+
+  Widget _buildChannelGroup(String group, int first, int last) {
+    final allVisible = [
+      for (var i = first; i <= last; i++) widget.channelVisible[i],
+    ].every((visible) => visible);
+    return _buildChannelGroupFrame(
+      label: '$group · D$first–D$last',
+      allVisible: allVisible,
+      onToggleAll: _canControl
+          ? () => unawaited(
+              widget.onChannelGroupChanged(first, last, !allVisible),
+            )
+          : null,
+      chips: [
+        for (var channel = first; channel <= last; channel++)
+          _buildChannelChip(channel),
+      ],
     );
   }
 
@@ -860,11 +725,30 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     final hasData = widget.channelHasData[channel];
     final color = digitalChannelColors[channel];
     final enabled = _canControl;
-    return InkWell(
+    return _buildChannelChipFrame(
       key: ValueKey('digital-channel-D$channel'),
+      label: 'D$channel',
+      color: color,
+      visible: visible,
+      showWarning: !hasData && widget.digitalEnabled,
       onTap: enabled
           ? () => unawaited(widget.onChannelChanged(channel, !visible))
           : null,
+    );
+  }
+
+  /// Chip shared by the analog and digital channel groups.
+  Widget _buildChannelChipFrame({
+    required Key key,
+    required String label,
+    required Color color,
+    required bool visible,
+    required bool showWarning,
+    required VoidCallback? onTap,
+  }) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
       borderRadius: BorderRadius.circular(6),
       child: Container(
         width: 55,
@@ -881,14 +765,14 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              'D$channel',
+              label,
               style: TextStyle(
                 color: visible ? color : Colors.white38,
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            if (visible && !hasData && widget.digitalEnabled) ...[
+            if (visible && showWarning) ...[
               const SizedBox(width: 3),
               const Icon(Icons.warning_amber, size: 10, color: Colors.orange),
             ],
@@ -965,10 +849,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     final assignment = manual ?? detection?.assignment;
     final DigitalProtocol configuredProtocol =
         assignment?.protocol ?? settings.protocol;
-    final DigitalProtocol protocol =
-        _decodableProtocols.contains(configuredProtocol)
-        ? configuredProtocol
-        : _decodableProtocols.first;
+    final DigitalProtocol protocol = _decodableProtocol(configuredProtocol);
     final decode = manual != null ? widget.decodeResult : detection?.decode;
     final canConfigure =
         widget.isOnline &&
@@ -1296,9 +1177,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildDecodeProtocolRow(DigitalProtocol protocol, bool enabled) {
-    final selected = _decodableProtocols.contains(protocol)
-        ? protocol
-        : _decodableProtocols.first;
+    final selected = _decodableProtocol(protocol);
     return _buildDecodeDropdownRow<DigitalProtocol>(
       key: const ValueKey('digital-decode-protocol'),
       label: 'Protocol',
@@ -1371,36 +1250,37 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       ];
     }
     if (protocol == DigitalProtocol.canFd) {
+      final settings = _canFdSettings(assignment);
       return <Widget>[
-        _buildDecodeCanFdInput(assignment, enabled),
+        _buildDecodeCanFdInput(settings, enabled),
         const SizedBox(height: 4),
         _buildDecodeCanFdRate(
-          assignment,
           enabled,
           label: 'Nominal',
           key: 'digital-decode-canfd-nominal-bitrate',
           rates: canFdNominalBitRates,
+          configured: settings.nominalBitRate,
           setting: 'nominalBitRate',
         ),
         const SizedBox(height: 4),
         _buildDecodeCanFdRate(
-          assignment,
           enabled,
           label: 'Data',
           key: 'digital-decode-canfd-data-bitrate',
           rates: canFdDataBitRates,
+          configured: settings.dataBitRate,
           setting: 'dataBitRate',
         ),
         const SizedBox(height: 4),
-        _buildDecodeCanFdSamplePoints(assignment, enabled),
+        _buildDecodeCanFdSamplePoints(settings, enabled),
         const SizedBox(height: 4),
-        _buildDecodeCanFdPolarity(assignment, enabled),
+        _buildDecodeCanFdPolarity(settings, enabled),
         const SizedBox(height: 4),
-        _buildDecodeCanFdThreshold(assignment, enabled),
+        _buildDecodeCanFdThreshold(assignment, settings, enabled),
         const SizedBox(height: 4),
-        _buildDecodeCanFdDeskew(assignment, enabled),
+        _buildDecodeCanFdDeskew(settings, enabled),
         const SizedBox(height: 4),
-        _buildDecodeCanFdCrcStandard(assignment, enabled),
+        _buildDecodeCanFdCrcStandard(settings, enabled),
       ];
     }
     if (protocol != DigitalProtocol.i2s) return const <Widget>[];
@@ -1654,20 +1534,14 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildDecodeCanPolarity(ProtocolAssignment? assignment, bool enabled) {
-    final polarity = _canSettings(assignment).polarity;
-    return _buildDecodeDropdownRow<CanPolarity>(
+    return _buildEnumDropdownRow<CanPolarity>(
       key: const ValueKey('digital-decode-can-polarity'),
       label: 'Polarity',
-      value: polarity,
-      items: [
-        for (final value in CanPolarity.values)
-          DropdownMenuItem<CanPolarity>(value: value, child: Text(value.label)),
-      ],
-      onChanged: enabled
-          ? (value) {
-              if (value != null) _updateDecodeSetting('polarity', value.name);
-            }
-          : null,
+      value: _canSettings(assignment).polarity,
+      values: CanPolarity.values,
+      labelOf: (value) => value.label,
+      setting: 'polarity',
+      enabled: enabled,
     );
   }
 
@@ -1680,39 +1554,26 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ),
       );
 
-  Widget _buildDecodeCanFdInput(ProtocolAssignment? assignment, bool enabled) {
-    final settings = _canFdSettings(assignment);
-    return _buildDecodeDropdownRow<CanFdInputMode>(
+  Widget _buildDecodeCanFdInput(CanFdDecoderSettings settings, bool enabled) {
+    return _buildEnumDropdownRow<CanFdInputMode>(
       key: const ValueKey('digital-decode-canfd-input'),
       label: 'Input',
       value: settings.inputMode,
-      items: <DropdownMenuItem<CanFdInputMode>>[
-        for (final mode in CanFdInputMode.values)
-          DropdownMenuItem<CanFdInputMode>(
-            value: mode,
-            child: Text(mode.label),
-          ),
-      ],
-      onChanged: enabled
-          ? (value) {
-              if (value != null) _updateDecodeSetting('inputMode', value.name);
-            }
-          : null,
+      values: CanFdInputMode.values,
+      labelOf: (value) => value.label,
+      setting: 'inputMode',
+      enabled: enabled,
     );
   }
 
   Widget _buildDecodeCanFdRate(
-    ProtocolAssignment? assignment,
     bool enabled, {
     required String label,
     required String key,
     required List<int> rates,
+    required int configured,
     required String setting,
   }) {
-    final settings = _canFdSettings(assignment);
-    final int configured = setting == 'nominalBitRate'
-        ? settings.nominalBitRate
-        : settings.dataBitRate;
     final List<int> values = <int>{
       ...rates,
       if (configured > 0) configured,
@@ -1737,10 +1598,35 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildDecodeCanFdSamplePoints(
-    ProtocolAssignment? assignment,
+    CanFdDecoderSettings settings,
     bool enabled,
   ) {
-    final settings = _canFdSettings(assignment);
+    Widget samplePointRow({
+      required String key,
+      required String label,
+      required double value,
+      required List<double> points,
+      required String setting,
+    }) {
+      return _buildDecodeDropdownRow<double>(
+        key: ValueKey(key),
+        label: label,
+        value: value,
+        items: <DropdownMenuItem<double>>[
+          for (final point in points)
+            DropdownMenuItem<double>(
+              value: point,
+              child: Text('${point.toStringAsFixed(1)} %'),
+            ),
+        ],
+        onChanged: enabled
+            ? (selected) {
+                if (selected != null) _updateDecodeSetting(setting, selected);
+              }
+            : null,
+      );
+    }
+
     final List<double> nominalPoints = <double>{
       70,
       75,
@@ -1757,99 +1643,56 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     }.toList()..sort();
     return Column(
       children: <Widget>[
-        _buildDecodeDropdownRow<double>(
-          key: const ValueKey('digital-decode-canfd-nominal-sp'),
+        samplePointRow(
+          key: 'digital-decode-canfd-nominal-sp',
           label: 'SP nom',
           value: settings.nominalSamplePointPercent,
-          items: <DropdownMenuItem<double>>[
-            for (final double point in nominalPoints)
-              DropdownMenuItem<double>(
-                value: point,
-                child: Text('${point.toStringAsFixed(1)} %'),
-              ),
-          ],
-          onChanged: enabled
-              ? (value) {
-                  if (value != null) {
-                    _updateDecodeSetting('nominalSamplePointPercent', value);
-                  }
-                }
-              : null,
+          points: nominalPoints,
+          setting: 'nominalSamplePointPercent',
         ),
-        _buildDecodeDropdownRow<double>(
-          key: const ValueKey('digital-decode-canfd-data-sp'),
+        samplePointRow(
+          key: 'digital-decode-canfd-data-sp',
           label: 'SP data',
           value: settings.dataSamplePointPercent,
-          items: <DropdownMenuItem<double>>[
-            for (final double point in dataPoints)
-              DropdownMenuItem<double>(
-                value: point,
-                child: Text('${point.toStringAsFixed(1)} %'),
-              ),
-          ],
-          onChanged: enabled
-              ? (value) {
-                  if (value != null) {
-                    _updateDecodeSetting('dataSamplePointPercent', value);
-                  }
-                }
-              : null,
+          points: dataPoints,
+          setting: 'dataSamplePointPercent',
         ),
       ],
     );
   }
 
   Widget _buildDecodeCanFdPolarity(
-    ProtocolAssignment? assignment,
+    CanFdDecoderSettings settings,
     bool enabled,
   ) {
-    final settings = _canFdSettings(assignment);
-    return _buildDecodeDropdownRow<CanFdPolarity>(
+    return _buildEnumDropdownRow<CanFdPolarity>(
       key: const ValueKey('digital-decode-canfd-polarity'),
       label: 'Polarity',
       value: settings.polarity,
-      items: <DropdownMenuItem<CanFdPolarity>>[
-        for (final value in CanFdPolarity.values)
-          DropdownMenuItem<CanFdPolarity>(
-            value: value,
-            child: Text(value.label),
-          ),
-      ],
-      onChanged: enabled
-          ? (value) {
-              if (value != null) _updateDecodeSetting('polarity', value.name);
-            }
-          : null,
+      values: CanFdPolarity.values,
+      labelOf: (value) => value.label,
+      setting: 'polarity',
+      enabled: enabled,
     );
   }
 
   Widget _buildDecodeCanFdThreshold(
     ProtocolAssignment? assignment,
+    CanFdDecoderSettings settings,
     bool enabled,
   ) {
-    final settings = _canFdSettings(assignment);
     final bool differential =
         settings.inputMode == CanFdInputMode.differential ||
         (settings.inputMode == CanFdInputMode.auto &&
             assignment?.hasRole(ProtocolRole.canLow) == true);
-    final Widget modeRow = _buildDecodeDropdownRow<CanFdThresholdMode>(
+    final Widget modeRow = _buildEnumDropdownRow<CanFdThresholdMode>(
       key: const ValueKey('digital-decode-canfd-threshold-mode'),
       label: 'Level',
       value: settings.thresholdMode,
-      items: <DropdownMenuItem<CanFdThresholdMode>>[
-        for (final mode in CanFdThresholdMode.values)
-          DropdownMenuItem<CanFdThresholdMode>(
-            value: mode,
-            child: Text(mode.label),
-          ),
-      ],
-      onChanged: enabled
-          ? (value) {
-              if (value != null) {
-                _updateDecodeSetting('thresholdMode', value.name);
-              }
-            }
-          : null,
+      values: CanFdThresholdMode.values,
+      labelOf: (value) => value.label,
+      setting: 'thresholdMode',
+      enabled: enabled,
     );
     if (settings.thresholdMode != CanFdThresholdMode.manual) return modeRow;
     final List<double> values = differential
@@ -1891,8 +1734,7 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
-  Widget _buildDecodeCanFdDeskew(ProtocolAssignment? assignment, bool enabled) {
-    final settings = _canFdSettings(assignment);
+  Widget _buildDecodeCanFdDeskew(CanFdDecoderSettings settings, bool enabled) {
     final bool nanoseconds = settings.deskewUnit == CanFdDeskewUnit.nanoseconds;
     final List<double> baseValues = nanoseconds
         ? const <double>[0, 5, 10, 15, 20, 25, 50, 100]
@@ -1906,24 +1748,14 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
         Row(
           children: <Widget>[
             Expanded(
-              child: _buildDecodeDropdownRow<CanFdDeskewUnit>(
+              child: _buildEnumDropdownRow<CanFdDeskewUnit>(
                 key: const ValueKey('digital-decode-canfd-deskew-unit'),
                 label: 'Deskew',
                 value: settings.deskewUnit,
-                items: <DropdownMenuItem<CanFdDeskewUnit>>[
-                  for (final unit in CanFdDeskewUnit.values)
-                    DropdownMenuItem<CanFdDeskewUnit>(
-                      value: unit,
-                      child: Text(unit.label),
-                    ),
-                ],
-                onChanged: enabled
-                    ? (value) {
-                        if (value != null) {
-                          _updateDecodeSetting('deskewUnit', value.name);
-                        }
-                      }
-                    : null,
+                values: CanFdDeskewUnit.values,
+                labelOf: (value) => value.label,
+                setting: 'deskewUnit',
+                enabled: enabled,
               ),
             ),
             const SizedBox(width: 6),
@@ -1983,31 +1815,20 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildDecodeCanFdCrcStandard(
-    ProtocolAssignment? assignment,
+    CanFdDecoderSettings settings,
     bool enabled,
   ) {
-    final settings = _canFdSettings(assignment);
     final CanFdCrcStandard standard = settings.isoFd
         ? CanFdCrcStandard.iso
         : CanFdCrcStandard.bosch2012;
-    return _buildDecodeDropdownRow<CanFdCrcStandard>(
+    return _buildEnumDropdownRow<CanFdCrcStandard>(
       key: const ValueKey('digital-decode-canfd-crc-standard'),
       label: 'CRC',
       value: standard,
-      items: <DropdownMenuItem<CanFdCrcStandard>>[
-        for (final value in CanFdCrcStandard.values)
-          DropdownMenuItem<CanFdCrcStandard>(
-            value: value,
-            child: Text(value.label),
-          ),
-      ],
-      onChanged: enabled
-          ? (value) {
-              if (value != null) {
-                _updateDecodeSetting('crcStandard', value.name);
-              }
-            }
-          : null,
+      values: CanFdCrcStandard.values,
+      labelOf: (value) => value.label,
+      setting: 'crcStandard',
+      enabled: enabled,
     );
   }
 
@@ -2214,15 +2035,15 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
       for (var analog = 0; analog < widget.analogChannelCount; analog++)
         if (analog < widget.analogChannelHasData.length &&
             widget.analogChannelHasData[analog] &&
-            (!usedByOtherRoles.contains(digitalChannelCount + analog) ||
-                digitalChannelCount + analog == selected))
-          digitalChannelCount + analog,
+            (!usedByOtherRoles.contains(channelIndexForAnalog(analog)) ||
+                channelIndexForAnalog(analog) == selected))
+          channelIndexForAnalog(analog),
     ];
     final bool selectedAllowed =
         selected != null &&
         selected >= 0 &&
-        selected < digitalChannelCount + widget.analogChannelCount &&
-        (widget.digitalChannelsAvailable || selected >= digitalChannelCount);
+        selected < channelIndexForAnalog(widget.analogChannelCount) &&
+        (widget.digitalChannelsAvailable || selected >= analogChannelBaseIndex);
     if (selectedAllowed && !channels.contains(selected)) {
       channels.add(selected);
     }
@@ -2415,6 +2236,37 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
     );
   }
 
+  /// Drop-down row for an enum setting of the current protocol.
+  ///
+  /// [labelOf] supplies the display text; the stored setting value is the
+  /// enum's `name`.
+  Widget _buildEnumDropdownRow<T extends Enum>({
+    required Key key,
+    required String label,
+    required T value,
+    required List<T> values,
+    required String setting,
+    required bool enabled,
+    required String Function(T value) labelOf,
+  }) {
+    return _buildDecodeDropdownRow<T>(
+      key: key,
+      label: label,
+      value: value,
+      items: <DropdownMenuItem<T>>[
+        for (final option in values)
+          DropdownMenuItem<T>(value: option, child: Text(labelOf(option))),
+      ],
+      onChanged: enabled
+          ? (selected) {
+              if (selected != null) {
+                _updateDecodeSetting(setting, selected.name);
+              }
+            }
+          : null,
+    );
+  }
+
   Widget _buildDecodeDropdownRow<T>({
     Key? key,
     required String label,
@@ -2485,13 +2337,8 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
 
   /// Protocol configured for the current settings, restricted to the
   /// protocols the connected instrument can decode.
-  DigitalProtocol _effectiveDecodeProtocol(DigitalDecodeSettings settings) {
-    final DigitalProtocol protocol =
-        settings.assignment?.protocol ?? settings.protocol;
-    return _decodableProtocols.contains(protocol)
-        ? protocol
-        : _decodableProtocols.first;
-  }
+  DigitalProtocol _effectiveDecodeProtocol(DigitalDecodeSettings settings) =>
+      _decodableProtocol(settings.assignment?.protocol ?? settings.protocol);
 
   void _updateDecodeAssignment(ProtocolRole role, int? channel) {
     final callback = widget.onDecodeSettingsChanged;

@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import '../app/app_theme.dart';
 import '../waveform/clock_detection.dart';
 import '../waveform/waveform_history.dart';
+import '../waveform/waveform_models.dart';
+import '../waveform/waveform_trace.dart';
 
 /// Callback that writes one capture to CSV and returns a user-facing message.
 typedef WaveformHistoryExport =
@@ -215,14 +217,6 @@ class _WaveformHistoryDialogState extends State<WaveformHistoryDialog> {
                         const SizedBox(width: 6),
                         _chip('Playing', Colors.amberAccent),
                       ],
-                      const Spacer(),
-                      Text(
-                        '${index + 1} of ${widget.history.count}',
-                        style: const TextStyle(
-                          color: Colors.white38,
-                          fontSize: 11,
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -234,6 +228,16 @@ class _WaveformHistoryDialogState extends State<WaveformHistoryDialog> {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(width: 10),
+            _WaveformThumbnail(
+              key: ValueKey('history-thumbnail-${entry.id}'),
+              entry: entry,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '${index + 1} of ${widget.history.count}',
+              style: const TextStyle(color: Colors.white38, fontSize: 11),
             ),
             IconButton(
               key: ValueKey('history-show-${entry.id}'),
@@ -427,4 +431,142 @@ class _WaveformHistoryDialogState extends State<WaveformHistoryDialog> {
     if (value.abs() >= 10) return value.toStringAsFixed(2);
     return value.toStringAsFixed(3);
   }
+}
+
+/// Miniature waveform diagram shown inside one history entry.
+///
+/// Draws the stored channels at their V/div and offset over the same
+/// horizontal window as the main waveform chart (14 divisions at the stored
+/// timebase, centered on the trigger delay).
+class _WaveformThumbnail extends StatelessWidget {
+  const _WaveformThumbnail({super.key, required this.entry});
+
+  final WaveformHistoryEntry entry;
+
+  static const double _width = 120;
+  static const double _height = 48;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: _width,
+      height: _height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A192F),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: const Color(0xFF475569), width: 0.8),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: CustomPaint(painter: _WaveformThumbnailPainter(entry)),
+        ),
+      ),
+    );
+  }
+}
+
+class _WaveformThumbnailPainter extends CustomPainter {
+  const _WaveformThumbnailPainter(this.entry);
+
+  final WaveformHistoryEntry entry;
+
+  static const int _hDivisions = 14;
+  static const int _vDivisions = 8;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    _drawGrid(canvas, size);
+    _drawChannels(canvas, size);
+  }
+
+  void _drawGrid(Canvas canvas, Size size) {
+    final linePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.12)
+      ..strokeWidth = 0.5
+      ..style = PaintingStyle.stroke
+      ..isAntiAlias = true;
+    for (var i = 1; i < _hDivisions; i++) {
+      final x = size.width * i / _hDivisions;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+    }
+    for (var i = 1; i < _vDivisions; i++) {
+      final y = size.height * i / _vDivisions;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+
+    final centerPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.22)
+      ..strokeWidth = 0.6
+      ..style = PaintingStyle.stroke
+      ..isAntiAlias = true;
+    final centerX = size.width / 2;
+    final centerY = size.height / 2;
+    canvas.drawLine(
+      Offset(centerX, 0),
+      Offset(centerX, size.height),
+      centerPaint,
+    );
+    canvas.drawLine(
+      Offset(0, centerY),
+      Offset(size.width, centerY),
+      centerPaint,
+    );
+  }
+
+  void _drawChannels(Canvas canvas, Size size) {
+    final params = entry.params;
+    final displaySpan = params.timebase * _hDivisions;
+    final centerTime = params.trdl;
+    final visibleTMin = centerTime - displaySpan / 2;
+    final visibleTMax = centerTime + displaySpan / 2;
+
+    final channels = <(String, WaveformData?)>[
+      ('ch1', entry.ch1),
+      ('ch2', entry.ch2),
+      ('ch3', entry.ch3),
+      ('ch4', entry.ch4),
+    ];
+
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    for (final (channel, data) in channels) {
+      if (data == null || data.points.length < 2) continue;
+      final vdiv = params.vdivFor(channel) ?? 1.0;
+      final voffset = params.voffsetFor(channel) ?? 0.0;
+      final vMax = -voffset + _vDivisions / 2 * vdiv;
+      final vMin = -voffset - _vDivisions / 2 * vdiv;
+      final trace = WaveformTrace.build(
+        data: data,
+        size: size,
+        visibleTMin: visibleTMin,
+        visibleTMax: visibleTMax,
+        visibleVMin: vMin,
+        visibleVMax: vMax,
+        vdiv: vdiv,
+      );
+      if (trace.length < 4) continue;
+
+      final path = Path()..moveTo(trace[0], trace[1]);
+      for (var i = 2; i + 1 < trace.length; i += 2) {
+        path.lineTo(trace[i], trace[i + 1]);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = waveformChannelColor(channel)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..isAntiAlias = true,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveformThumbnailPainter oldDelegate) =>
+      oldDelegate.entry != entry;
 }

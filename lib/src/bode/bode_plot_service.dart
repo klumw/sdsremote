@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../core/logger.dart';
+import '../instrument/vertical_scale.dart';
 import '../signal_generator/models.dart';
 import '../signal_generator/signal_generator_service.dart';
 import 'bode_math.dart';
@@ -359,7 +360,7 @@ class BodePlotService extends ChangeNotifier {
     // the vertical position control, which would push the input trace
     // off-screen for the whole sweep.
     final fixedVdiv = math.max(
-      amplitudeSweepVdiv(maxVpp),
+      niceVdivStep(maxVpp / 5.0),
       minimumVdivForOffset(config.offsetV),
     );
     _fixedInputVdiv = fixedVdiv;

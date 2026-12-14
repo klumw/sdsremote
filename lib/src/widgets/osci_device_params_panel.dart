@@ -6,6 +6,7 @@ import '../waveform/histogram.dart';
 import 'ai_assistant_button.dart';
 import '../waveform/waveform_marker.dart';
 import 'section_frame.dart';
+import 'section_action_row.dart';
 import 'trigger_controls.dart';
 import 'zoom_section.dart';
 
@@ -304,7 +305,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                         ],
                         if (widget.onOpenChannelSettings != null) ...[
                           const SizedBox(height: 8),
-                          _buildActionRow(
+                          SectionActionRow(
                             icon: Icons.settings_input_component,
                             label: 'Channel Setup',
                             tooltip:
@@ -368,7 +369,11 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                   if (widget.onAddMarker != null) ...[
                     const SizedBox(height: 16),
                     const Divider(color: Color(0xFF475569), height: 24),
-                    _buildMarkersSection(),
+                    MarkerAddSection(
+                      actionKey: const ValueKey('analog-marker-add'),
+                      canAdd: widget.markers.length < analogMarkerLimit,
+                      onAdd: widget.onAddMarker,
+                    ),
                   ],
                   const SizedBox(height: 16),
                   const Divider(color: Color(0xFF475569), height: 24),
@@ -514,15 +519,13 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(height: 10),
-          Tooltip(
-            message:
+          SectionActionRow(
+            icon: Icons.bolt,
+            label: 'Trigger Setup',
+            tooltip:
                 'Set edge, serial, pulse, slope, interval, runt, dropout, '
                 'video and window triggers.',
-            child: _buildActionRow(
-              icon: Icons.bolt,
-              label: 'Trigger Setup',
-              onTap: widget.isOnline ? widget.onOpenTriggerSetup : null,
-            ),
+            onTap: widget.isOnline ? widget.onOpenTriggerSetup : null,
           ),
         ],
       ),
@@ -551,13 +554,11 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             ),
             const SizedBox(height: 8),
           ],
-          Tooltip(
-            message: 'Read and change mode, memory depth and interpolation.',
-            child: _buildActionRow(
-              icon: Icons.tune,
-              label: 'Acquire Setup',
-              onTap: widget.onOpenAcquisitionSettings,
-            ),
+          SectionActionRow(
+            icon: Icons.tune,
+            label: 'Acquire Setup',
+            tooltip: 'Read and change mode, memory depth and interpolation.',
+            onTap: widget.onOpenAcquisitionSettings,
           ),
         ],
       ),
@@ -595,7 +596,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             ),
           ],
           const SizedBox(height: 8),
-          _buildActionRow(
+          SectionActionRow(
             key: const ValueKey('waveform-history-open'),
             icon: Icons.history,
             label: 'Open History',
@@ -613,33 +614,6 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
     if (bytes >= mib) return '${(bytes / mib).toStringAsFixed(1)} MB';
     if (bytes >= kib) return '${(bytes / kib).toStringAsFixed(0)} KB';
     return '$bytes B';
-  }
-
-  /// Add action for the named time markers of the analog chart.
-  ///
-  /// The markers themselves are drawn in the chart and edited or deleted
-  /// there; the panel only offers the add action.
-  Widget _buildMarkersSection() {
-    final canAdd = widget.markers.length < analogMarkerLimit;
-    return SectionFrame(
-      title: 'Markers',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 10),
-          _buildActionRow(
-            key: const ValueKey('analog-marker-add'),
-            icon: Icons.bookmark_add,
-            label: 'Add Time Marker',
-            tooltip: canAdd
-                ? 'Add a named time marker.'
-                : 'Up to four markers.',
-            onTap: canAdd ? widget.onAddMarker : null,
-          ),
-        ],
-      ),
-    );
   }
 
   /// Cursor switches, grouped in the same framed section as the reference
@@ -702,7 +676,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
               ],
             ),
           const SizedBox(height: 8),
-          _buildActionRow(
+          SectionActionRow(
             icon: Icons.functions,
             label: 'Math Setup',
             tooltip: 'Configure the Math traces M1–M4.',
@@ -884,7 +858,7 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
               ),
             ],
             const SizedBox(height: 8),
-            _buildActionRow(
+            SectionActionRow(
               icon: Icons.restart_alt,
               label: 'Reset Offset',
               tooltip: 'Reset the manual reference alignment.',
@@ -909,14 +883,14 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
             _buildComparisonMetrics(),
           ],
           const SizedBox(height: 8),
-          _buildActionRow(
+          SectionActionRow(
             icon: Icons.content_copy,
             label: 'Use Current as Reference',
             tooltip: 'Use the current waveform as the reference.',
             onTap: widget.onUseCurrentAsReference,
           ),
           const SizedBox(height: 8),
-          _buildActionRow(
+          SectionActionRow(
             icon: Icons.file_open,
             label: 'Load Reference',
             tooltip: 'Load a reference waveform from a CSV file.',
@@ -971,64 +945,6 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
 
   Widget _metricRow(String label, double? value) =>
       _paramRow(label, value == null ? '—' : _fmtSi(value, 'V'));
-
-  /// A full-width row that acts as a button, used for the panel's actions.
-  /// A null [onTap] greys the row out instead of hiding it. [accentColor]
-  /// overrides the icon and label colour, for example while an offset is
-  /// active and the reset action needs attention.
-  Widget _buildActionRow({
-    Key? key,
-    required IconData icon,
-    required String label,
-    VoidCallback? onTap,
-    Color? accentColor,
-    String? tooltip,
-  }) {
-    final enabled = onTap != null;
-    final Color contentColor =
-        accentColor ?? (enabled ? Colors.white70 : Colors.white38);
-    final row = Container(
-      key: key,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF172A45).withValues(alpha: 0.3),
-        border: Border.all(color: const Color(0xFF475569)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color:
-                    accentColor ?? Colors.white.withAlpha(enabled ? 180 : 60),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: contentColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    return _withTooltip(tooltip, row);
-  }
 
   Widget _buildBorderedSection(Widget child) {
     return Container(

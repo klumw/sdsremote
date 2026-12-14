@@ -17,6 +17,9 @@ import '../signal_generator/signal_generator_service.dart';
 import 'animated_sync_icon.dart';
 import 'zoom_section.dart';
 
+final RegExp _trailingZeros = RegExp(r'0+$');
+final RegExp _trailingDot = RegExp(r'\.$');
+
 /// Bode Plot panel in the same visual language as the Data Logger.
 class BodePlotPanel extends StatefulWidget {
   const BodePlotPanel({
@@ -73,6 +76,12 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
   BodeConfig? _runConfig;
   late List<BodePoint> _points;
   late BodeStatus _status;
+
+  /// Cached automatic analysis of [_points], rebuilt when the point list or
+  /// the sweep mode changes, not on every hover/pan rebuild.
+  BodeAnalysisSummary _analysis = const BodeAnalysisSummary();
+  List<BodePoint>? _analysisPoints;
+  BodeMode? _analysisMode;
   BodePlotService? _service;
   bool _lastRunning = false;
   String? _message;
@@ -394,6 +403,20 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
     setState(() => _viewport = next);
   }
 
+  /// Analysis for [config], recomputed only when the points or the sweep mode
+  /// change so hover and pan rebuilds reuse it.
+  BodeAnalysisSummary _analysisFor(BodeConfig config) {
+    if (identical(_points, _analysisPoints) && config.mode == _analysisMode) {
+      return _analysis;
+    }
+    _analysisPoints = _points;
+    _analysisMode = config.mode;
+    _analysis = config.mode == BodeMode.frequencySweep
+        ? analyzeBode(_points)
+        : const BodeAnalysisSummary();
+    return _analysis;
+  }
+
   @override
   Widget build(BuildContext context) {
     // On error the panel returns to the configuration form so the message
@@ -405,9 +428,7 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
     final displayConfig = _runConfig ?? _draft;
     // The peak/-3 dB analysis is defined on the frequency axis and would be
     // misleading for an amplitude sweep.
-    final analysis = displayConfig.mode == BodeMode.frequencySweep
-        ? analyzeBode(_points)
-        : const BodeAnalysisSummary();
+    final analysis = _analysisFor(displayConfig);
     return Container(
       width: showConfig ? 700 : double.infinity,
       height: showConfig ? null : double.infinity,
@@ -471,7 +492,6 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                                 painter: _BodePlotPainter(
                                   points: _points,
                                   config: displayConfig,
-                                  status: _status,
                                   analysis: analysis,
                                   hiddenLines: Set<String>.of(
                                     _hiddenAmplitudeLines,
@@ -768,30 +788,46 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
     );
   }
 
+  /// CH1/CH2 dropdown shared by the input/output channel selectors.
+  Widget _channelDropdown({
+    Key? key,
+    required String label,
+    required int value,
+    required ValueChanged<int> onChanged,
+    bool expanded = false,
+  }) {
+    return DropdownButtonFormField<int>(
+      key: key,
+      initialValue: value,
+      isExpanded: expanded,
+      dropdownColor: const Color(0xFF1E1E1E),
+      decoration: _decoration(label),
+      items: const [
+        DropdownMenuItem(value: 1, child: Text('CH1')),
+        DropdownMenuItem(value: 2, child: Text('CH2')),
+      ],
+      onChanged: (selected) {
+        if (selected != null) onChanged(selected);
+      },
+    );
+  }
+
   /// Scope input channel for the amplitude sweep.
   ///
   /// The other channel is used as the output, so only one channel needs to be
   /// selected.
   Widget _buildScopeInputDropdown() {
-    return DropdownButtonFormField<int>(
+    return _channelDropdown(
       key: const ValueKey('bode-scope-input'),
-      initialValue: _draft.vinChannel,
-      isExpanded: true,
-      dropdownColor: const Color(0xFF1E1E1E),
-      decoration: _decoration('Vin channel'),
-      items: const [
-        DropdownMenuItem(value: 1, child: Text('CH1')),
-        DropdownMenuItem(value: 2, child: Text('CH2')),
-      ],
-      onChanged: (value) {
-        if (value == null) return;
-        setState(() {
-          _draft = _draft.copyWith(
-            vinChannel: value,
-            voutChannel: value == 1 ? 2 : 1,
-          );
-        });
-      },
+      label: 'Vin channel',
+      value: _draft.vinChannel,
+      expanded: true,
+      onChanged: (value) => setState(() {
+        _draft = _draft.copyWith(
+          vinChannel: value,
+          voutChannel: value == 1 ? 2 : 1,
+        );
+      }),
     );
   }
 
@@ -1034,38 +1070,22 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
             Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _draft.vinChannel,
-                    dropdownColor: const Color(0xFF1E1E1E),
-                    decoration: _decoration('Vin channel'),
-                    items: const [
-                      DropdownMenuItem(value: 1, child: Text('CH1')),
-                      DropdownMenuItem(value: 2, child: Text('CH2')),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(
-                        () => _draft = _draft.copyWith(vinChannel: value),
-                      );
-                    },
+                  child: _channelDropdown(
+                    label: 'Vin channel',
+                    value: _draft.vinChannel,
+                    onChanged: (value) => setState(
+                      () => _draft = _draft.copyWith(vinChannel: value),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _draft.voutChannel,
-                    dropdownColor: const Color(0xFF1E1E1E),
-                    decoration: _decoration('Vout channel'),
-                    items: const [
-                      DropdownMenuItem(value: 1, child: Text('CH1')),
-                      DropdownMenuItem(value: 2, child: Text('CH2')),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(
-                        () => _draft = _draft.copyWith(voutChannel: value),
-                      );
-                    },
+                  child: _channelDropdown(
+                    label: 'Vout channel',
+                    value: _draft.voutChannel,
+                    onChanged: (value) => setState(
+                      () => _draft = _draft.copyWith(voutChannel: value),
+                    ),
                   ),
                 ),
               ],
@@ -1326,54 +1346,12 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
         style: const TextStyle(color: Colors.white70, fontSize: 10),
       ),
     ];
-    if (!_hiddenAmplitudeLines.contains('gain') && nearest.gainDb != null) {
-      rows.add(
-        row(
-          'Gain',
-          '${nearest.gainDb!.toStringAsFixed(2)} dB',
-          Colors.cyanAccent,
-        ),
-      );
-    }
-    if (!_hiddenAmplitudeLines.contains('vin_vpp') &&
-        nearest.vinVpp != null &&
-        nearest.vinVpp! >= bodeMinAmplitudeSweepVpp) {
-      rows.add(
-        row(
-          'Vin Vpp',
-          '${_formatVoltage(nearest.vinVpp)} V',
-          Colors.lightBlueAccent,
-        ),
-      );
-    }
-    if (!_hiddenAmplitudeLines.contains('vout_vpp') &&
-        nearest.voutVpp != null &&
-        nearest.voutVpp! >= bodeMinAmplitudeSweepVpp) {
-      rows.add(
-        row(
-          'Vout Vpp',
-          '${_formatVoltage(nearest.voutVpp)} V',
-          Colors.greenAccent,
-        ),
-      );
-    }
-    if (!_hiddenAmplitudeLines.contains('vout_vrms')) {
-      rows.add(
-        row(
-          'Vout Vrms',
-          '${_formatVoltage(nearest.voutRms)} V',
-          Colors.orangeAccent,
-        ),
-      );
-    }
-    if (!_hiddenAmplitudeLines.contains('vpp_vrms')) {
-      rows.add(
-        row(
-          'Vpp/Vrms',
-          nearest.voutVppRmsRatio?.toStringAsFixed(2) ?? '—',
-          Colors.yellowAccent,
-        ),
-      );
+    for (final series in _amplitudeSeries) {
+      if (_hiddenAmplitudeLines.contains(series.id)) continue;
+      final value = _amplitudeTooltipValue(series.id, nearest);
+      if (value != null) {
+        rows.add(row(series.tooltipLabel ?? series.label, value, series.color));
+      }
     }
 
     const tooltipWidth = 190.0;
@@ -1386,9 +1364,9 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: const Color(0xDD0A192F),
+          color: AppColors.panelBackground.withAlpha(0xDD),
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFF475569)),
+          border: Border.all(color: AppColors.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1398,6 +1376,24 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
       ),
     );
   }
+
+  /// Formatted tooltip value of the amplitude curve [id] for [point], or
+  /// `null` when the row carries no value.
+  String? _amplitudeTooltipValue(String id, BodePoint point) => switch (id) {
+    'gain' =>
+      point.gainDb == null ? null : '${point.gainDb!.toStringAsFixed(2)} dB',
+    'vin_vpp' =>
+      point.vinVpp != null && point.vinVpp! >= bodeMinAmplitudeSweepVpp
+          ? '${_formatVoltage(point.vinVpp)} V'
+          : null,
+    'vout_vpp' =>
+      point.voutVpp != null && point.voutVpp! >= bodeMinAmplitudeSweepVpp
+          ? '${_formatVoltage(point.voutVpp)} V'
+          : null,
+    'vout_vrms' => '${_formatVoltage(point.voutRms)} V',
+    'vpp_vrms' => point.voutVppRmsRatio?.toStringAsFixed(2) ?? '—',
+    _ => null,
+  };
 
   /// Maps the mouse position on the frequency-sweep charts onto a frequency
   /// and stores it for the cursor tooltip.
@@ -1504,9 +1500,9 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: const Color(0xDD0A192F),
+          color: AppColors.panelBackground.withAlpha(0xDD),
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFF475569)),
+          border: Border.all(color: AppColors.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1558,7 +1554,7 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
           borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: hidden
-                ? const Color(0xFF475569).withValues(alpha: 0.3)
+                ? AppColors.border.withValues(alpha: 0.3)
                 : color.withValues(alpha: 0.5),
           ),
         ),
@@ -1646,19 +1642,8 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    _amplitudeChip('Gain (dB)', 'gain', Colors.cyanAccent),
-                    _amplitudeChip(
-                      'Vin Vpp',
-                      'vin_vpp',
-                      Colors.lightBlueAccent,
-                    ),
-                    _amplitudeChip('Vout Vpp', 'vout_vpp', Colors.greenAccent),
-                    _amplitudeChip(
-                      'Vout Vrms',
-                      'vout_vrms',
-                      Colors.orangeAccent,
-                    ),
-                    _amplitudeChip('Vpp/Vrms', 'vpp_vrms', Colors.yellowAccent),
+                    for (final series in _amplitudeSeries)
+                      _amplitudeChip(series.label, series.id, series.color),
                   ],
                 ),
               ],
@@ -1840,8 +1825,8 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
   String _trim(double value) {
     if (!value.isFinite) return '';
     var text = value.toStringAsFixed(6);
-    text = text.replaceFirst(RegExp(r'0+$'), '');
-    text = text.replaceFirst(RegExp(r'\.$'), '');
+    text = text.replaceFirst(_trailingZeros, '');
+    text = text.replaceFirst(_trailingDot, '');
     return text;
   }
 
@@ -1898,6 +1883,7 @@ class _AmplitudeSeries {
     required this.value,
     required this.axis,
     this.minValue,
+    this.tooltipLabel,
   });
 
   /// Identifier used for hiding the curve and in the legend.
@@ -1910,7 +1896,59 @@ class _AmplitudeSeries {
 
   /// Lowest value drawn for this curve; smaller values are skipped.
   final double? minValue;
+
+  /// Row label in the hover tooltip; defaults to [label].
+  final String? tooltipLabel;
 }
+
+double? _amplitudeGain(BodePoint point) => point.gainDb;
+double? _amplitudeVinVpp(BodePoint point) => point.vinVpp;
+double? _amplitudeVoutVpp(BodePoint point) => point.voutVpp;
+double? _amplitudeVoutRms(BodePoint point) => point.voutRms;
+double? _amplitudeVppVrmsRatio(BodePoint point) => point.voutVppRmsRatio;
+
+/// Curves of the amplitude-sweep chart, shared by the painter, the legend
+/// chips and the hover tooltip.
+const List<_AmplitudeSeries> _amplitudeSeries = <_AmplitudeSeries>[
+  _AmplitudeSeries(
+    id: 'gain',
+    label: 'Gain (dB)',
+    tooltipLabel: 'Gain',
+    color: Colors.cyanAccent,
+    value: _amplitudeGain,
+    axis: _AmplitudeAxis.gain,
+  ),
+  _AmplitudeSeries(
+    id: 'vin_vpp',
+    label: 'Vin Vpp',
+    color: Colors.lightBlueAccent,
+    value: _amplitudeVinVpp,
+    axis: _AmplitudeAxis.voltage,
+    minValue: bodeMinAmplitudeSweepVpp,
+  ),
+  _AmplitudeSeries(
+    id: 'vout_vpp',
+    label: 'Vout Vpp',
+    color: Colors.greenAccent,
+    value: _amplitudeVoutVpp,
+    axis: _AmplitudeAxis.voltage,
+    minValue: bodeMinAmplitudeSweepVpp,
+  ),
+  _AmplitudeSeries(
+    id: 'vout_vrms',
+    label: 'Vout Vrms',
+    color: Colors.orangeAccent,
+    value: _amplitudeVoutRms,
+    axis: _AmplitudeAxis.voltage,
+  ),
+  _AmplitudeSeries(
+    id: 'vpp_vrms',
+    label: 'Vpp/Vrms',
+    color: Colors.yellowAccent,
+    value: _amplitudeVppVrmsRatio,
+    axis: _AmplitudeAxis.ratio,
+  ),
+];
 
 /// Mouse-wheel zoom and drag-pan layer around the Bode chart.
 ///
@@ -2006,7 +2044,6 @@ class _BodePlotPainter extends CustomPainter {
   _BodePlotPainter({
     required this.points,
     required this.config,
-    required this.status,
     required this.analysis,
     required this.hiddenLines,
     this.visibleXMin,
@@ -2015,7 +2052,6 @@ class _BodePlotPainter extends CustomPainter {
 
   final List<BodePoint> points;
   final BodeConfig config;
-  final BodeStatus status;
   final BodeAnalysisSummary analysis;
   final Set<String> hiddenLines;
 
@@ -2130,45 +2166,7 @@ class _BodePlotPainter extends CustomPainter {
         : start >= 0 && stop > start;
     if (!axisValid) return;
 
-    final series = <_AmplitudeSeries>[
-      _AmplitudeSeries(
-        id: 'gain',
-        label: 'Gain (dB)',
-        color: Colors.cyanAccent,
-        value: (point) => point.gainDb,
-        axis: _AmplitudeAxis.gain,
-      ),
-      _AmplitudeSeries(
-        id: 'vin_vpp',
-        label: 'Vin Vpp',
-        color: Colors.lightBlueAccent,
-        value: (point) => point.vinVpp,
-        axis: _AmplitudeAxis.voltage,
-        minValue: bodeMinAmplitudeSweepVpp,
-      ),
-      _AmplitudeSeries(
-        id: 'vout_vpp',
-        label: 'Vout Vpp',
-        color: Colors.greenAccent,
-        value: (point) => point.voutVpp,
-        axis: _AmplitudeAxis.voltage,
-        minValue: bodeMinAmplitudeSweepVpp,
-      ),
-      _AmplitudeSeries(
-        id: 'vout_vrms',
-        label: 'Vout Vrms',
-        color: Colors.orangeAccent,
-        value: (point) => point.voutRms,
-        axis: _AmplitudeAxis.voltage,
-      ),
-      _AmplitudeSeries(
-        id: 'vpp_vrms',
-        label: 'Vpp/Vrms',
-        color: Colors.yellowAccent,
-        value: (point) => point.voutVppRmsRatio,
-        axis: _AmplitudeAxis.ratio,
-      ),
-    ];
+    final series = _amplitudeSeries;
 
     // Measurement curves are drawn wherever a measured value exists, even
     // when no gain could be calculated. Only the gain axis is limited to
@@ -2197,7 +2195,7 @@ class _BodePlotPainter extends CustomPainter {
     final ratioTicks = _ticksForRange(ratioRange);
     final gainTicks = _ticksForRange(gainRange);
 
-    canvas.drawRect(plotRect, Paint()..color = const Color(0xFF0A192F));
+    canvas.drawRect(plotRect, Paint()..color = AppColors.panelBackground);
     final gridPaint = Paint()
       ..color = Colors.white12
       ..strokeWidth = 1;
@@ -2382,7 +2380,10 @@ class _BodePlotPainter extends CustomPainter {
       legendRect,
       const Radius.circular(4),
     );
-    canvas.drawRRect(radius, Paint()..color = const Color(0xB00A192F));
+    canvas.drawRRect(
+      radius,
+      Paint()..color = AppColors.panelBackground.withAlpha(0xB0),
+    );
     canvas.drawRRect(
       radius,
       Paint()
@@ -2448,8 +2449,8 @@ class _BodePlotPainter extends CustomPainter {
           : 2,
     );
     if (text.contains('.')) {
-      text = text.replaceFirst(RegExp(r'0+$'), '');
-      text = text.replaceFirst(RegExp(r'\.$'), '');
+      text = text.replaceFirst(_trailingZeros, '');
+      text = text.replaceFirst(_trailingDot, '');
     }
     return text == '-0' ? '0' : text;
   }
@@ -2464,7 +2465,7 @@ class _BodePlotPainter extends CustomPainter {
     final border = Paint()
       ..color = AppColors.border
       ..style = PaintingStyle.stroke;
-    canvas.drawRect(rect, Paint()..color = const Color(0xFF0A192F));
+    canvas.drawRect(rect, Paint()..color = AppColors.panelBackground);
     canvas.drawRect(rect, border);
 
     final start = config.startFrequencyHz;
@@ -2721,8 +2722,8 @@ class _BodePlotPainter extends CustomPainter {
     if (!value.isFinite) return '—';
     var text = value.toStringAsFixed(value.abs() >= 10 ? 0 : 2);
     if (text.contains('.')) {
-      text = text.replaceFirst(RegExp(r'0+$'), '');
-      text = text.replaceFirst(RegExp(r'\.$'), '');
+      text = text.replaceFirst(_trailingZeros, '');
+      text = text.replaceFirst(_trailingDot, '');
     }
     return text == '-0' ? '0' : text;
   }
@@ -2814,7 +2815,6 @@ class _BodePlotPainter extends CustomPainter {
     return oldDelegate.points.length != points.length ||
         !identical(oldDelegate.points, points) ||
         oldDelegate.config != config ||
-        oldDelegate.status != status ||
         oldDelegate.visibleXMin != visibleXMin ||
         oldDelegate.visibleXMax != visibleXMax ||
         oldDelegate.hiddenLines.length != hiddenLines.length ||

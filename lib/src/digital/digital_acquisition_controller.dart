@@ -22,42 +22,58 @@ class DigitalAcquisitionController {
 
   bool digitalEnabled = false;
 
-  /// Whether the connected instrument exposes the digital lines D0–D15.
-  ///
-  /// Two-channel instruments have no digital subsystem. The Digital Panel
-  /// then shows only the analog lanes and decodes with two-channel protocols.
-  bool digitalChannelsAvailable = true;
-
   /// Local channel selection (D0–D15), independent of the scope's `TRA`
   /// display state. Starts with every channel switched off; it survives view
   /// and connection changes and is restored from the preferences at startup.
-  List<bool> channelVisible = List<bool>.filled(16, false);
+  List<bool> channelVisible = List<bool>.filled(digitalChannelCount, false);
 
   /// Vertical position of each channel, in lane-height units (0 = its
   /// default lane). Purely a local display setting: the SDS1000X-E series
   /// has no SCPI command for digital channel position.
-  List<double> channelOffsets = List<double>.filled(16, 0.0);
-  List<DigitalTrace?> traces = List<DigitalTrace?>.filled(16, null);
+  List<double> channelOffsets = List<double>.filled(digitalChannelCount, 0.0);
+  List<DigitalTrace?> traces = List<DigitalTrace?>.filled(
+    digitalChannelCount,
+    null,
+  );
 
   /// Number of analog channels of the connected instrument (2 or 4).
   int analogChannelCount = 4;
 
+  /// Whether the connected instrument exposes the digital lines D0–D15.
+  ///
+  /// Two-channel instruments have no digital subsystem. The Digital Panel
+  /// then shows only the analog lanes and decodes with two-channel protocols.
+  bool get digitalChannelsAvailable =>
+      instrumentHasDigitalChannels(analogChannelCount);
+
   /// Local analog channel selection (CH1–CH4), independent of the analog
   /// waveform view's display toggles. Every channel starts visible so the
   /// Digital panel shows each analog lane the scope provides.
-  List<bool> analogChannelVisible = List<bool>.filled(4, true);
+  List<bool> analogChannelVisible = List<bool>.filled(
+    maxAnalogChannelCount,
+    true,
+  );
 
   /// Vertical position of each analog channel inside the analog lane band,
   /// in lane-height units (0 = its default lane). Purely a local display
   /// setting, like [channelOffsets] for the digital channels.
-  List<double> analogChannelOffsets = List<double>.filled(4, 0.0);
+  List<double> analogChannelOffsets = List<double>.filled(
+    maxAnalogChannelCount,
+    0.0,
+  );
 
   /// Converted analog lanes of the latest acquisition (index 0 = CH1).
-  List<WaveformData?> analogTraces = List<WaveformData?>.filled(4, null);
+  List<WaveformData?> analogTraces = List<WaveformData?>.filled(
+    maxAnalogChannelCount,
+    null,
+  );
 
   /// Logic-level conversion of the analog lanes for protocol decoding and
   /// edge measurements (index 0 = CH1).
-  List<DigitalTrace?> analogLogicTraces = List<DigitalTrace?>.filled(4, null);
+  List<DigitalTrace?> analogLogicTraces = List<DigitalTrace?>.filled(
+    maxAnalogChannelCount,
+    null,
+  );
 
   /// Combined D0–D15 + CH1–CH4 trace list shared with the protocol engine so
   /// its feature cache can key on one stable list identity.
@@ -153,16 +169,7 @@ class DigitalAcquisitionController {
   }
 
   /// Whether at least one analog channel of the instrument is hidden.
-  bool get hasHiddenAnalogChannels {
-    for (
-      var channel = 0;
-      channel < analogChannelCount && channel < analogChannelVisible.length;
-      channel++
-    ) {
-      if (!analogChannelVisible[channel]) return true;
-    }
-    return false;
-  }
+  bool get hasHiddenAnalogChannels => !allAnalogChannelsHidden;
 
   /// Immutable view of the current traces and raw payloads for the protocol
   /// engine.
@@ -206,7 +213,7 @@ class DigitalAcquisitionController {
       // The digital subsystem is off: the acquisition only contains analog
       // lanes. Drop stale digital data so no analysis result refers to a
       // record that is no longer valid.
-      traces = List<DigitalTrace?>.filled(16, null);
+      traces = List<DigitalTrace?>.filled(digitalChannelCount, null);
       protocolDetection = null;
       protocolDecode = null;
     }
@@ -278,9 +285,9 @@ class DigitalAcquisitionController {
   /// them.
   void clear() {
     digitalEnabled = false;
-    traces = List<DigitalTrace?>.filled(16, null);
-    analogTraces = List<WaveformData?>.filled(4, null);
-    analogLogicTraces = List<DigitalTrace?>.filled(4, null);
+    traces = List<DigitalTrace?>.filled(digitalChannelCount, null);
+    analogTraces = List<WaveformData?>.filled(maxAnalogChannelCount, null);
+    analogLogicTraces = List<DigitalTrace?>.filled(maxAnalogChannelCount, null);
     _rebuildProtocolTraces();
     timebase = null;
     tdDiv = 0.0;
@@ -304,9 +311,9 @@ class DigitalAcquisitionController {
   /// the new timebase, so the chart shows no stale data lines while the new
   /// record is read.
   void clearDisplayedTraces() {
-    traces = List<DigitalTrace?>.filled(16, null);
-    analogTraces = List<WaveformData?>.filled(4, null);
-    analogLogicTraces = List<DigitalTrace?>.filled(4, null);
+    traces = List<DigitalTrace?>.filled(digitalChannelCount, null);
+    analogTraces = List<WaveformData?>.filled(maxAnalogChannelCount, null);
+    analogLogicTraces = List<DigitalTrace?>.filled(maxAnalogChannelCount, null);
     _rebuildProtocolTraces();
     lastRaw = null;
     protocolDetection = null;
@@ -315,21 +322,12 @@ class DigitalAcquisitionController {
   }
 
   void setChannelVisible(int channel, bool visible) {
-    if (channel < 0 || channel >= channelVisible.length) return;
-    final updated = List<bool>.from(channelVisible);
-    updated[channel] = visible;
-    channelVisible = List<bool>.unmodifiable(updated);
+    channelVisible = _withChannelVisible(channelVisible, channel, visible);
   }
 
   /// Selects or deselects the inclusive channel range [first]…[last].
   void setChannelRangeVisible(int first, int last, bool visible) {
-    final updated = List<bool>.from(channelVisible);
-    for (var channel = first; channel <= last; channel++) {
-      if (channel >= 0 && channel < updated.length) {
-        updated[channel] = visible;
-      }
-    }
-    channelVisible = List<bool>.unmodifiable(updated);
+    channelVisible = _withRangeVisible(channelVisible, first, last, visible);
   }
 
   /// Selected channel indices in ascending order.
@@ -342,38 +340,25 @@ class DigitalAcquisitionController {
   /// currently occupies that row. Positions are whole lanes; the displaced
   /// channel takes over the moved channel's previous row.
   void moveChannelToRow(int channel, int targetRow) {
-    if (channel < 0 || channel >= channelOffsets.length) return;
-    final lastRow = channelOffsets.length - 1;
-    final clampedRow = targetRow.clamp(0, lastRow);
-    final currentRow = rowForChannel(channel);
-    if (clampedRow == currentRow) return;
-    final other = channelAtRow(clampedRow);
-    if (other == null || other == channel) return;
-
-    final updated = List<double>.from(channelOffsets);
-    updated[channel] = (clampedRow - channel).toDouble();
-    updated[other] = (currentRow - other).toDouble();
-    channelOffsets = List<double>.unmodifiable(updated);
+    channelOffsets =
+        _withChannelMoved(
+          channelOffsets,
+          channelOffsets.length,
+          channel,
+          targetRow,
+        ) ??
+        channelOffsets;
   }
 
   /// Row currently occupied by [channel].
-  int rowForChannel(int channel) {
-    if (channel < 0 || channel >= channelOffsets.length) return channel;
-    final offset = channelOffsets[channel];
-    if (!offset.isFinite) return channel;
-    return channel + offset.round();
-  }
+  int rowForChannel(int channel) => _rowForChannel(channelOffsets, channel);
 
   /// Channel currently occupying [row], or null when the row is empty.
-  int? channelAtRow(int row) {
-    for (var channel = 0; channel < channelOffsets.length; channel++) {
-      if (rowForChannel(channel) == row) return channel;
-    }
-    return null;
-  }
+  int? channelAtRow(int row) =>
+      _channelAtRow(channelOffsets, channelOffsets.length, row);
 
   void resetChannelOffsets() {
-    channelOffsets = List<double>.filled(16, 0.0);
+    channelOffsets = List<double>.filled(digitalChannelCount, 0.0);
   }
 
   /// Replaces the lane offsets, for example when restoring them from the
@@ -381,15 +366,14 @@ class DigitalAcquisitionController {
   /// different length is ignored.
   void setChannelOffsets(List<double> offsets) {
     if (offsets.length != channelOffsets.length) return;
-    final updated = <double>[
-      for (final offset in offsets) offset.isFinite ? offset : 0.0,
-    ];
-    channelOffsets = List<double>.unmodifiable(updated);
+    channelOffsets = _normalizedOffsets(offsets);
   }
 
   /// Sets the number of analog channels of the connected instrument.
   void setAnalogChannelCount(int count) {
-    final int next = count < 0 ? 0 : (count > 4 ? 4 : count);
+    final int next = count < 0
+        ? 0
+        : (count > maxAnalogChannelCount ? maxAnalogChannelCount : count);
     if (analogChannelCount == next) return;
     analogChannelCount = next;
     _sanitizeDecodeSettings();
@@ -400,88 +384,134 @@ class DigitalAcquisitionController {
   /// Four-channel models expose the digital subsystem; two-channel models
   /// use the Digital Panel in analog-only mode.
   void setInstrumentChannelCount(int count) {
+    final bool wasAvailable = digitalChannelsAvailable;
     setAnalogChannelCount(count);
-    final bool available = analogChannelCount >= 4;
-    if (digitalChannelsAvailable == available) return;
-    digitalChannelsAvailable = available;
-    _sanitizeDecodeSettings();
+    if (digitalChannelsAvailable == wasAvailable) return;
+    // The channel count changed, so setAnalogChannelCount already sanitized
+    // the decode settings; only the detection result is stale now.
     protocolDetection = null;
     protocolDecode = null;
   }
 
   void setAnalogChannelVisible(int channel, bool visible) {
-    if (channel < 0 || channel >= analogChannelVisible.length) return;
-    final updated = List<bool>.from(analogChannelVisible);
-    updated[channel] = visible;
-    analogChannelVisible = List<bool>.unmodifiable(updated);
+    analogChannelVisible = _withChannelVisible(
+      analogChannelVisible,
+      channel,
+      visible,
+    );
   }
 
   /// Selects or deselects the inclusive analog channel range [first]…[last].
   void setAnalogChannelRangeVisible(int first, int last, bool visible) {
-    final updated = List<bool>.from(analogChannelVisible);
-    for (var channel = first; channel <= last; channel++) {
-      if (channel >= 0 && channel < updated.length) {
-        updated[channel] = visible;
-      }
-    }
-    analogChannelVisible = List<bool>.unmodifiable(updated);
+    analogChannelVisible = _withRangeVisible(
+      analogChannelVisible,
+      first,
+      last,
+      visible,
+    );
   }
 
   /// Row currently occupied by analog [channel] inside the analog band.
-  int analogRowForChannel(int channel) {
-    if (channel < 0 || channel >= analogChannelOffsets.length) return channel;
-    final offset = analogChannelOffsets[channel];
-    if (!offset.isFinite) return channel;
-    return channel + offset.round();
-  }
+  int analogRowForChannel(int channel) =>
+      _rowForChannel(analogChannelOffsets, channel);
 
   /// Analog channel currently occupying [row], or null when the row is empty.
-  int? analogChannelAtRow(int row) {
-    for (
-      var channel = 0;
-      channel < analogChannelCount && channel < analogChannelOffsets.length;
-      channel++
-    ) {
-      if (analogRowForChannel(channel) == row) return channel;
-    }
-    return null;
-  }
+  int? analogChannelAtRow(int row) =>
+      _channelAtRow(analogChannelOffsets, analogChannelCount, row);
 
   /// Moves one analog channel to [targetRow] by swapping it with the channel
   /// that currently occupies it, mirroring [moveChannelToRow].
   void moveAnalogChannelToRow(int channel, int targetRow) {
-    if (channel < 0 ||
-        channel >= analogChannelCount ||
-        channel >= analogChannelOffsets.length) {
-      return;
-    }
-    final lastRow = analogChannelCount - 1;
-    if (lastRow < 0) return;
-    final clampedRow = targetRow.clamp(0, lastRow);
-    final currentRow = analogRowForChannel(channel);
-    if (clampedRow == currentRow) return;
-    final other = analogChannelAtRow(clampedRow);
-    if (other == null || other == channel) return;
-
-    final updated = List<double>.from(analogChannelOffsets);
-    updated[channel] = (clampedRow - channel).toDouble();
-    updated[other] = (currentRow - other).toDouble();
-    analogChannelOffsets = List<double>.unmodifiable(updated);
+    analogChannelOffsets =
+        _withChannelMoved(
+          analogChannelOffsets,
+          analogChannelCount,
+          channel,
+          targetRow,
+        ) ??
+        analogChannelOffsets;
   }
 
   void resetAnalogChannelOffsets() {
-    analogChannelOffsets = List<double>.filled(4, 0.0);
+    analogChannelOffsets = List<double>.filled(maxAnalogChannelCount, 0.0);
   }
 
   /// Replaces the analog lane offsets, e.g. when restoring them at startup.
   /// Invalid entries fall back to zero; a list of the wrong length is ignored.
   void setAnalogChannelOffsets(List<double> offsets) {
     if (offsets.length != analogChannelOffsets.length) return;
-    final updated = <double>[
-      for (final offset in offsets) offset.isFinite ? offset : 0.0,
-    ];
-    analogChannelOffsets = List<double>.unmodifiable(updated);
+    analogChannelOffsets = _normalizedOffsets(offsets);
   }
+
+  /// Private helpers shared by the digital and analog channel lists. The two
+  /// lists differ only in length and in how many entries a move may use, so
+  /// the selection and lane arithmetic lives here once.
+
+  static List<bool> _withChannelVisible(
+    List<bool> current,
+    int channel,
+    bool visible,
+  ) {
+    if (channel < 0 || channel >= current.length) return current;
+    final updated = List<bool>.from(current);
+    updated[channel] = visible;
+    return List<bool>.unmodifiable(updated);
+  }
+
+  static List<bool> _withRangeVisible(
+    List<bool> current,
+    int first,
+    int last,
+    bool visible,
+  ) {
+    final updated = List<bool>.from(current);
+    for (var channel = first; channel <= last; channel++) {
+      if (channel >= 0 && channel < updated.length) updated[channel] = visible;
+    }
+    return List<bool>.unmodifiable(updated);
+  }
+
+  static int _rowForChannel(List<double> offsets, int channel) {
+    if (channel < 0 || channel >= offsets.length) return channel;
+    final offset = offsets[channel];
+    if (!offset.isFinite) return channel;
+    return channel + offset.round();
+  }
+
+  static int? _channelAtRow(List<double> offsets, int count, int row) {
+    final limit = count < offsets.length ? count : offsets.length;
+    for (var channel = 0; channel < limit; channel++) {
+      if (_rowForChannel(offsets, channel) == row) return channel;
+    }
+    return null;
+  }
+
+  static List<double>? _withChannelMoved(
+    List<double> offsets,
+    int count,
+    int channel,
+    int targetRow,
+  ) {
+    if (channel < 0 || channel >= count || channel >= offsets.length) {
+      return null;
+    }
+    final lastRow = count - 1;
+    if (lastRow < 0) return null;
+    final clampedRow = targetRow.clamp(0, lastRow);
+    final currentRow = _rowForChannel(offsets, channel);
+    if (clampedRow == currentRow) return null;
+    final other = _channelAtRow(offsets, count, clampedRow);
+    if (other == null || other == channel) return null;
+    final updated = List<double>.from(offsets);
+    updated[channel] = (clampedRow - channel).toDouble();
+    updated[other] = (currentRow - other).toDouble();
+    return List<double>.unmodifiable(updated);
+  }
+
+  static List<double> _normalizedOffsets(List<double> offsets) =>
+      List<double>.unmodifiable(<double>[
+        for (final offset in offsets) offset.isFinite ? offset : 0.0,
+      ]);
 
   /// Sets the time-zoom (local display only; the SCPI state is unchanged).
   void setDisplay(DigitalDisplaySettings settings) {
@@ -516,11 +546,7 @@ class DigitalAcquisitionController {
   ///
   /// The caller owns widget state notification after this call.
   ProtocolDecodeResult? decodeProtocol(ProtocolAssignment assignment) {
-    if (!digitalChannelsAvailable &&
-        (!twoChannelDigitalProtocols.contains(assignment.protocol) ||
-            assignment.channels.values.any(
-              (channel) => channel < analogChannelBaseIndex,
-            ))) {
+    if (!_isDecodableAssignment(assignment)) {
       protocolDecode = null;
       return null;
     }
@@ -537,7 +563,7 @@ class DigitalAcquisitionController {
     _sanitizeDecodeSettings();
     final manual = decodeSettings.assignment;
     if (manual != null) {
-      protocolDecode = decodeProtocol(manual);
+      decodeProtocol(manual);
       return;
     }
     protocolDecode = null;
@@ -571,6 +597,20 @@ class DigitalAcquisitionController {
     _sanitizeDecodeSettings();
   }
 
+  /// Whether [assignment] can be decoded by the connected instrument.
+  ///
+  /// Two-channel instruments decode only the two-wire protocols from their
+  /// analog lanes.
+  bool _isDecodableAssignment(ProtocolAssignment assignment) {
+    if (digitalChannelsAvailable) return true;
+    return twoChannelDigitalProtocols.contains(assignment.protocol) &&
+        assignment.channels.values.every(
+          (channel) =>
+              channel >= analogChannelBaseIndex &&
+              channel < analogChannelBaseIndex + analogChannelCount,
+        );
+  }
+
   /// Restricts the decode configuration to what a two-channel instrument can
   /// decode, trimming a persisted manual assignment that uses digital lines.
   void _sanitizeDecodeSettings() {
@@ -581,16 +621,9 @@ class DigitalAcquisitionController {
     );
     var assignment = settings.assignment;
     if (assignment != null) {
-      final bool assignmentAllowed =
-          twoChannelDigitalProtocols.contains(assignment.protocol) &&
-          assignment.channels.values.every(
-            (channel) =>
-                channel >= analogChannelBaseIndex &&
-                channel < analogChannelBaseIndex + analogChannelCount,
-          );
-      if (!assignmentAllowed) {
+      if (!_isDecodableAssignment(assignment)) {
         assignment = null;
-      } else if (!digitalChannelsAvailable && analogChannelCount < 3) {
+      } else if (analogChannelCount < 3) {
         // SPI on a two-channel instrument is a two-wire bus. A persisted
         // four-wire assignment cannot keep its chip-select role.
         final channels = Map<ProtocolRole, int>.of(assignment.channels)

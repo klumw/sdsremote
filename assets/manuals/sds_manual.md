@@ -1823,7 +1823,7 @@ when you start a new measurement.
 The **History** section in the Wave Tools panel keeps the most recent waveform captures, so you can return to an earlier signal without capturing it again.
 
 * **Open History** — Opens the history browser. It lists the stored captures with their time, source (**Waveform** or **Full memory**), channels,
-  transferred points, timebase, a measurement summary and the approximate memory use.
+  transferred points, timebase, a measurement summary, a small waveform preview and the approximate memory use.
 * **Show** — The play button displays that capture in the chart and the measurement panel. A playback bar appears above the chart; use it to step to
   older or newer captures, play the history automatically (one capture per second), pause, or return to live with **Back to live**. The **Waveform**
   button also returns to live data.

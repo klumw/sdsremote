@@ -94,6 +94,7 @@ import '../digital/digital_models.dart';
 import '../digital/digital_report.dart';
 import '../digital/digital_waveform_painter.dart';
 import '../digital/protocols/protocol_models.dart';
+import '../digital/protocols/can_fd_models.dart';
 import '../digital/protocols/decode_export.dart';
 import '../digital/protocols/decode_search.dart';
 import '../digital/protocols/protocol_display.dart';
@@ -550,6 +551,10 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   /// Matches of the current search in the active decode result.
   DecodeSearchResult? _digitalDecodeSearch;
+
+  /// Match indices of [_digitalDecodeSearch] as a set, rebuilt once per
+  /// search and reused by the painter across page rebuilds.
+  Set<int> _digitalDecodeHighlightIndices = const <int>{};
 
   // Cursors
   CursorState _cursorState = const CursorState();
@@ -1383,7 +1388,8 @@ class _OsciHomePageState extends State<OsciHomePage>
                             onChannelChanged: _setDigitalChannelVisible,
                             onChannelGroupChanged:
                                 _setDigitalChannelGroupVisible,
-                            analogChannelCount: _analogChannelCount,
+                            analogChannelCount:
+                                _digitalController.analogChannelCount,
                             analogChannelVisible:
                                 _digitalController.analogChannelVisible,
                             analogChannelHasData: [

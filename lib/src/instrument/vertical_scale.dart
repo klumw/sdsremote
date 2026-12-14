@@ -285,9 +285,7 @@ List<double> verticalScaleSteps(double from, double to) {
 ///
 /// The SDS1000X-E vertical position control covers ±2 V at scales up to
 /// 100 mV/div, ±20 V up to 1 V/div and ±200 V up to 10 V/div. Fitting a
-/// channel below this limit would move the trace off-screen. Kept in sync with
-/// the equivalent helper in `bode/bode_math.dart`; the instrument layer does
-/// not import the Bode math module.
+/// channel below this limit would move the trace off-screen.
 double minimumVdivForOffset(double offsetVolts) {
   if (!offsetVolts.isFinite) return maximumVdiv;
   final offset = offsetVolts.abs();

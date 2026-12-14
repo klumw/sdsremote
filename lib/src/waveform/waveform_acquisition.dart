@@ -97,11 +97,10 @@ class WaveformAcquisition {
       // This happens after a scope setting change restarts the acquisition
       // (for example a new timebase for an FFT): the automatic refresh stops
       // the trigger before the first new sweep has finished. Arm one single
-      // acquisition and wait until it has completed instead.
-      final bool freshFrameRequired = await _needsFreshFrame(
-        activeInstr,
-        originalTriggerMode,
-      );
+      // acquisition and wait until it has completed instead. Only an actively
+      // triggering scope can complete that single acquisition; a free-running
+      // `Auto` scope is frozen directly to keep its last completed frame.
+      final bool freshFrameRequired = await _needsFreshFrame(activeInstr);
       final bool frameCompleted = freshFrameRequired
           ? await _armAndWaitForComplete(activeInstr, timebase: timebase)
           : true;
@@ -109,6 +108,13 @@ class WaveformAcquisition {
       // Remember that we changed the run state so the restore below can resume
       // continuous acquisition even when the original mode is unknown.
       triggerStateChanged = freshFrameRequired;
+      if (freshFrameRequired && !frameCompleted) {
+        // The trigger stopped firing while the single shot was armed. The
+        // scope is still waiting (SAST Ready/Arm) with an empty frame buffer;
+        // freezing now would drop the waveform. Resume the original mode so
+        // the display updates again before the freeze below captures a frame.
+        await _resumeAfterStalledArm(activeInstr, originalTriggerMode);
+      }
 
       // Freeze the display so the transferred frame stays stable. When the
       // single acquisition above already stopped the scope this is a no-op.
@@ -444,19 +450,19 @@ class WaveformAcquisition {
 
   /// Whether the scope must complete a fresh acquisition before it is frozen.
   ///
-  /// A stopped scope keeps the frame the user froze; a running or armed
-  /// acquisition must finish a sweep first, otherwise `TRMD STOP` can abort an
-  /// incomplete frame and `WF? DAT2` returns an empty block. Without a status
-  /// answer, only the continuous trigger modes are treated as running so a
-  /// manually stopped frame is never overwritten.
-  Future<bool> _needsFreshFrame(
-    Vxi11Instrument instr,
-    String? triggerMode,
-  ) async {
+  /// Only an actively triggered sweep (`SAST?` reports `Trig'd`) can complete
+  /// a single-shot `ARM` and stop on its own, so only that state is frozen
+  /// after a fresh frame. A free-running `Auto` scope has no trigger event,
+  /// and `Ready`/`Arm` means the acquisition is waiting for one; `ARM` would
+  /// stay armed, time out, and the following `TRMD STOP` would freeze an
+  /// empty memory and wipe the displayed trace. Those states are stopped
+  /// directly to keep the last completed frame. A stopped scope keeps the
+  /// frame the user froze, and without a status answer it is frozen without
+  /// arming.
+  Future<bool> _needsFreshFrame(Vxi11Instrument instr) async {
     final status = await _queryAcquisitionStatus(instr);
-    if (status != null) return !status.contains('stop');
-    final mode = triggerMode?.toUpperCase();
-    return mode == 'AUTO' || mode == 'NORM';
+    if (status == null) return false;
+    return status.contains('trig');
   }
 
   /// Arms one single acquisition and waits until the scope has stopped.
@@ -464,7 +470,8 @@ class WaveformAcquisition {
   /// The wait is bounded by one screen sweep ([timebase] times 14 divisions)
   /// plus processing time. Returns whether the scope reported a completed
   /// acquisition; when the trigger never fires (wrong level, missing signal),
-  /// the wait times out and the caller freezes the last frame.
+  /// the wait times out and the caller resumes the original trigger mode
+  /// instead of freezing the empty armed memory.
   Future<bool> _armAndWaitForComplete(
     Vxi11Instrument instr, {
     required double timebase,
@@ -488,10 +495,49 @@ class WaveformAcquisition {
     }
     AppLogger().warning(
       'The single acquisition did not complete within '
-      '${(timeoutMs / 1000).round()} s (TDIV=$timebase); using the last '
-      'completed frame.',
+      '${(timeoutMs / 1000).round()} s (TDIV=$timebase); resuming the '
+      'original trigger mode instead of freezing the empty memory.',
     );
     return false;
+  }
+
+  /// Leaves a single-shot `ARM` that never triggered and waits for a frame.
+  ///
+  /// `ARM` clears the displayed frame buffer and waits for a trigger event.
+  /// When none arrives (`SAST?` stays `Ready`/`Arm`), the buffer remains
+  /// empty. Resuming the original continuous trigger mode lets the scope
+  /// produce a complete frame again so the following `TRMD STOP` freezes
+  /// valid data instead of an empty memory.
+  Future<void> _resumeAfterStalledArm(
+    Vxi11Instrument instr,
+    String? triggerMode,
+  ) async {
+    final mode = triggerMode?.toUpperCase();
+    final resumeMode =
+        mode == null || mode.isEmpty || mode == 'STOP' || mode == 'SINGLE'
+        ? 'AUTO'
+        : triggerMode!;
+    try {
+      await instr.writeString('TRMD $resumeMode');
+    } catch (e) {
+      AppLogger().error(
+        'Failed to resume trigger mode after the ARM timeout: $e',
+      );
+      return;
+    }
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      final status = await _queryAcquisitionStatus(instr);
+      if (status != null &&
+          (status.contains('auto') || status.contains('trig'))) {
+        return;
+      }
+    }
+    AppLogger().warning(
+      'The scope did not resume continuous acquisition after the ARM '
+      'timeout (TRMD $resumeMode); the frozen frame may be empty.',
+    );
   }
 
   /// Reads the WFSU sparsing factor that the instrument actually uses.

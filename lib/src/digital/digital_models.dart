@@ -31,6 +31,14 @@ const int digitalChannelCount = 16;
 /// Maximum number of analog channels that can additionally be analyzed.
 const int maxAnalogChannelCount = 4;
 
+/// Whether an instrument with [analogChannelCount] analog channels exposes
+/// the digital lines D0–D15.
+///
+/// Four-channel SDS1000X-E models have the logic-analyzer inputs; two-channel
+/// models use the Digital Panel in analog-only mode.
+bool instrumentHasDigitalChannels(int analogChannelCount) =>
+    analogChannelCount >= 4;
+
 /// Index of the first analog channel in the combined channel space.
 const int analogChannelBaseIndex = digitalChannelCount;
 

@@ -37,8 +37,8 @@ enum ProfileSortType { name, date }
 class _ProfilesPanelState extends State<ProfilesPanel> {
   final TextEditingController _nameController = TextEditingController();
   bool _isSaving = false;
-  ProfileSortType _sortType = ProfileSortType.name;
-  bool _isAscending = true;
+  ProfileSortType _sortType = ProfileSortType.date;
+  bool _isAscending = false;
 
   @override
   void dispose() {
