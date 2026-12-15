@@ -9,6 +9,7 @@ import 'chat_choice.dart';
 import 'signal_generator_consent.dart';
 import 'token_usage_tracker.dart';
 import 'tools/acquire_waveform_tool.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/signal_generator_tool.dart';
 
 /// Service that wraps a [FrontendAgent] instance and provides a streaming
@@ -65,6 +66,8 @@ class AiChatService {
     SignalGeneratorStatusProvider? readSignalGeneratorStatus,
     SignalGeneratorApplyProvider? applySignalGenerator,
     SignalGeneratorActionProvider? controlSignalGenerator,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
   }) {
     if (_isDisposed) return;
 
@@ -108,6 +111,8 @@ class AiChatService {
         controlSignalGenerator: controlSignalGenerator == null
             ? null
             : consentGate.wrapControl(controlSignalGenerator),
+        readLabNote: readLabNote,
+        appendLabNote: appendLabNote,
       );
       logger.debug('SUCCESS: FrontendAgent created, agent=${_agent != null}');
     } catch (e) {

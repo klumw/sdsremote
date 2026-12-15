@@ -6,6 +6,7 @@ import '../core/logger.dart';
 import 'agents/macro_agent.dart';
 import 'token_usage_tracker.dart';
 import 'tools/device_command_reference_tool.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 
 /// Service that wraps a [MacroAgent] and provides a streaming chat interface
@@ -47,6 +48,8 @@ class MacroAiService {
     MacroVariablesReader? readVariables,
     MacroPrintOutputReader? readPrintOutput,
     MacroErrorLogReader? readErrorLog,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     int maxToolCalls = MacroAgent.defaultMaxToolCalls,
   }) {
     if (_isDisposed) return;
@@ -77,6 +80,8 @@ class MacroAiService {
         readVariables: readVariables,
         readPrintOutput: readPrintOutput,
         readErrorLog: readErrorLog,
+        readLabNote: readLabNote,
+        appendLabNote: appendLabNote,
         maxToolCalls: maxToolCalls,
       );
       logger.debug('SUCCESS: MacroAgent created, agent=${_agent != null}');

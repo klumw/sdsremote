@@ -8,6 +8,7 @@ import '../cancellation.dart';
 import '../tools/calculator_tool.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/device_command_reference_tool.dart';
+import '../tools/lab_note_tool.dart';
 import '../tools/macro_measurement_tools.dart';
 import '../tools/macro_tools.dart';
 import '../tools/math_tool.dart';
@@ -114,8 +115,16 @@ class MacroAgent {
     MacroVariablesReader? readVariables,
     MacroPrintOutputReader? readPrintOutput,
     MacroErrorLogReader? readErrorLog,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     this.maxToolCalls = defaultMaxToolCalls,
-  }) : _systemPrompt = macroAgentSystemPrompt,
+  }) : _systemPrompt = [
+         macroAgentSystemPrompt,
+         buildLabNoteToolPrompt(
+           canRead: readLabNote != null,
+           canAppend: appendLabNote != null,
+         ),
+       ].where((section) => section.isNotEmpty).join('\n\n'),
        _planSourceLabel = 'Audio Agent' {
     _tools = <Tool>[
       createReadMacroTool(
@@ -149,6 +158,13 @@ class MacroAgent {
       createMathTool(agentName: 'MacroAgent'),
       createCalculatorTool(agentName: 'MacroAgent'),
       createDateTimeTool(agentName: 'MacroAgent'),
+      if (readLabNote != null)
+        createReadLabNoteTool(readNote: readLabNote, agentName: 'MacroAgent'),
+      if (appendLabNote != null)
+        createAppendLabNoteTool(
+          appendNote: appendLabNote,
+          agentName: 'MacroAgent',
+        ),
     ];
     _agent = Agent(
       model,

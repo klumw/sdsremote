@@ -13,6 +13,7 @@ import 'token_usage_tracker.dart';
 import 'tools/analyzer_data_tool.dart';
 import 'tools/analyzer_measure_tool.dart';
 import 'tools/chat_choice_tool.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/trigger_settings_tool.dart';
 import 'tools/vxi11_tool.dart';
@@ -172,6 +173,8 @@ class DigitalPanelAiService {
     ChatChoiceProvider? requestUserChoice,
     SharedInstrumentProvider? sharedInstrument,
     String? helpManual,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
   }) {
     if (_isDisposed) return;
 
@@ -236,6 +239,8 @@ class DigitalPanelAiService {
         requestUserChoice: wrappedUserChoice,
         sharedInstrument: sharedInstrument,
         helpManual: helpManual,
+        readLabNote: readLabNote,
+        appendLabNote: appendLabNote,
       );
       logger.debug(
         'SUCCESS: DigitalPanelAgent created, agent=${_agent != null}',

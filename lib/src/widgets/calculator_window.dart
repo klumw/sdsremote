@@ -13,16 +13,21 @@ import 'package:window_manager/window_manager.dart';
 import '../app/app_theme.dart';
 import '../calculator/calculator_controller.dart';
 import '../core/logger.dart';
+import '../waveform/lab_note_bridge.dart';
 import 'calculator_panel.dart';
 
 class CalculatorWindowApp extends StatefulWidget {
   const CalculatorWindowApp({
     super.key,
     required this.controller,
+    this.labNoteBridge,
     this.onReady,
   });
 
   final CalculatorController controller;
+
+  /// Optional bridge to the main window's lab note for the AI assistant.
+  final LabNoteBridgeClient? labNoteBridge;
 
   /// Called after the first complete frame has been painted.
   final VoidCallback? onReady;
@@ -91,7 +96,10 @@ class _CalculatorWindowAppState extends State<CalculatorWindowApp>
           primary: Colors.cyanAccent,
         ),
       ),
-      home: CalculatorPanel(controller: widget.controller),
+      home: CalculatorPanel(
+        controller: widget.controller,
+        labNoteBridge: widget.labNoteBridge,
+      ),
     );
   }
 }

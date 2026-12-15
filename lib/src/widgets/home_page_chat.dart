@@ -4,7 +4,12 @@ part of 'home_page.dart';
 
 extension _HomeChat on _OsciHomePageState {
   Widget _buildHelpWindow() {
-    return HelpWindow(aiSettings: _aiSettings, voiceInput: _voiceInputService);
+    return HelpWindow(
+      aiSettings: _aiSettings,
+      voiceInput: _voiceInputService,
+      readLabNote: _labNoteForAi,
+      appendLabNote: _appendLabNoteForAi,
+    );
   }
 
   Widget _buildChatWindow() {

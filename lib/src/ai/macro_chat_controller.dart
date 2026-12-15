@@ -7,6 +7,7 @@ import 'ai_settings.dart';
 import 'input_history.dart';
 import 'macro_ai_service.dart';
 import 'tools/device_command_reference_tool.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 
 /// Owns the Macro Editor's AI conversation.
@@ -44,6 +45,8 @@ class MacroChatController extends ChangeNotifier {
   MacroVariablesReader? _readVariables;
   MacroPrintOutputReader? _readPrintOutput;
   MacroErrorLogReader? _readErrorLog;
+  LabNoteReader? _readLabNote;
+  LabNoteAppendProvider? _appendLabNote;
 
   bool _isOpen = false;
   bool _isChatting = false;
@@ -139,6 +142,19 @@ class MacroChatController extends ChangeNotifier {
     _readErrorLog = readErrorLog;
   }
 
+  /// Registers the lab-note reader and append provider.
+  ///
+  /// The callbacks read the live Lab Notes editor state, so the agent's
+  /// `read_lab_note` and `append_lab_note` tools always see the current note.
+  /// Register them before [configure] so the tools are included in the agent.
+  void attachLabNotes({
+    required LabNoteReader read,
+    required LabNoteAppendProvider append,
+  }) {
+    _readLabNote = read;
+    _appendLabNote = append;
+  }
+
   /// Cancels an in-flight response without changing the transcript.
   ///
   /// Used when the agent is reconfigured or the controller is disposed. User
@@ -203,6 +219,8 @@ class MacroChatController extends ChangeNotifier {
       readVariables: () => _readVariables?.call() ?? const <String, String>{},
       readPrintOutput: () => _readPrintOutput?.call() ?? const <String>[],
       readErrorLog: _readErrorLog,
+      readLabNote: _readLabNote,
+      appendLabNote: _appendLabNote,
     );
     _service = service;
     notifyListeners();

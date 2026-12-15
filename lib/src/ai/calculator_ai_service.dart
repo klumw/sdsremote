@@ -7,6 +7,7 @@ import '../calculator/calculator_service.dart';
 import '../core/logger.dart';
 import 'agents/calculator_agent.dart';
 import 'token_usage_tracker.dart';
+import 'tools/lab_note_tool.dart';
 
 /// Streaming service for the Engineering Calculator's AI assistant.
 ///
@@ -35,6 +36,8 @@ class CalculatorAiService {
     required String model,
     required CalculatorAgentContext context,
     required int? Function(Map<String, dynamic> result) onToolResult,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     int maxToolCalls = CalculatorAgent.defaultMaxToolCalls,
   }) {
     if (_isDisposed) return;
@@ -55,6 +58,8 @@ class CalculatorAiService {
         context: context,
         calculator: calculator,
         onToolResult: onToolResult,
+        readLabNote: readLabNote,
+        appendLabNote: appendLabNote,
         maxToolCalls: maxToolCalls,
       );
       AppLogger(

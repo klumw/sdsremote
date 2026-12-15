@@ -6,6 +6,7 @@ import 'agents/calculator_agent.dart';
 import 'ai_settings.dart';
 import 'calculator_ai_service.dart';
 import 'input_history.dart';
+import 'tools/lab_note_tool.dart';
 
 /// One structured result returned by the Calculator Agent's deterministic
 /// calculator tool. The chat panel renders these as cards with explicit
@@ -113,6 +114,8 @@ class CalculatorChatController extends ChangeNotifier {
   void configure(
     AiSettings? settings, {
     required CalculatorAgentContext context,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
   }) {
     if (_disposed) return;
     final configured = settings != null && settings.isConfigured;
@@ -141,6 +144,8 @@ class CalculatorChatController extends ChangeNotifier {
       model: settings.model,
       context: context,
       onToolResult: _handleToolResult,
+      readLabNote: readLabNote,
+      appendLabNote: appendLabNote,
     );
     _service = service;
     notifyListeners();

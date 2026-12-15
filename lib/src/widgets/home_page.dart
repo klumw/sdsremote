@@ -78,6 +78,7 @@ import '../waveform/math_trace_controller.dart';
 import '../waveform/histogram.dart';
 import '../waveform/histogram_controller.dart';
 import '../waveform/lab_note.dart';
+import '../waveform/lab_note_bridge.dart';
 import '../waveform/reference_waveform_controller.dart';
 import '../waveform/reference_timing.dart';
 import '../waveform/waveform_mask.dart';
@@ -500,6 +501,9 @@ class _OsciHomePageState extends State<OsciHomePage>
   /// into the note after the microphone is switched off.
   final StringBuffer _labNoteDictationBuffer = StringBuffer();
 
+  /// Serves the lab-note tools of the AI assistants in the child windows.
+  LabNoteBridgeHost? _labNoteBridgeHost;
+
   /// Phase and delay of each enabled channel relative to the reference
   /// channel, computed from the current acquisition.
   Map<String, PhaseDelayResult> _phaseDelays =
@@ -800,6 +804,18 @@ class _OsciHomePageState extends State<OsciHomePage>
   @override
   void initState() {
     super.initState();
+    _labNoteBridgeHost = LabNoteBridgeHost(
+      readNote: _labNoteForAi,
+      appendNote: _appendLabNoteForAi,
+    );
+    unawaited(
+      _labNoteBridgeHost!.register().catchError((Object error) {
+        AppLogger(
+          agentName: 'LabNote',
+          toolName: 'bridge',
+        ).error('Lab note bridge registration failed: $error');
+      }),
+    );
     _scopeWorkerQueue = ScopeWorkerQueue();
     _scopeWorkerQueue.addListener(_onWorkerQueueChanged);
     _waveformHistory = WaveformHistoryController();
@@ -1061,12 +1077,20 @@ class _OsciHomePageState extends State<OsciHomePage>
       readVariables: () => _macroDebugController.variables,
       readPrintOutput: () => _macroPrintController.messages,
     );
+    _macroChatController.attachLabNotes(
+      read: _labNoteForAi,
+      append: _appendLabNoteForAi,
+    );
     _controlPanelChatController.attachOscilloscopeStatus(
       _readOscilloscopeStatus,
     );
     _controlPanelChatController.attachCommandListener(_onControlPanelAiCommand);
     _controlPanelChatController.attachScreenshotRefresh(
       _refreshScreenshotForAi,
+    );
+    _controlPanelChatController.attachLabNotes(
+      read: _labNoteForAi,
+      append: _appendLabNoteForAi,
     );
     _digitalPanelChatController.attachOscilloscopeStatus(
       _readOscilloscopeStatus,
@@ -1079,6 +1103,10 @@ class _OsciHomePageState extends State<OsciHomePage>
       write: _applyTriggerConfigForAi,
     );
     _digitalPanelChatController.attachSharedInstrument(_getInstrument);
+    _digitalPanelChatController.attachLabNotes(
+      read: _labNoteForAi,
+      append: _appendLabNoteForAi,
+    );
     unawaited(_loadDigitalPanelHelpManual());
     _voiceInputService.status.addListener(_onVoiceStatusChanged);
     windowManager.addListener(this);
@@ -1119,6 +1147,9 @@ class _OsciHomePageState extends State<OsciHomePage>
     _calculatorWindowLauncher?.dispose();
     _calculatorWindowLauncher = null;
     _sigGenWindowCoordinator.disposeServer();
+    final labNoteBridge = _labNoteBridgeHost;
+    _labNoteBridgeHost = null;
+    if (labNoteBridge != null) unawaited(labNoteBridge.dispose());
     _pingTimer?.cancel();
     _refreshTimer?.cancel();
     _autoCaptureTimer?.cancel();

@@ -21,6 +21,7 @@ import '../calculator/calc_formulas.dart';
 import '../calculator/calc_session.dart';
 import '../calculator/calc_value.dart';
 import '../calculator/calculator_controller.dart';
+import '../waveform/lab_note_bridge.dart';
 import 'ai_assistant_button.dart';
 import 'animated_sync_icon.dart';
 import 'calculator_chat_panel.dart';
@@ -30,9 +31,16 @@ import 'calculator_side_panels.dart';
 import 'confirm_dialog.dart';
 
 class CalculatorPanel extends StatefulWidget {
-  const CalculatorPanel({super.key, required this.controller});
+  const CalculatorPanel({
+    super.key,
+    required this.controller,
+    this.labNoteBridge,
+  });
 
   final CalculatorController controller;
+
+  /// Optional bridge to the main window's lab note for the AI assistant.
+  final LabNoteBridgeClient? labNoteBridge;
 
   @override
   State<CalculatorPanel> createState() => _CalculatorPanelState();
@@ -140,7 +148,13 @@ class _CalculatorPanelState extends State<CalculatorPanel>
           )
         : null;
     if (!mounted) return;
-    _chatController.configure(settings, context: _aiContext);
+    final bridge = widget.labNoteBridge;
+    _chatController.configure(
+      settings,
+      context: _aiContext,
+      readLabNote: bridge?.readNote,
+      appendLabNote: bridge?.appendNote,
+    );
   }
 
   void _toggleCalculatorChat() {

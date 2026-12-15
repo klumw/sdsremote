@@ -262,6 +262,8 @@ extension _HomeAiService on _OsciHomePageState {
       readSignalGeneratorStatus: _readSignalGeneratorStatusForAi,
       applySignalGenerator: _applySignalGeneratorForAi,
       controlSignalGenerator: _controlSignalGeneratorForAi,
+      readLabNote: _labNoteForAi,
+      appendLabNote: _appendLabNoteForAi,
     );
 
     logger.log(

@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../core/logger.dart';
 
 /// Supplies the lab note currently loaded or created in the Lab Notes editor.
 ///
-/// Returns `null` when no lab note exists.
-typedef LabNoteReader = ({String name, String text})? Function();
+/// Returns `null` when no lab note exists. The provider may be asynchronous
+/// for frontends that reach the main window through a cross-window bridge.
+typedef LabNoteReader = FutureOr<({String name, String text})?> Function();
 
 /// Appends [text] to the current lab note and returns the operation result.
-typedef LabNoteAppendProvider = Map<String, dynamic> Function(String text);
+typedef LabNoteAppendProvider =
+    FutureOr<Map<String, dynamic>> Function(String text);
 
 /// Creates the deterministic `read_lab_note` tool.
 ///
@@ -34,7 +38,8 @@ Tool<Map<String, dynamic>> createReadLabNoteTool({
     }),
     onCall: (args) async {
       final logger = AppLogger(agentName: agentName, toolName: 'read_lab_note');
-      final note = readNote?.call();
+      final reader = readNote;
+      final note = reader == null ? null : await reader();
       final result = note == null
           ? <String, dynamic>{
               'error':
@@ -100,7 +105,7 @@ Tool<Map<String, dynamic>> createAppendLabNoteTool({
           'error': 'Lab note editing is not available in this session.',
         };
       } else {
-        result = provider(text);
+        result = await provider(text);
       }
       logger.logToolCall(input: args, output: result);
       return result;

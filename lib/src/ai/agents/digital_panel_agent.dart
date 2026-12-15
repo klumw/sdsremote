@@ -8,6 +8,7 @@ import '../tools/chat_choice_tool.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/help_agent_tool.dart';
 import '../tools/input_form_tool.dart';
+import '../tools/lab_note_tool.dart';
 import '../tools/macro_tools.dart';
 import '../tools/scpi_agent_tool.dart';
 import '../tools/search_agent_tool.dart';
@@ -123,6 +124,8 @@ class DigitalPanelAgent {
     ChatChoiceProvider? requestUserChoice,
     SharedInstrumentProvider? sharedInstrument,
     String? helpManual,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     String knowledgebasePath = defaultKnowledgebasePath,
     int instrumentToolCalls = defaultInstrumentToolCalls,
     int searchToolCalls = defaultSearchToolCalls,
@@ -185,7 +188,24 @@ class DigitalPanelAgent {
           requestChoice: requestUserChoice,
           agentName: 'DigitalPanelAgent',
         ),
+      if (readLabNote != null)
+        createReadLabNoteTool(
+          readNote: readLabNote,
+          agentName: 'DigitalPanelAgent',
+        ),
+      if (appendLabNote != null)
+        createAppendLabNoteTool(
+          appendNote: appendLabNote,
+          agentName: 'DigitalPanelAgent',
+        ),
     ];
+    final systemPrompt = [
+      digitalPanelAgentSystemPrompt,
+      buildLabNoteToolPrompt(
+        canRead: readLabNote != null,
+        canAppend: appendLabNote != null,
+      ),
+    ].where((section) => section.isNotEmpty).join('\n\n');
     final agent = Agent(
       model,
       displayName: 'DigitalPanelAgent',
@@ -194,10 +214,7 @@ class DigitalPanelAgent {
       tools: tools,
     );
     return DigitalPanelAgent._(
-      chat: BufferedAgentChat(
-        agent: agent,
-        systemPrompt: digitalPanelAgentSystemPrompt,
-      ),
+      chat: BufferedAgentChat(agent: agent, systemPrompt: systemPrompt),
       instrumentAgent: instrumentAgent,
       searchAgent: searchAgent,
       tools: tools,

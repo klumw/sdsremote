@@ -5,6 +5,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../core/logger.dart';
 import '../../devices/device_agent_context.dart';
 import '../tools/acquire_waveform_tool.dart';
+import '../tools/lab_note_tool.dart';
 import '../tools/scpi_agent_tool.dart';
 import '../tools/search_agent_tool.dart';
 import '../tools/signal_generator_tool.dart';
@@ -130,6 +131,8 @@ class FrontendAgent {
     String knowledgebasePath = 'assets/devices/qa/siglent_sds1000xe_qa.md',
     String? instrumentModel,
     List<Tool>? tools,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     ScpiCommandCallback? onCommandSent,
     WaveformAcquisitionProvider? acquireWaveform,
     SignalGeneratorStatusProvider? readSignalGeneratorStatus,
@@ -167,6 +170,8 @@ class FrontendAgent {
       searchToolCalls: searchToolCalls,
       maxToolCalls: maxToolCalls,
       tools: tools,
+      readLabNote: readLabNote,
+      appendLabNote: appendLabNote,
     );
   }
 
@@ -182,9 +187,15 @@ class FrontendAgent {
     required this.searchToolCalls,
     required this.maxToolCalls,
     required List<Tool>? tools,
+    required LabNoteReader? readLabNote,
+    required LabNoteAppendProvider? appendLabNote,
   }) : _instrumentAgent = instrumentAgent,
        _instrumentDeviceContext = instrumentDeviceContext,
        _ownsSystemPrompt = systemPrompt == null {
+    _labNotesPrompt = buildLabNoteToolPrompt(
+      canRead: readLabNote != null,
+      canAppend: appendLabNote != null,
+    );
     _frontendAgent = Agent(
       model,
       displayName: 'FrontendAgent',
@@ -202,6 +213,16 @@ class FrontendAgent {
           agentName: 'FrontendAgent',
         ),
         ...?tools,
+        if (readLabNote != null)
+          createReadLabNoteTool(
+            readNote: readLabNote,
+            agentName: 'FrontendAgent',
+          ),
+        if (appendLabNote != null)
+          createAppendLabNoteTool(
+            appendNote: appendLabNote,
+            agentName: 'FrontendAgent',
+          ),
       ],
     );
     if (systemPrompt != null) {
@@ -216,6 +237,9 @@ class FrontendAgent {
   /// caller via [FrontendAgent.new]'s `systemPrompt`.
   final bool _ownsSystemPrompt;
 
+  /// Lab-note tool instructions appended to the generated system prompt.
+  late final String _labNotesPrompt;
+
   /// Model designation of the instrument the agent is working with (e.g.
   /// `SDS1202X-E`), or null when no instrument is connected.
   String? _instrumentModel;
@@ -225,9 +249,12 @@ class FrontendAgent {
   /// Does nothing when the caller supplied their own prompt.
   void _applySystemPrompt() {
     if (!_ownsSystemPrompt) return;
-    final prompt = buildFrontendAgentSystemPrompt(
+    final basePrompt = buildFrontendAgentSystemPrompt(
       instrumentModel: _instrumentModel,
     );
+    final prompt = _labNotesPrompt.isEmpty
+        ? basePrompt
+        : '$basePrompt\n\n$_labNotesPrompt';
     if (_history.isEmpty) {
       _history.add(ChatMessage.system(prompt));
     } else {

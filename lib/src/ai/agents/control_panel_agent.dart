@@ -2,6 +2,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../devices/device_agent_context.dart';
 import '../tools/date_time_tool.dart';
+import '../tools/lab_note_tool.dart';
 import '../tools/macro_tools.dart';
 import '../tools/scpi_agent_tool.dart';
 import '../tools/search_agent_tool.dart';
@@ -57,6 +58,8 @@ class ControlPanelAgent {
     DeviceAgentContext? instrumentDeviceContext,
     MacroOscilloscopeStatusReader? readOscilloscopeStatus,
     ScpiCommandCallback? onCommandSent,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     String knowledgebasePath = defaultKnowledgebasePath,
     int instrumentToolCalls = defaultInstrumentToolCalls,
     int searchToolCalls = defaultSearchToolCalls,
@@ -85,7 +88,24 @@ class ControlPanelAgent {
         agentName: 'ControlPanelAgent',
       ),
       createDateTimeTool(agentName: 'ControlPanelAgent'),
+      if (readLabNote != null)
+        createReadLabNoteTool(
+          readNote: readLabNote,
+          agentName: 'ControlPanelAgent',
+        ),
+      if (appendLabNote != null)
+        createAppendLabNoteTool(
+          appendNote: appendLabNote,
+          agentName: 'ControlPanelAgent',
+        ),
     ];
+    final systemPrompt = [
+      controlPanelAgentSystemPrompt,
+      buildLabNoteToolPrompt(
+        canRead: readLabNote != null,
+        canAppend: appendLabNote != null,
+      ),
+    ].where((section) => section.isNotEmpty).join('\n\n');
     final agent = Agent(
       model,
       displayName: 'ControlPanelAgent',
@@ -93,10 +113,7 @@ class ControlPanelAgent {
       tools: tools,
     );
     return ControlPanelAgent._(
-      chat: BufferedAgentChat(
-        agent: agent,
-        systemPrompt: controlPanelAgentSystemPrompt,
-      ),
+      chat: BufferedAgentChat(agent: agent, systemPrompt: systemPrompt),
       instrumentAgent: instrumentAgent,
       searchAgent: searchAgent,
       tools: tools,

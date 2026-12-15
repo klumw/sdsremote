@@ -11,6 +11,7 @@ import 'input_history.dart';
 import 'measurement_form.dart';
 import 'tools/analyzer_data_tool.dart';
 import 'tools/analyzer_measure_tool.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/trigger_settings_tool.dart';
 import 'tools/vxi11_tool.dart';
@@ -67,6 +68,8 @@ class DigitalPanelChatController extends ChangeNotifier {
   TriggerSettingsReader? _triggerRead;
   TriggerSettingsWriter? _triggerWrite;
   SharedInstrumentProvider? _sharedInstrument;
+  LabNoteReader? _readLabNote;
+  LabNoteAppendProvider? _appendLabNote;
 
   /// Markdown of `assets/manuals/sds_manual.md` for the `help_agent` tool.
   String? _helpManual;
@@ -158,6 +161,19 @@ class DigitalPanelChatController extends ChangeNotifier {
   /// be registered before or after [configure].
   void attachCommandListener(ScpiCommandCallback onCommandSent) {
     _onCommandSent = onCommandSent;
+  }
+
+  /// Registers the lab-note reader and append provider.
+  ///
+  /// The callbacks read the live Lab Notes editor state, so the agent's
+  /// `read_lab_note` and `append_lab_note` tools always see the current note.
+  /// Register them before [configure] so the tools are included in the agent.
+  void attachLabNotes({
+    required LabNoteReader read,
+    required LabNoteAppendProvider append,
+  }) {
+    _readLabNote = read;
+    _appendLabNote = append;
   }
 
   /// Supplies the manual markdown for the `help_agent` tool.
@@ -263,6 +279,8 @@ class DigitalPanelChatController extends ChangeNotifier {
       requestUserChoice: _choicePrompt.requestChoice,
       sharedInstrument: _sharedInstrument,
       helpManual: _helpManual,
+      readLabNote: _readLabNote,
+      appendLabNote: _appendLabNote,
     );
     _service = service;
     notifyListeners();

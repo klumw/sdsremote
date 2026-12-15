@@ -16,6 +16,7 @@ import '../signal_generator/arbitrary_waveform_controller.dart';
 import '../signal_generator/siggen_window_client.dart';
 import '../signal_generator/siggen_window_controller.dart';
 import '../signal_generator/siggen_window_protocol.dart';
+import '../waveform/lab_note_bridge.dart';
 import 'arbitrary_waveform_chat_panel.dart';
 import 'arbitrary_waveform_preview.dart';
 
@@ -23,6 +24,7 @@ Future<void> showArbitraryWaveformDialog(
   BuildContext context, {
   required SignalGeneratorPanelController panelController,
   required SigGenWindowClient client,
+  LabNoteBridgeClient? labNoteBridge,
 }) {
   return showDialog<void>(
     context: context,
@@ -30,6 +32,7 @@ Future<void> showArbitraryWaveformDialog(
     builder: (context) => ArbitraryWaveformDialog(
       panelController: panelController,
       client: client,
+      labNoteBridge: labNoteBridge,
     ),
   );
 }
@@ -39,10 +42,12 @@ class ArbitraryWaveformDialog extends StatefulWidget {
     super.key,
     required this.panelController,
     required this.client,
+    this.labNoteBridge,
   });
 
   final SignalGeneratorPanelController panelController;
   final SigGenWindowClient client;
+  final LabNoteBridgeClient? labNoteBridge;
 
   @override
   State<ArbitraryWaveformDialog> createState() =>
@@ -156,11 +161,14 @@ class _ArbitraryWaveformDialogState extends State<ArbitraryWaveformDialog>
     if (enabled != _aiEnabled) {
       _setAiEnabled(enabled);
     }
+    final bridge = widget.labNoteBridge;
     _chat.configure(
       settings,
       readContext: _buildContext,
       preview: _arb.previewDesign,
       apply: (request) => _arb.uploadDesign(request, updateEditorState: false),
+      readLabNote: bridge?.readNote,
+      appendLabNote: bridge?.appendNote,
     );
   }
 

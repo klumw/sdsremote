@@ -8,6 +8,7 @@ import 'ai_settings.dart';
 import 'capture_command.dart';
 import 'control_panel_ai_service.dart';
 import 'input_history.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/vxi11_tool.dart';
 
@@ -46,6 +47,8 @@ class ControlPanelChatController extends ChangeNotifier {
   MacroOscilloscopeStatusReader? _readOscilloscopeStatus;
   ScpiCommandCallback? _onCommandSent;
   ScreenshotRefreshCallback? _refreshScreenshot;
+  LabNoteReader? _readLabNote;
+  LabNoteAppendProvider? _appendLabNote;
 
   /// Whether the agent has handled at least one request in the current
   /// session.
@@ -114,6 +117,19 @@ class ControlPanelChatController extends ChangeNotifier {
   /// [configure].
   void attachScreenshotRefresh(ScreenshotRefreshCallback refreshScreenshot) {
     _refreshScreenshot = refreshScreenshot;
+  }
+
+  /// Registers the lab-note reader and append provider.
+  ///
+  /// The callbacks read the live Lab Notes editor state, so the agent's
+  /// `read_lab_note` and `append_lab_note` tools always see the current note.
+  /// Register them before [configure] so the tools are included in the agent.
+  void attachLabNotes({
+    required LabNoteReader read,
+    required LabNoteAppendProvider append,
+  }) {
+    _readLabNote = read;
+    _appendLabNote = append;
   }
 
   /// Cancels an in-flight response without changing the transcript.
@@ -189,6 +205,8 @@ class ControlPanelChatController extends ChangeNotifier {
       onCommandSent: (command, operation) {
         _onCommandSent?.call(command, operation);
       },
+      readLabNote: _readLabNote,
+      appendLabNote: _appendLabNote,
     );
     _service = service;
     notifyListeners();

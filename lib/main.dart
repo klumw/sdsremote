@@ -25,6 +25,7 @@ import 'src/signal_generator/siggen_window_protocol.dart';
 import 'src/widgets/calculator_window.dart';
 import 'src/widgets/home_page.dart';
 import 'src/widgets/signal_generator_window.dart';
+import 'src/waveform/lab_note_bridge.dart';
 
 // ===========================================================================
 // Application Entry Point
@@ -230,6 +231,7 @@ Future<void> _runSignalGeneratorWindow() async {
   runApp(
     SignalGeneratorWindowApp(
       client: client,
+      labNoteBridge: const LabNoteBridgeClient(),
       onReady: () => unawaited(showWindow()),
     ),
   );
@@ -337,6 +339,7 @@ Future<void> _runCalculatorWindow(String windowArguments) async {
   runApp(
     CalculatorWindowApp(
       controller: controller,
+      labNoteBridge: const LabNoteBridgeClient(),
       onReady: () => unawaited(showWindow()),
     ),
   );

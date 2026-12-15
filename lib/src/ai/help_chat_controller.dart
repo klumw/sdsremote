@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'ai_settings.dart';
 import 'help_ai_service.dart';
 import 'input_history.dart';
+import 'tools/lab_note_tool.dart';
 
 /// Owns the help window's AI conversation.
 ///
@@ -29,6 +30,8 @@ class HelpChatController extends ChangeNotifier {
   HelpAiService? _service;
   AiSettings? _settings;
   String _manual = '';
+  LabNoteReader? _readLabNote;
+  LabNoteAppendProvider? _appendLabNote;
 
   bool _isOpen = false;
   bool _isChatting = false;
@@ -81,7 +84,12 @@ class HelpChatController extends ChangeNotifier {
   /// including its conversation history. Passing null or an unconfigured
   /// value closes the chat and disposes the agent; the transcript is retained
   /// so it is still there when the AI is configured again.
-  void configure(AiSettings? settings, {required String manual}) {
+  void configure(
+    AiSettings? settings, {
+    required String manual,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
+  }) {
     if (_disposed) return;
     final configured = settings != null && settings.isConfigured;
 
@@ -90,6 +98,8 @@ class HelpChatController extends ChangeNotifier {
       _cancelActiveRequest();
       _settings = null;
       _manual = '';
+      _readLabNote = null;
+      _appendLabNote = null;
       _generation++;
       _isChatting = false;
       _isOpen = false;
@@ -99,13 +109,19 @@ class HelpChatController extends ChangeNotifier {
       return;
     }
 
-    if (_settings == settings && _manual == manual && _service != null) {
+    if (_settings == settings &&
+        _manual == manual &&
+        _readLabNote == readLabNote &&
+        _appendLabNote == appendLabNote &&
+        _service != null) {
       return;
     }
 
     _cancelActiveRequest();
     _settings = settings;
     _manual = manual;
+    _readLabNote = readLabNote;
+    _appendLabNote = appendLabNote;
     _generation++;
     _isChatting = false;
     _service?.dispose();
@@ -116,6 +132,8 @@ class HelpChatController extends ChangeNotifier {
       apiToken: settings.apiToken,
       model: settings.model,
       manual: manual,
+      readLabNote: readLabNote,
+      appendLabNote: appendLabNote,
     );
     _service = service;
     notifyListeners();

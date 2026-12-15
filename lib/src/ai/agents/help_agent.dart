@@ -5,6 +5,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../help/help_sections.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/help_tools.dart';
+import '../tools/lab_note_tool.dart';
 import 'systemprompts.dart';
 
 /// User-facing agent of the help window.
@@ -38,6 +39,8 @@ class HelpAgent {
     String model = 'deepseek:deepseek-flash',
     required String manual,
     HelpLogReader? readLog,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
   }) : _agent = Agent(
          model,
          displayName: 'HelpAgent',
@@ -45,13 +48,28 @@ class HelpAgent {
          tools: [
            createReadLogFileTool(readLog: readLog, agentName: 'HelpAgent'),
            createDateTimeTool(agentName: 'HelpAgent'),
+           if (readLabNote != null)
+             createReadLabNoteTool(
+               readNote: readLabNote,
+               agentName: 'HelpAgent',
+             ),
+           if (appendLabNote != null)
+             createAppendLabNoteTool(
+               appendNote: appendLabNote,
+               agentName: 'HelpAgent',
+             ),
          ],
        ) {
+    final basePrompt = helpAgentSystemPrompt(
+      manual: manual,
+      sections: extractHelpSections(manual),
+    );
+    final labNotesPrompt = buildLabNoteToolPrompt(
+      canRead: readLabNote != null,
+      canAppend: appendLabNote != null,
+    );
     _systemMessage = ChatMessage.system(
-      helpAgentSystemPrompt(
-        manual: manual,
-        sections: extractHelpSections(manual),
-      ),
+      labNotesPrompt.isEmpty ? basePrompt : '$basePrompt\n\n$labNotesPrompt',
     );
     _history = [_systemMessage];
   }

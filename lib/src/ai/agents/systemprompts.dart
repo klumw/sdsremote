@@ -9,6 +9,52 @@ import 'dart:convert';
 import '../../help/help_sections.dart';
 import '../../waveform/analysis/specification_models.dart';
 
+/// Builds the tool instructions for the shared lab-note tools.
+///
+/// Frontend agents append this section to their system prompt when the
+/// lab-note callbacks are configured. [canRead] and [canAppend] mirror the
+/// registered tools so the prompt never describes a tool the agent lacks.
+String buildLabNoteToolPrompt({bool canRead = true, bool canAppend = true}) {
+  if (!canRead && !canAppend) return '';
+  final buffer = StringBuffer()
+    ..writeln('## LAB NOTES')
+    ..writeln(
+      '- A lab note is the free-form Markdown note of the current measurement, '
+      'shown in the Lab Notes editor in the top bar and included in the PDF '
+      'report. It exists after the user loads a saved note or creates a new '
+      'one in the Lab Notes editor.',
+    );
+  if (canRead) {
+    buffer.writeln(
+      '- read_lab_note — returns the lab note currently loaded or created in '
+      'the Lab Notes editor: its file base name and the complete Markdown '
+      'text. Call it when the user asks what the current note says, asks you '
+      'to summarize, quote or build on its content, or before appending to '
+      'it. It returns an error when no note exists; never invent note content.',
+    );
+  }
+  if (canAppend) {
+    buffer.writeln(
+      '- append_lab_note — appends Markdown text to the current lab note. Call '
+      'it only when the user explicitly asks to add, append or record '
+      'something in the note. Keep the addition concise, factual and in '
+      'Markdown; use only values from the chat or from tool results. The '
+      'existing text is kept and the addition starts on a new paragraph. '
+      "Confirm the addition only after the tool reports success; saving the "
+      "note to a file remains the user's action in the Lab Notes editor. "
+      'Never claim an addition that the tool did not confirm.',
+    );
+  }
+  if (canRead && canAppend) {
+    buffer.writeln(
+      '- Both lab-note tools return an error when no note exists; then ask '
+      'the user to open Lab Notes, create or load a note and close the '
+      'editor. Do not invent note content.',
+    );
+  }
+  return buffer.toString().trimRight();
+}
+
 /// Default system prompt for the frontend agent.
 ///
 /// The frontend agent is the primary user-facing agent that coordinates
@@ -628,7 +674,7 @@ You help the user create and change macro files (.m) that automate the oscillosc
 You work directly on the macro that is currently open in the editor.
 
 ## ACCESS TO THE CURRENT MACRO
-You have twelve tools:
+You have the following tools:
 - read_macro — returns the complete editor content, its line count, and the file name (when saved). Call it before every change and whenever you need the current state.
 - write_macro — replaces the COMPLETE editor content with the "content" argument. The editor updates immediately and the file is marked as modified. It returns whether the write was applied, the line count, and lint errors in the new content.
 - validate_macro — parses and lints macro source. It checks the current editor content when "content" is omitted, or a candidate version when "content" is supplied. Returns syntax and semantic errors with 1-based line numbers.

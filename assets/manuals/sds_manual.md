@@ -439,7 +439,8 @@ For every other provider, use the exact model identifier from that provider's cu
 Click the **AI Chat** button in the top toolbar to open or close the chat interface. The chat replaces the main content area ([Control Panel](#10-control-panel), Waveform, etc.) while open.  
 Your conversation history is preserved while the panel remains open; closing and reopening the chat clears the history. The trash button in the chat header clears the transcript and the AI session, so the next question starts without the previous turns.
 
-The [Help panel](#23-help-panel), the [Control Panel](#1010-ai-assistant), [Acquire Waveform](#814-ai-assistant-experimental), the [Digital Panel](#97-digital-panel-ai-assistant), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#128-ai-assistant) have their own AI assistants that work directly in those views without replacing them.
+The [Help panel](#23-help-panel), the [Control Panel](#1010-ai-assistant), [Acquire Waveform](#814-ai-assistant-experimental), the [Digital Panel](#97-digital-panel-ai-assistant), [Macro Editor](#77-ai-assistant) and [Engineering Calculator](#128-ai-assistant) have their own AI assistants that work directly in those views without replacing them.  
+Every AI assistant can read the current lab note and append text to it on request; see [Lab notes](#lab-notes).
 
 #### Interface Layout
 
@@ -1811,7 +1812,7 @@ measurement. It shows a note icon and a microphone icon in one frame.
 * **Unsaved note on exit** — If the app is closed while the note contains text that was not saved to a file, the  
   unsaved-changes dialog lists it together with an unsaved macro. **Save** writes the note before closing,  
   **Exit without saving** closes the app and discards it, **Cancel** keeps the app open.
-* **AI assistant** — Once a note is loaded or created, ask the Waveform AI to read it, summarize it or add a passage.
+* **AI assistant** — Once a note is loaded or created, ask any AI assistant to read it, summarize it or add a passage.
   Additions are appended to the note text; save the note afterwards to write them to the file.
 
 The note belongs to the current measurement and is written into the [PDF report](#87-saving-waveform-data) when the report

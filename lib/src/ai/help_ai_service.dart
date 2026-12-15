@@ -5,6 +5,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../core/logger.dart';
 import 'agents/help_agent.dart';
 import 'token_usage_tracker.dart';
+import 'tools/lab_note_tool.dart';
 
 /// Service that wraps a [HelpAgent] and provides the streaming chat interface
 /// for the help window's AI assistant.
@@ -34,6 +35,8 @@ class HelpAiService {
     required String apiToken,
     required String model,
     required String manual,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
   }) {
     if (_isDisposed) return;
 
@@ -55,7 +58,12 @@ class HelpAiService {
     Agent.environment[apiKey] = apiToken;
 
     try {
-      _agent = HelpAgent(model: model, manual: manual);
+      _agent = HelpAgent(
+        model: model,
+        manual: manual,
+        readLabNote: readLabNote,
+        appendLabNote: appendLabNote,
+      );
       logger.debug('SUCCESS: HelpAgent created, agent=${_agent != null}');
     } catch (e) {
       logger.error('FAILURE: HelpAgent constructor threw: $e');

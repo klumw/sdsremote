@@ -13,16 +13,21 @@ import '../app/app_theme.dart';
 import '../core/logger.dart';
 import '../signal_generator/siggen_window_client.dart';
 import '../signal_generator/siggen_window_controller.dart';
+import '../waveform/lab_note_bridge.dart';
 import 'signal_generator_panel.dart';
 
 class SignalGeneratorWindowApp extends StatefulWidget {
   const SignalGeneratorWindowApp({
     super.key,
     required this.client,
+    this.labNoteBridge,
     this.onReady,
   });
 
   final SigGenWindowClient client;
+
+  /// Optional bridge to the main window's lab note for the AI assistant.
+  final LabNoteBridgeClient? labNoteBridge;
 
   /// Called after the first complete frame (with the initial snapshot) has
   /// been painted. The OS window is shown only then.
@@ -99,7 +104,10 @@ class _SignalGeneratorWindowAppState extends State<SignalGeneratorWindowApp>
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: AppColors.scaffoldBackground,
       ),
-      home: SignalGeneratorPanel(controller: _controller),
+      home: SignalGeneratorPanel(
+        controller: _controller,
+        labNoteBridge: widget.labNoteBridge,
+      ),
     );
   }
 }

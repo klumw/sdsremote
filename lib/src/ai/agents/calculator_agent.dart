@@ -5,6 +5,7 @@ import '../../calculator/calc_session.dart';
 import '../../calculator/calculator_service.dart';
 import '../tools/calculator_context_tool.dart';
 import '../tools/calculator_tool.dart';
+import '../tools/lab_note_tool.dart';
 import '../tools/math_tool.dart';
 import 'systemprompts.dart';
 
@@ -48,34 +49,56 @@ class CalculatorAgent {
   static const int defaultMaxToolCalls = 8;
   static const int _maxHistoryMessages = 12;
 
-  final Agent _agent;
-  List<ChatMessage> _history;
+  late final Agent _agent;
+  late final String _systemPrompt;
+  late List<ChatMessage> _history;
 
   CalculatorAgent({
     String model = 'deepseek:deepseek-flash',
     required CalculatorAgentContext context,
     required CalculatorService calculator,
     int? Function(Map<String, dynamic> result)? onToolResult,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
     int maxToolCalls = defaultMaxToolCalls,
-  }) : _agent = Agent(
-         model,
-         displayName: 'CalculatorAgent',
-         agentKey: 'calculator_agent',
-         maxToolCalls: maxToolCalls,
-         tools: [
-           createCalculatorTool(
-             agentName: 'CalculatorAgent',
-             service: calculator,
-             onResult: onToolResult,
-           ),
-           createMathTool(agentName: 'CalculatorAgent'),
-           createCalculatorContextTool(
-             agentName: 'CalculatorAgent',
-             readContext: context.toToolMap,
-           ),
-         ],
-       ),
-       _history = [ChatMessage.system(calculatorAgentSystemPrompt)];
+  }) {
+    _systemPrompt = [
+      calculatorAgentSystemPrompt,
+      buildLabNoteToolPrompt(
+        canRead: readLabNote != null,
+        canAppend: appendLabNote != null,
+      ),
+    ].where((section) => section.isNotEmpty).join('\n\n');
+    _agent = Agent(
+      model,
+      displayName: 'CalculatorAgent',
+      agentKey: 'calculator_agent',
+      maxToolCalls: maxToolCalls,
+      tools: [
+        createCalculatorTool(
+          agentName: 'CalculatorAgent',
+          service: calculator,
+          onResult: onToolResult,
+        ),
+        createMathTool(agentName: 'CalculatorAgent'),
+        createCalculatorContextTool(
+          agentName: 'CalculatorAgent',
+          readContext: context.toToolMap,
+        ),
+        if (readLabNote != null)
+          createReadLabNoteTool(
+            readNote: readLabNote,
+            agentName: 'CalculatorAgent',
+          ),
+        if (appendLabNote != null)
+          createAppendLabNoteTool(
+            appendNote: appendLabNote,
+            agentName: 'CalculatorAgent',
+          ),
+      ],
+    );
+    _history = [ChatMessage.system(_systemPrompt)];
+  }
 
   String get displayName => _agent.displayName;
 
@@ -146,6 +169,6 @@ class CalculatorAgent {
   }
 
   void clearHistory() {
-    _history = [ChatMessage.system(calculatorAgentSystemPrompt)];
+    _history = [ChatMessage.system(_systemPrompt)];
   }
 }

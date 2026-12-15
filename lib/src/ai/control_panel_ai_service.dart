@@ -6,6 +6,7 @@ import '../core/logger.dart';
 import '../devices/device_agent_context.dart';
 import 'agents/control_panel_agent.dart';
 import 'token_usage_tracker.dart';
+import 'tools/lab_note_tool.dart';
 import 'tools/macro_tools.dart';
 import 'tools/vxi11_tool.dart';
 
@@ -42,6 +43,8 @@ class ControlPanelAiService {
     DeviceAgentContext? instrumentDeviceContext,
     MacroOscilloscopeStatusReader? readOscilloscopeStatus,
     ScpiCommandCallback? onCommandSent,
+    LabNoteReader? readLabNote,
+    LabNoteAppendProvider? appendLabNote,
   }) {
     if (_isDisposed) return;
 
@@ -67,6 +70,8 @@ class ControlPanelAiService {
         instrumentDeviceContext: instrumentDeviceContext,
         readOscilloscopeStatus: readOscilloscopeStatus,
         onCommandSent: onCommandSent,
+        readLabNote: readLabNote,
+        appendLabNote: appendLabNote,
       );
       logger.debug(
         'SUCCESS: ControlPanelAgent created, agent=${_agent != null}',
