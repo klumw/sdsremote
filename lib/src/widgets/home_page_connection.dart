@@ -154,30 +154,16 @@ extension _HomeConnection on _OsciHomePageState {
 
   Future<void> _updateWindowTitle() async {
     try {
-      // Use the cached instrument to avoid creating a separate USB connection
-      // that would fight with the kernel driver detach/attach cycle.
-      final instr = _instrument ?? await _getInstrument();
-      if (instr == null) {
+      // DeviceService reads *IDN? and CHS? on the shared instrument, so the
+      // MCP device-info service sees the same identity as the window title.
+      final identity = await _runtime.device.refreshIdentity();
+      if (identity == null) {
         _setFallbackWindowTitle();
         return;
       }
-      final idn = (await instr.queryString('*IDN?')).trim();
-      final parts = idn.split(',');
-      final name = parts.length >= 2
-          ? '${parts[0].trim()} ${parts[1].trim()}'
-          : idn;
-      // The model designation alone ("SDS1202X-E") is what identifies the
-      // instrument in the knowledge base. The vendor prefix of the display
-      // name is not part of the model and does not appear in the knowledge
-      // base text, so it must not be used for searching.
-      final model = parts.length >= 2 ? parts[1].trim() : idn;
-      // The fourth field carries the firmware version, e.g. `8.1.6.1.37R17`.
-      // The start page warns when it is older than the supported minimum.
-      final firmwareVersion = parts.length >= 4 ? parts[3].trim() : null;
-      final firmwareCompatibility = checkFirmwareCompatibility(
-        model: model,
-        firmwareVersion: firmwareVersion,
-      );
+      final name = identity.displayName;
+      final model = identity.model;
+      final firmwareCompatibility = identity.firmwareCompatibility;
       if (firmwareCompatibility != null && firmwareCompatibility.isOutdated) {
         AppLogger().warning(
           'Outdated oscilloscope firmware: '
@@ -188,14 +174,6 @@ extension _HomeConnection on _OsciHomePageState {
       if (unsupportedWarning != null) {
         AppLogger().warning('Unsupported oscilloscope: $unsupportedWarning');
       }
-      // The instrument reports its available channels directly; fall back to
-      // the model number when the query is unavailable.
-      int? chsChannels;
-      try {
-        chsChannels = channelCountFromChs(await instr.queryString('CHS?'));
-      } catch (e) {
-        AppLogger().warning('CHS? query failed, using model number: $e');
-      }
       if (mounted) {
         final bool modelChanged = _deviceModel != model;
         _setState(() {
@@ -203,7 +181,7 @@ extension _HomeConnection on _OsciHomePageState {
           _deviceModel = model;
           _firmwareCompatibility = firmwareCompatibility;
           _sdsDeviceContext = _sdsDeviceContext?.withInstrumentModel(model);
-          _numChannels = chsChannels ?? channelCountForModel(model);
+          _numChannels = identity.channelCount;
           _digitalController.setInstrumentChannelCount(_numChannels);
           if (_selectedChannel > _numChannels) _selectedChannel = 1;
           if (modelChanged) {
@@ -297,52 +275,13 @@ extension _HomeConnection on _OsciHomePageState {
     }
   }
 
-  Future<Vxi11Instrument?> _getInstrument() async {
-    if (_instrument != null) return _instrument;
-    // Join an open that is already running instead of starting a second one.
-    final inFlight = _instrumentOpenInFlight;
-    if (inFlight != null) return inFlight;
+  /// Returns the shared instrument from the application runtime.
+  ///
+  /// The runtime owns the single connection so the UI, the in-app AI tools and
+  /// the MCP server never open parallel links to the same instrument.
+  Future<Vxi11Instrument?> _getInstrument() => _runtime.device.getInstrument();
 
-    final future = _openInstrument();
-    _instrumentOpenInFlight = future;
-    try {
-      return await future;
-    } finally {
-      _instrumentOpenInFlight = null;
-    }
-  }
-
-  Future<Vxi11Instrument?> _openInstrument() async {
-    try {
-      final instr = Vxi11Instrument(_ipAddress, sourceLabel: 'getInstrument');
-      await instr.open(timeoutSeconds: 5.0);
-      _instrument = instr;
-      return _instrument;
-    } catch (e) {
-      // open() drives either transport; naming the wrong one here sends the
-      // reader hunting in the wrong layer (a USB claim failure used to be
-      // reported as a VXI-11 failure).
-      final transport = Vxi11Instrument.isUsbMode ? 'USB (USBTMC)' : 'VXI-11';
-      AppLogger().error('Failed to open $transport connection: $e');
-      _setState(() => _isOnline = false);
-      return null;
-    }
-  }
-
-  Future<void> _closeInstrument() async {
-    if (_instrument != null) {
-      final instr = _instrument!;
-      _instrument = null;
-      try {
-        // Use a tight timeout: instr.close() sends a DESTROY_LINK RPC
-        // and closes the TCP socket.  If the instrument is unresponsive
-        // this must not block application shutdown for more than 1 s.
-        await instr.close().timeout(const Duration(seconds: 1));
-      } catch (e) {
-        AppLogger().error('Error closing instrument: $e');
-      }
-    }
-  }
+  Future<void> _closeInstrument() => _runtime.device.closeInstrument();
 
   /// NOTE: In USB mode the connection is deliberately NOT released after each
   /// SCPI transaction any more.

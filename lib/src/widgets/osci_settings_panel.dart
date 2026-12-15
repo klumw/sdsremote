@@ -37,6 +37,9 @@ class SettingsPanel extends StatefulWidget {
 
   /// Opens the AI configuration dialog for provider, token, model and skills.
   final VoidCallback onOpenAiConfiguration;
+
+  /// Opens the MCP server configuration dialog when MCP is available.
+  final VoidCallback? onOpenMcpConfiguration;
   final String screenshotDestination;
   final ValueChanged<String>? onScreenshotDestinationChanged;
   final bool saveWithParams;
@@ -54,6 +57,7 @@ class SettingsPanel extends StatefulWidget {
     required this.onSignalGeneratorChanged,
     required this.onOpenShortcuts,
     required this.onOpenAiConfiguration,
+    this.onOpenMcpConfiguration,
     this.screenshotDestination = 'file',
     this.onScreenshotDestinationChanged,
     required this.saveWithParams,
@@ -351,6 +355,28 @@ class _SettingsPanelState extends State<SettingsPanel> {
                             ),
                           ],
                         ),
+                        if (widget.onOpenMcpConfiguration != null) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            key: const ValueKey(
+                              'open-mcp-configuration-button',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.cyanAccent,
+                              side: const BorderSide(color: Colors.cyanAccent),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            onPressed: widget.onOpenMcpConfiguration,
+                            icon: const Icon(Icons.hub, size: 20),
+                            label: const Text(
+                              'MCP SERVER',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         ElevatedButton(
                           style: ElevatedButton.styleFrom(

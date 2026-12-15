@@ -34,6 +34,8 @@ dependencies:
   whisper_ggml: ^2.8.1
   record: ^7.1.2
   cryptography: ^2.9.0
+  mcp_dart: ^2.4.4
+  crypto: ^3.0.8
   win32: 5.15.0
   ffi: ^2.1.4
 

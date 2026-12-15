@@ -30,6 +30,9 @@ extension _HomeSettings on _OsciHomePageState {
       },
       onOpenShortcuts: _openKeyboardShortcutsDialog,
       onOpenAiConfiguration: _openAiConfigurationDialog,
+      onOpenMcpConfiguration: _mcpManager == null
+          ? null
+          : () => showMcpConfigurationDialog(context, _mcpManager!),
       screenshotDestination: _screenshotDestination.id,
       onScreenshotDestinationChanged: (value) async {
         final destination = ScreenshotDestination.fromPreference(value);

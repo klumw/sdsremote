@@ -3987,7 +3987,133 @@ The following are not supported and return -113:
 
 ---
 
-## 18. Support and Feedback
+---
+
+## 18. MCP Server
+
+The **MCP Server** lets external AI agents and MCP-capable tools operate SDS-Remote's oscilloscope functions. The agent uses the
+same device connection, settings, captures and analysis results as the user interface. Open the [Settings](#3-settings) panel
+and click **MCP SERVER** to configure it.
+
+The server is switched off by default. SDS-Remote works normally without it, and in this version the server accepts connections
+only from the same computer.
+
+### 18.1 Configuration
+
+The **MCP Configuration** dialog contains all settings and shows the current server state:
+
+| Setting | Description |
+|:--------|:------------|
+| **MCP Server** | Switches the server on or off; the setting is saved. |
+| **Port** / **Apply port** | Local port 1024–65535 (default 47820); restarts the server. |
+| **Status** | Shows **Running**, **Stopped** or **Error** and the address. |
+| **Start** / **Stop** | Starts or stops the server and saves the matching switch state. |
+| **Transport** | Uses Streamable HTTP, the standard connection method for MCP clients. |
+| **Bind address** | Fixed to localhost (`127.0.0.1`); other computers are not allowed yet. |
+
+* If the server cannot start, the dialog shows **Error** with a message. A common cause is that another program is using the port;
+  choose a different port and click **Apply port**.
+* Closing the dialog does not stop the server. Closing the main SDS-Remote window stops it and disconnects all clients.
+* The server starts independently of the oscilloscope. Device information and status remain available while the oscilloscope is offline.
+
+### 18.2 Access Tokens
+
+Every MCP client needs an access token. Click **CREATE TOKEN** under **Authentication**, enter a label (for example the client name)
+and select at least one permission:
+
+* **Read-only** — for agents that only observe. Every valid token can read device information, status and configuration.
+* **Device control** — change channel visibility, vertical scale, channel offset, timebase and trigger settings.
+* **Acquisition** — capture waveforms or digital signals, read waveform samples and manage stored acquisitions.
+* **Analysis** — read measurements, compute spectra and decode digital protocols or analyze timing.
+
+The new token is shown once after creation. Copy it immediately into the MCP client; it cannot be displayed again.
+Tokens are stored only as salted hashes, so a lost token must be revoked and replaced with a new one.
+
+Use one token per client and grant only the permissions it needs. **Revoke** removes a token immediately and disconnects its
+active clients. The dialog lists **Connected clients** and records recent MCP activity under **Activity** without showing tokens.
+
+### 18.3 Connecting an MCP Client
+
+1. Start SDS-Remote, open [Settings](#3-settings) and click **MCP SERVER**.
+2. Switch **MCP Server** on (or click **Start**) and confirm that the status shows **Running** with an address such as
+   `http://127.0.0.1:47820/mcp`.
+3. Create an access token with the required permissions; see [18.2 Access Tokens](#182-access-tokens).
+4. In your MCP client choose **Streamable HTTP** as the connection type and enter the displayed address.
+5. Configure the token as a bearer token. In clients that ask for request headers, use the header
+   `Authorization` with the value `Bearer <your token>` (replace `<your token>` with the copied token).
+6. Some clients call this field an API key or bearer token. It must be sent as an `Authorization` header, not as a URL parameter.
+
+The client can run only on the same computer as SDS-Remote. Several clients may connect at the same time; each client keeps the
+permissions of its own token. If the port is changed while a client is connected, the server restarts and the client must reconnect
+to the new address.
+
+### 18.4 Available Capabilities
+
+The agent sees a fixed set of operations; it cannot send arbitrary commands to the oscilloscope. The operations mirror the
+corresponding functions of the user interface:
+
+| Capability | What the agent can do |
+|:-----------|:----------------------|
+| Device information | Read manufacturer, model, serial number, firmware and connection type. |
+| Device status | Read online state, active operations, sessions and recent errors. |
+| Configuration | Read channels, timebase, trigger and acquisition settings. |
+| Device control | Enable a channel; change scale, offset, timebase and trigger. |
+| Waveform capture | Capture selected analog channels and read the result in portions. |
+| Measurements | Read frequency, period, Vpp, RMS, rise/fall time and more. |
+| Spectrum | Compute an FFT; read peaks, metrics and bounded spectrum bins. |
+| Digital analyzer | Capture digital lines, decode protocols and analyze timing. |
+
+Values come from the same capture, measurement, FFT and decoding functions as the user interface, so an agent sees the same
+results as the corresponding panel. See [8. Waveform Analysis](#8-waveform-analysis) and [9. Digital Panel](#9-digital-panel)
+for the underlying displays and settings.
+
+* Digital capture and decoding require a four-channel instrument with working digital inputs and connected probes. An instrument
+  without a usable digital subsystem returns a clear “not supported” message.
+* The agent can read device information and status while offline. Reading the configuration, capturing waveforms or changing
+  settings requires an online oscilloscope.
+* Macros cannot be started, files cannot be read or written, and the signal generator cannot be controlled through MCP.
+
+### 18.5 Working with Measurement Data
+
+* Every successful waveform or digital capture receives an acquisition ID. Large sample arrays are never returned in one
+  response: the agent first receives the metadata and then reads the samples in bounded portions (at most 4096 analog samples
+  or spectrum bins per request).
+* A full-memory waveform transfer happens only when the agent explicitly asks for it; its data is still read in portions.
+* Captures are kept in memory for the latest few acquisitions only. Older records are discarded automatically, and all records
+  are lost when SDS-Remote is closed. A request for an old ID then reports that the acquisition is no longer available; capture again
+  or use the latest acquisition.
+* Measurements, spectrum results and decoded data always refer to a stored acquisition ID, so the agent can analyze the same
+  capture repeatedly without touching the instrument.
+
+### 18.6 Safe Operation and Limits
+
+* The UI and MCP share one oscilloscope connection. The agent never opens a second connection, and its changes are visible in the
+  user interface.
+* Device operations from the UI and MCP are coordinated. If a [Macro Recorder](#7-macro-recorder) playback, [Data Logger](#6-data-logger),
+  [Bode Plot](#11-bode-plot) sweep or Timelapse capture owns the instrument, MCP device operations are rejected with a busy message.
+  The running operation is not interrupted; simply try again when it has finished.
+* Write operations are checked against the instrument's limits before they are sent, and every change is read back from the
+  oscilloscope. An agent cannot bypass electrical safety limits, change arbitrary settings or read files.
+* The server listens only on the local computer. Do not expose the port or copy tokens into untrusted clients. Revoke tokens you no
+  longer use; see also [4.6 Security and Privacy](#46-security-and-privacy).
+
+### 18.7 Troubleshooting
+
+| Problem | Solution |
+|:--------|:---------|
+| Status shows **Error** | Pick another port and click **Apply port**; it may be in use. |
+| Client reports unauthorized | Token wrong, revoked or incomplete; create a new token. |
+| Client cannot connect | Use the displayed address, same computer and Streamable HTTP. |
+| Token field rejected | Use bearer token or `Authorization: Bearer <token>`, not the URL. |
+| Oscilloscope offline | Connect it in [Settings](#3-settings); status works offline. |
+| “Busy” or macro message | Wait for the macro, recording, sweep or timelapse, then retry. |
+| Digital function not supported | Need a four-channel scope with working digital mode and probes. |
+| Acquisition not found | The record was discarded or the app restarted; capture again. |
+
+Further general connection problems are covered in [15. Troubleshooting](#15-troubleshooting-non-ai) and the
+[Support and Feedback](#19-support-and-feedback) section.
+
+## 19. Support and Feedback
 
 ### Logging Directory
 
@@ -4001,7 +4127,7 @@ The log directory is at `/tmp/sds/logging/sds.log` (Linux) or `%TEMP%\sds\loggin
 
 ---
 
-## 19. License
+## 20. License
 
 This software is released under the terms and conditions of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html).
 

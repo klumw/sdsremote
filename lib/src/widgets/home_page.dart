@@ -139,6 +139,7 @@ import '../devices/profile_controller.dart';
 import '../devices/flutter_device_asset_source.dart';
 import 'ai_assistant_button.dart';
 import 'ai_configuration_dialog.dart';
+import 'mcp_configuration_dialog.dart';
 import 'osci_physical_panel.dart';
 import 'section_frame.dart';
 import 'osci_chat_window.dart';
@@ -181,6 +182,8 @@ import '../signal_generator/siggen_window_coordinator.dart';
 import '../signal_generator/siggen_window_launcher.dart';
 import 'bode_plot_panel.dart';
 import '../app/app_paths.dart';
+import '../app/scope_runtime.dart';
+import '../mcp/mcp_server_manager.dart';
 import '../macro/macro_recorder_models.dart';
 import '../macro/macro_print_controller.dart';
 import '../macro/macro_debug_controller.dart';
@@ -248,13 +251,25 @@ part 'home_page_scpi_events.dart';
 part 'home_page_cursors_zoom.dart';
 
 class OsciHomePage extends StatefulWidget {
-  const OsciHomePage({super.key, this.debugMode = false});
+  const OsciHomePage({
+    super.key,
+    this.debugMode = false,
+    this.runtime,
+    this.mcpServerManager,
+  });
 
   /// Whether the app was started with the explicit `--debug` flag.
   ///
   /// Debug-only features such as the waveform Analysis tab are hidden when
   /// this is false.
   final bool debugMode;
+
+  /// Headless application runtime shared with the MCP server. Tests and
+  /// standalone widget instances get a private runtime when omitted.
+  final ScopeRuntime? runtime;
+
+  /// MCP server lifecycle manager, present in the main engine.
+  final McpServerManager? mcpServerManager;
 
   @override
   State<OsciHomePage> createState() => _OsciHomePageState();
@@ -269,29 +284,47 @@ class _OsciHomePageState extends State<OsciHomePage>
   // State Fields
   // =========================================================================
 
-  // Connection
-  String _ipAddress = '192.168.1.100';
-  bool _isUsb = false;
-  bool _isOnline = false;
-  String? _deviceName;
+  // Application runtime shared with the MCP server.
+  late final ScopeRuntime _runtime;
+  late final bool _ownsRuntime;
+  McpServerManager? _mcpManager;
+
+  // Connection state owned by DeviceService. The UI accesses it through the
+  // historical field names so existing code and tests stay unchanged.
+  String get _ipAddress => _runtime.device.host;
+  set _ipAddress(String value) => _runtime.device.host = value;
+
+  bool get _isUsb => _runtime.device.usbMode;
+  set _isUsb(bool value) => _runtime.device.usbMode = value;
+
+  bool get _isOnline => _runtime.device.isOnline;
+  set _isOnline(bool value) => _runtime.device.setOnline(value);
+
+  String? get _deviceName => _runtime.device.deviceName;
+  set _deviceName(String? value) => _runtime.device.deviceName = value;
 
   /// Model designation reported by the device (e.g. `SDS1202X-E`), without the
   /// vendor prefix of [_deviceName]. This is what the AI searches for and what
   /// the knowledge base uses.
-  String? _deviceModel;
+  String? get _deviceModel => _runtime.device.deviceModel;
+  set _deviceModel(String? value) => _runtime.device.deviceModel = value;
 
   /// Firmware compatibility of the connected instrument.
   ///
   /// Null while the identity is unknown, for an unsupported model or when the
   /// reported firmware version cannot be parsed.
-  FirmwareCompatibility? _firmwareCompatibility;
+  FirmwareCompatibility? get _firmwareCompatibility =>
+      _runtime.device.firmwareCompatibility;
+  set _firmwareCompatibility(FirmwareCompatibility? value) =>
+      _runtime.device.firmwareCompatibility = value;
 
   /// Analog channel count of the detected instrument (2 or 4).
-  int _numChannels = 2;
+  int get _numChannels => _runtime.device.numChannels;
+  set _numChannels(int value) => _runtime.device.numChannels = value;
 
   /// Channel the shared vertical knobs act on (four-channel layout).
   int _selectedChannel = 1;
-  Vxi11Instrument? _instrument;
+  Vxi11Instrument? get _instrument => _runtime.device.instrument;
 
   // Bode Plot / JDS6600
   SignalGeneratorService? _sigGenService;
@@ -770,15 +803,6 @@ class _OsciHomePageState extends State<OsciHomePage>
 
   bool _isPinging = false;
 
-  /// Open attempt currently in progress, if any.
-  ///
-  /// Without this, two callers racing on a cold cache (e.g. the 5 s ping timer
-  /// and a user action) would both see [_instrument] == null and both try to
-  /// claim the USB interface. One wins, the other fails with
-  /// "claim interface 0 ... BUSY" — and its error path then tears down the
-  /// shared USB connection the winner is still using.
-  Future<Vxi11Instrument?>? _instrumentOpenInFlight;
-
   /// Threshold for cursor proximity detection (in relative coordinates 0.0-1.0)
   static const double _cursorHitThreshold = 0.02;
 
@@ -804,6 +828,9 @@ class _OsciHomePageState extends State<OsciHomePage>
   @override
   void initState() {
     super.initState();
+    _runtime = widget.runtime ?? ScopeRuntime();
+    _ownsRuntime = widget.runtime == null;
+    _mcpManager = widget.mcpServerManager;
     _labNoteBridgeHost = LabNoteBridgeHost(
       readNote: _labNoteForAi,
       appendNote: _appendLabNoteForAi,
@@ -816,7 +843,7 @@ class _OsciHomePageState extends State<OsciHomePage>
         ).error('Lab note bridge registration failed: $error');
       }),
     );
-    _scopeWorkerQueue = ScopeWorkerQueue();
+    _scopeWorkerQueue = _runtime.operations.queue;
     _scopeWorkerQueue.addListener(_onWorkerQueueChanged);
     _waveformHistory = WaveformHistoryController();
     _waveformHistory.addListener(_onWaveformHistoryChanged);
@@ -1013,6 +1040,8 @@ class _OsciHomePageState extends State<OsciHomePage>
     );
     _acquisitionOrchestrator = AcquisitionOrchestrator(
       queue: _scopeWorkerQueue,
+      acquisitionService: _runtime.acquisition,
+      digitalService: _runtime.digital,
       history: _waveformHistory,
       readCursorState: () => _cursorState,
       acquisition: _acquisitionController,
@@ -1161,8 +1190,11 @@ class _OsciHomePageState extends State<OsciHomePage>
     _waveformHistory.removeListener(_onWaveformHistoryChanged);
     _waveformHistory.dispose();
     _scopeWorkerQueue.removeListener(_onWorkerQueueChanged);
-    _scopeWorkerQueue.dispose();
-    _closeInstrument();
+    if (_ownsRuntime) {
+      _runtime.dispose();
+    } else {
+      unawaited(_closeInstrument());
+    }
     _sigGenDetector?.dispose();
     _sigGenDetector = null;
     final sigGen = _sigGenService;
@@ -1259,6 +1291,11 @@ class _OsciHomePageState extends State<OsciHomePage>
     closeLog.debug(
       'Child windows closed after ${closeWatch.elapsedMilliseconds} ms',
     );
+    try {
+      await _mcpManager?.stop();
+    } catch (error) {
+      closeLog.warning('Stopping the MCP server failed: $error');
+    }
 
     // Fire-and-forget the final log entry. On Windows, awaiting this
     // log call would block until the entire sequential _writeQueue

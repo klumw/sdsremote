@@ -3,7 +3,16 @@ import 'dart:async';
 import '../core/logger.dart';
 
 /// Kinds of one-shot work that drives the oscilloscope.
-enum ScopeJobKind { screenshot, waveform, digital, digitalChannels }
+enum ScopeJobKind {
+  screenshot,
+  waveform,
+  digital,
+  digitalChannels,
+  configuration,
+}
+
+/// Which part of the application requested a queued job.
+enum ScopeJobOrigin { ui, mcp, system }
 
 /// Priority of a queued job.
 ///
@@ -135,6 +144,8 @@ class ScopeWorkRequest {
     required this.run,
     this.priority = ScopeJobPriority.user,
     this.coalesceKey,
+    this.jobId,
+    this.origin = ScopeJobOrigin.ui,
   });
 
   final ScopeJobKind kind;
@@ -151,6 +162,12 @@ class ScopeWorkRequest {
   /// requests never pile up. A user request upgrades a pending background
   /// job of the same key.
   final String? coalesceKey;
+
+  /// Optional caller-supplied identifier for targeted cancellation.
+  final String? jobId;
+
+  /// Which application layer requested the job.
+  final ScopeJobOrigin origin;
 }
 
 typedef ScopeJobRunner =
@@ -437,6 +454,34 @@ class ScopeWorkerQueue {
     return true;
   }
 
+  /// Asks one specific job to stop by its [ScopeWorkRequest.jobId].
+  ///
+  /// Pending jobs are removed immediately; a running job observes the
+  /// cancellation through [ScopeJobContext.isCancelled]. Returns whether a
+  /// matching job was found.
+  bool cancelJob(String jobId) {
+    final active = _active;
+    if (active != null && active.request.jobId == jobId) {
+      if (active.cancelRequested) return true;
+      active.cancelRequested = true;
+      AppLogger(
+        agentName: 'ScopeQueue',
+        toolName: 'cancel',
+      ).log('Cancellation requested for "${active.request.label}"');
+      _notify();
+      return true;
+    }
+    final index = _pending.indexWhere((job) => job.request.jobId == jobId);
+    if (index < 0) return false;
+    final job = _pending.removeAt(index);
+    _complete(
+      job,
+      const ScopeJobResult.cancelled('Cancelled before it started.'),
+    );
+    _schedule();
+    return true;
+  }
+
   /// Shuts the queue down. Pending jobs are completed as cancelled; the
   /// running job finishes on its own and its result is delivered to the
   /// caller that started it.
@@ -508,6 +553,14 @@ class ScopeWorkerQueue {
     }
 
     if (_pending.isEmpty) return;
+    // Jobs requested by the MCP server never wait for or preempt an exclusive
+    // session; the caller gets a clear busy error instead.
+    if (_pending.first.request.origin == ScopeJobOrigin.mcp) {
+      final job = _pending.removeAt(0);
+      _complete(job, ScopeJobResult.rejected('${session.label} is active.'));
+      _schedule();
+      return;
+    }
     final job = _pending.first;
     switch (session.policy) {
       case ScopeSessionPolicy.reject:

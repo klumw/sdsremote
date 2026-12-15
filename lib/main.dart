@@ -10,6 +10,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'src/app/app_paths.dart';
 import 'src/app/app_theme.dart';
+import 'src/app/scope_runtime.dart';
+import 'src/mcp/mcp_server_manager.dart';
 import 'src/app/feature_flags.dart';
 import 'src/app/window_state.dart';
 import 'src/ai/memory/memory_controller.dart';
@@ -176,7 +178,20 @@ void main(List<String> args) async {
     ).log('Could not read window bounds: $error');
   }
 
-  runApp(OscilloscopeApp(debugMode: debugMode));
+  // Headless runtime shared by the UI and MCP. It is created in the main
+  // engine only, so the MCP server does not depend on which screen is built.
+  final runtime = ScopeRuntime();
+  await runtime.initialize();
+  final mcpManager = McpServerManager(runtime: runtime);
+  await mcpManager.initialize();
+
+  runApp(
+    OscilloscopeApp(
+      debugMode: debugMode,
+      runtime: runtime,
+      mcpServerManager: mcpManager,
+    ),
+  );
 }
 
 /// Returns the arguments of the current engine, or an empty string when the
@@ -352,10 +367,21 @@ Future<void> _runCalculatorWindow(String windowArguments) async {
 // ===========================================================================
 
 class OscilloscopeApp extends StatelessWidget {
-  const OscilloscopeApp({super.key, this.debugMode = false});
+  const OscilloscopeApp({
+    super.key,
+    this.debugMode = false,
+    this.runtime,
+    this.mcpServerManager,
+  });
 
   /// Whether the app was started with the explicit `--debug` flag.
   final bool debugMode;
+
+  /// Headless application runtime shared with the MCP server.
+  final ScopeRuntime? runtime;
+
+  /// MCP server lifecycle manager, present in the main engine.
+  final McpServerManager? mcpServerManager;
 
   @override
   Widget build(BuildContext context) {
@@ -365,7 +391,11 @@ class OscilloscopeApp extends StatelessWidget {
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: AppColors.scaffoldBackground,
       ),
-      home: OsciHomePage(debugMode: debugMode),
+      home: OsciHomePage(
+        debugMode: debugMode,
+        runtime: runtime,
+        mcpServerManager: mcpServerManager,
+      ),
     );
   }
 }

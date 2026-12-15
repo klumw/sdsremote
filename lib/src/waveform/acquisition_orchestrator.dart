@@ -8,11 +8,11 @@ import '../digital/digital_acquisition_controller.dart';
 import '../digital/digital_models.dart';
 import '../instrument/dart_vxi11.dart';
 import '../instrument/scope_worker_queue.dart';
-import '../instrument/scpi_parser.dart';
+import '../services/acquisition_service.dart';
+import '../services/digital_service.dart';
 import '../spectrum/spectrum_controller.dart';
 import 'reference_waveform_controller.dart';
 import 'measurement_gate.dart';
-import 'waveform_acquisition.dart';
 import 'waveform_acquisition_controller.dart';
 import 'waveform_history.dart';
 import 'waveform_models.dart';
@@ -32,6 +32,8 @@ import 'waveform_processing.dart';
 class AcquisitionOrchestrator {
   AcquisitionOrchestrator({
     required this.queue,
+    required this.acquisitionService,
+    required this.digitalService,
     required this.history,
     required this.readCursorState,
     required this.acquisition,
@@ -70,6 +72,12 @@ class AcquisitionOrchestrator {
 
   /// Serialises the acquisition work and owns the session coordination.
   final ScopeWorkerQueue queue;
+
+  /// Shared capture path used by both the UI and the MCP server.
+  final AcquisitionService acquisitionService;
+
+  /// Shared digital acquisition/decoding service.
+  final DigitalService digitalService;
 
   /// Bounded history of completed captures, filled after every acquisition.
   final WaveformHistoryController history;
@@ -299,8 +307,6 @@ class AcquisitionOrchestrator {
     notify();
 
     try {
-      final instr = await getInstrument();
-      final bool fourChannel = channelCount() >= 4;
       // Coarse progress updates for the transfer bar. USB reports very small
       // chunks, so throttle the UI notifications instead of rebuilding the
       // page for every 8 KB.
@@ -322,63 +328,38 @@ class AcquisitionOrchestrator {
         }
       }
 
-      context.reportProgress(message: 'Transferring the waveform');
-      final raw = await WaveformAcquisition(host()).acquire(
-        ch1: isChannelEnabled(1),
-        ch2: isChannelEnabled(2),
-        ch3: fourChannel && isChannelEnabled(3),
-        ch4: fourChannel && isChannelEnabled(4),
-        channelCount: channelCount(),
-        instr: instr,
-        fullMemory: useFullMemory,
-        onProgress: useFullMemory ? handleTransferProgress : null,
-        isCancelled: () =>
-            acquisition.waveformCancelRequested || context.isCancelled,
-      );
-      if (context.isCancelled) return const ScopeJobResult.cancelled();
-
-      String? triggerSourceChannel;
-      var triggerSourceQueried = false;
-      try {
-        final triggerResponse = await instr?.queryString('TRSE?');
-        if (triggerResponse != null) {
-          triggerSourceChannel = ScpiParser.parseTriggerSourceChannel(
-            triggerResponse,
-          );
-          triggerSourceQueried = true;
-        }
-      } catch (e) {
-        AppLogger().warning('Failed to query trigger source: $e');
-      }
-
-      context.reportProgress(message: 'Computing measurements');
-      // Run conversion on the main thread instead of via compute() because
-      // Dart's isolate serialization does not support record types
-      // ((double, double) pairs) — they get silently truncated to ~726 points
-      // instead of the full 1201 points sent by the scope (WFSU NP=1201).
-      // A full-memory record is decimated to a bounded number of display
-      // points so the painter and this conversion stay fast.
-      final result = convertRawData(
-        raw,
-        maxDisplayPoints: useFullMemory ? _fullMemoryDisplayPoints : 0,
-      );
-      // Measure the raw samples before the display decimation so rise/fall
-      // times and overshoot keep the full acquisition resolution. A full
-      // memory record is measured in a background isolate: the plain values
-      // of WaveformRawData and WaveformMeasurements are sendable, and the
-      // 14 Mpts scan would otherwise freeze the UI for about two seconds.
-      // Use compute() with a top-level callback and a request object instead
-      // of Isolate.run(): a closure here would share its context with the
-      // local progress callback, which captures the home page (and its
-      // Timers) and is therefore not sendable.
       final gate = measurementGate();
-      final measurements = useFullMemory
-          ? await compute(
-              measureRawChannelsForIsolate,
-              RawMeasurementRequest(raw: raw, gate: gate),
-            )
-          : acquisition.measureRawChannels(raw, gate: gate);
+      final capture = await acquisitionService.acquireNow(
+        context,
+        channels: [
+          if (isChannelEnabled(1)) 1,
+          if (isChannelEnabled(2)) 2,
+          if (channelCount() >= 4 && isChannelEnabled(3)) 3,
+          if (channelCount() >= 4 && isChannelEnabled(4)) 4,
+        ],
+        fullMemory: useFullMemory,
+        gate: gate,
+        isCancelled: () => acquisition.waveformCancelRequested,
+        onProgress: useFullMemory ? handleTransferProgress : null,
+      );
       if (context.isCancelled) return const ScopeJobResult.cancelled();
+
+      final raw = capture.record.raw;
+      final result = (
+        capture.ch1,
+        capture.ch2,
+        capture.ch3,
+        capture.ch4,
+        capture.params,
+      );
+      final measurements = (
+        capture.measurementsCh1,
+        capture.measurementsCh2,
+        capture.measurementsCh3,
+        capture.measurementsCh4,
+      );
+      final triggerSourceChannel = capture.record.triggerSourceChannel;
+      final triggerSourceQueried = triggerSourceChannel != null;
 
       acquisition.ch1 = result.$1;
       acquisition.ch2 = result.$2;
@@ -440,7 +421,7 @@ class AcquisitionOrchestrator {
         );
       }
       return const ScopeJobResult.completed();
-    } on WaveformAcquisitionCancelled {
+    } on AcquisitionCancelledException {
       AppLogger().warning('Waveform acquisition cancelled');
       return const ScopeJobResult.cancelled();
     } catch (e) {
@@ -473,7 +454,6 @@ class AcquisitionOrchestrator {
   /// record for the chart. The painter draws every point, so 14 Mpts per
   /// channel would freeze the UI; 200k points keep the same visual resolution
   /// as the regular transfer.
-  static const int _fullMemoryDisplayPoints = 200000;
 
   /// Queues an acquisition of all selected digital channels and switches the
   /// main view to the Digital panel.
@@ -555,14 +535,13 @@ class AcquisitionOrchestrator {
     notify();
 
     try {
-      final instr = await getInstrument();
       final String progressMessage = digitalChannelsAvailable
           ? 'Reading the digital channels'
           : 'Reading the analog channels';
       context.reportProgress(message: progressMessage);
-      final raw = await DigitalAcquisition(host()).acquire(
-        instr: instr,
-        channels: digital.channelVisible,
+      final digitalCapture = await digitalService.acquireNow(
+        context,
+        channels: digital.selectedChannels,
         analogChannels: analogSelection,
         digitalChannelsAvailable: digitalChannelsAvailable,
         isCancelled: () => context.isCancelled,
@@ -577,6 +556,7 @@ class AcquisitionOrchestrator {
           if (isMounted()) notify();
         },
       );
+      final raw = digitalCapture.raw;
       if (context.isCancelled) return const ScopeJobResult.cancelled();
       if (isMounted()) {
         digital.apply(raw, channels: selected);
@@ -585,7 +565,7 @@ class AcquisitionOrchestrator {
         notify();
       }
       return const ScopeJobResult.completed();
-    } on DigitalAcquisitionCancelled {
+    } on AcquisitionCancelledException {
       AppLogger().warning('Digital acquisition cancelled');
       return const ScopeJobResult.cancelled();
     } on DigitalUnsupportedException catch (e) {
@@ -652,10 +632,6 @@ class AcquisitionOrchestrator {
       return const ScopeJobResult.rejected('A timelapse capture is running.');
     }
 
-    final selection = List<bool>.filled(16, false);
-    for (final channel in unique) {
-      selection[channel] = true;
-    }
     // Read the analog lanes with the same frame so their time base stays
     // aligned when a digital line is switched on or off.
     final analogSelection = List<bool>.generate(
@@ -671,12 +647,12 @@ class AcquisitionOrchestrator {
     notify();
 
     try {
-      final instr = await getInstrument();
-      final raw = await DigitalAcquisition(host()).acquire(
-        instr: instr,
-        channels: selection,
+      final digitalCapture = await digitalService.acquireNow(
+        context,
+        channels: unique,
         analogChannels: analogSelection,
         digitalChannelsAvailable: instrumentHasDigitalChannels(channelCount()),
+        storeResult: false,
         isCancelled: () => context.isCancelled,
         onProgress: (done, total) {
           digital.progressDone = done;
@@ -689,6 +665,7 @@ class AcquisitionOrchestrator {
           if (isMounted()) notify();
         },
       );
+      final raw = digitalCapture.raw;
       if (context.isCancelled) return const ScopeJobResult.cancelled();
       if (isMounted()) {
         digital.apply(raw, channels: unique);
@@ -696,7 +673,7 @@ class AcquisitionOrchestrator {
         notify();
       }
       return const ScopeJobResult.completed();
-    } on DigitalAcquisitionCancelled {
+    } on AcquisitionCancelledException {
       AppLogger().warning('Digital channel acquisition cancelled');
       return const ScopeJobResult.cancelled();
     } on DigitalUnsupportedException catch (e) {
