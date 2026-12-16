@@ -11,11 +11,13 @@ import 'section_frame.dart';
 import '../ai/ai_settings.dart';
 import '../ai/control_panel_chat_controller.dart';
 import '../app/app_config.dart' show KnobId, autoSetupButtonLabel;
+import '../app/pdf_report_store.dart';
 import '../app/screen_settings.dart';
 import '../devices/device_agent_context.dart';
 import '../timelapse/timelapse_playback_controller.dart';
 import '../voice/voice_input_service.dart';
 import 'control_panel_chat_overlay.dart';
+import 'report_viewer_button.dart';
 import 'timelapse_player_overlay.dart';
 
 /// A widget that renders a physical oscilloscope control panel overlay
@@ -661,10 +663,25 @@ class PhysicalControlPanel extends StatelessWidget {
                           ),
                         ),
                       ),
-                    // Keep the AI assistant reachable while the controls are covered
-                    // by the OFFLINE overlay.
-                    if (!isOnline && chatController != null)
-                      Positioned(top: 12, right: 12, child: _buildAiButton()),
+                    // Keep the report viewer and AI assistant reachable while
+                    // the controls are covered by the OFFLINE overlay.
+                    if (!isOnline)
+                      Positioned(
+                        top: 12,
+                        right: 12,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const ReportViewerButton(
+                              category: PdfReportCategory.screenshot,
+                            ),
+                            if (chatController != null) ...[
+                              const SizedBox(width: 8),
+                              _buildAiButton(),
+                            ],
+                          ],
+                        ),
+                      ),
                     if (chatController != null)
                       Positioned.fill(
                         child: ControlPanelChatOverlay(
@@ -678,12 +695,21 @@ class PhysicalControlPanel extends StatelessWidget {
                   ],
                 ),
               ),
-              // The AI assistant floats above the bordered button
-              // panel, at the top right of the panel area.
+              // The report viewer and AI assistant float above the bordered
+              // button panel, at the top right of the panel area.
               if (isOnline)
                 LayoutId(
                   id: _PhysicalPanelSlot.aiButton,
-                  child: _buildAiButton(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const ReportViewerButton(
+                        category: PdfReportCategory.screenshot,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildAiButton(),
+                    ],
+                  ),
                 ),
             ],
           ),

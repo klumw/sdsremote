@@ -20,6 +20,8 @@ import 'data_logger_plot.dart';
 import 'data_logger_dialog.dart';
 import 'section_frame.dart';
 import 'zoom_section.dart';
+import 'report_viewer_button.dart';
+import '../app/pdf_report_store.dart';
 import '../instrument/dart_vxi11.dart';
 
 /// Accent color for the Gain (dB) measurement, matching the plot line color.
@@ -1843,6 +1845,8 @@ class _DataLoggerPanelState extends State<DataLoggerPanel>
           ),
           Row(
             children: [
+              const SizedBox(width: 8),
+              const ReportViewerButton(category: PdfReportCategory.logger),
               const SizedBox(width: 8),
               IconButton(
                 icon: const Icon(Icons.close, color: Colors.white70, size: 20),

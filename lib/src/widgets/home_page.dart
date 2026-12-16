@@ -179,6 +179,7 @@ import '../signal_generator/siggen_window_coordinator.dart';
 import '../signal_generator/siggen_window_launcher.dart';
 import 'bode_plot_panel.dart';
 import '../app/app_paths.dart';
+import '../app/pdf_report_store.dart';
 import '../app/scope_runtime.dart';
 import '../mcp/mcp_server_manager.dart';
 import '../macro/macro_recorder_models.dart';

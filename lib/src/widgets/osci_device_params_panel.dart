@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/pdf_report_store.dart';
 import '../waveform/waveform_compare.dart';
 import '../waveform/waveform_models.dart';
 import '../waveform/histogram.dart';
@@ -9,6 +10,7 @@ import 'section_frame.dart';
 import 'section_action_row.dart';
 import 'trigger_controls.dart';
 import 'zoom_section.dart';
+import 'report_viewer_button.dart';
 
 /// A panel that displays oscilloscope device parameters (timebase, V/div, etc.).
 class DeviceParametersPanel extends StatefulWidget {
@@ -233,12 +235,16 @@ class _DeviceParametersPanelState extends State<DeviceParametersPanel> {
                     ),
                   ),
                 ),
-                if (widget.onOpenAi != null)
+                const SizedBox(width: 8),
+                const ReportViewerButton(category: PdfReportCategory.waveform),
+                if (widget.onOpenAi != null) ...[
+                  const SizedBox(width: 8),
                   AiAssistantButton(
                     frameKey: const ValueKey('waveform-ai-button-frame'),
                     tooltip: 'Waveform AI assistant',
                     onPressed: widget.onOpenAi,
                   ),
+                ],
               ],
             ),
           ),

@@ -97,6 +97,7 @@ extension _HomeSaveExport on _OsciHomePageState {
       final dir = await AppPaths.getOrCreateDigitalReportsDir();
       final file = await AppPaths.getUniqueFilePath(dir, baseName, 'pdf');
       await file.writeAsBytes(pdfBytes);
+      PdfReportStore.notifyChanged(PdfReportCategory.digital);
       _showInfoSnackBar('Saved ${file.uri.pathSegments.last}');
     } catch (e) {
       _showErrorSnackBar('Save failed: $e');
@@ -249,6 +250,7 @@ extension _HomeSaveExport on _OsciHomePageState {
       final dir = await AppPaths.getOrCreateBodeReportsDir();
       final file = await AppPaths.getUniqueFilePath(dir, pdfBaseName, 'pdf');
       await file.writeAsBytes(pdfBytes);
+      PdfReportStore.notifyChanged(PdfReportCategory.bode);
       final pdfName = file.uri.pathSegments.last;
 
       // If "Save csv data" is enabled, also write the sweep data as CSV
@@ -344,6 +346,7 @@ extension _HomeSaveExport on _OsciHomePageState {
       final dir = await AppPaths.getOrCreateScreenshotReportsDir();
       final file = await AppPaths.getUniqueFilePath(dir, baseName, 'pdf');
       await file.writeAsBytes(pdfBytes);
+      PdfReportStore.notifyChanged(PdfReportCategory.screenshot);
       final fileName = file.uri.pathSegments.last;
       _showInfoSnackBar('Saved $fileName');
     } catch (e) {

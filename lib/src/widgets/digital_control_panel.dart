@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
+import '../app/pdf_report_store.dart';
 import '../digital/digital_models.dart';
 import '../digital/protocols/can_fd_models.dart';
 import '../digital/protocols/can_fd_protocol.dart';
@@ -19,6 +20,7 @@ import 'section_frame.dart';
 import 'section_action_row.dart';
 import 'trigger_section.dart';
 import 'zoom_section.dart';
+import 'report_viewer_button.dart';
 
 /// Right-hand control panel for the digital (MSO) view.
 ///
@@ -376,6 +378,10 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(),
+                  if (widget.digitalChannelsAvailable) ...[
+                    const SizedBox(height: 16),
+                    _buildDigitalModeSection(),
+                  ],
                   const SizedBox(height: 16),
                   _buildChannels(),
                   const SizedBox(height: 16),
@@ -439,7 +445,6 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
   }
 
   Widget _buildHeader() {
-    final switchEnabled = widget.isOnline && !widget.isAcquiring;
     return Row(
       children: [
         const Icon(Icons.stairs, size: 18, color: Colors.white70),
@@ -454,7 +459,31 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
             ),
           ),
         ),
-        if (widget.digitalChannelsAvailable)
+        const SizedBox(width: 8),
+        const ReportViewerButton(category: PdfReportCategory.digital),
+        if (widget.headerAction != null) ...[
+          const SizedBox(width: 8),
+          widget.headerAction!,
+        ],
+      ],
+    );
+  }
+
+  /// Master switch for the scope's digital mode, styled like the Bus switch.
+  Widget _buildDigitalModeSection() {
+    final switchEnabled = widget.isOnline && !widget.isAcquiring;
+    return SectionFrame(
+      title: 'Digital Mode',
+      child: Row(
+        children: [
+          const Icon(Icons.stairs, size: 16, color: Colors.white70),
+          const SizedBox(width: 6),
+          const Expanded(
+            child: Text(
+              'Show Digital',
+              style: TextStyle(color: Colors.white54, fontSize: 11),
+            ),
+          ),
           Transform.scale(
             scale: 0.7,
             child: Switch(
@@ -467,11 +496,8 @@ class _DigitalControlPanelState extends State<DigitalControlPanel> {
                   : null,
             ),
           ),
-        if (widget.headerAction != null) ...[
-          const SizedBox(width: 8),
-          widget.headerAction!,
         ],
-      ],
+      ),
     );
   }
 

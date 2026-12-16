@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
+import '../app/pdf_report_store.dart';
 import '../bode/bode_analysis.dart';
 import '../bode/bode_math.dart';
 import '../bode/bode_models.dart';
@@ -16,6 +17,7 @@ import '../signal_generator/models.dart';
 import '../signal_generator/signal_generator_service.dart';
 import 'animated_sync_icon.dart';
 import 'zoom_section.dart';
+import 'report_viewer_button.dart';
 
 final RegExp _trailingZeros = RegExp(r'0+$');
 final RegExp _trailingDot = RegExp(r'\.$');
@@ -589,6 +591,9 @@ class _BodePlotPanelState extends State<BodePlotPanel> {
           ),
           if (running)
             const AnimatedSyncIcon(size: 18, color: Colors.cyanAccent),
+          const SizedBox(width: 8),
+          const ReportViewerButton(category: PdfReportCategory.bode),
+          const SizedBox(width: 8),
           IconButton(
             onPressed: widget.onClose,
             icon: const Icon(Icons.close, color: Colors.white70),

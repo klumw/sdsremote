@@ -127,6 +127,7 @@ extension _HomeDataLogger on _OsciHomePageState {
       final dir = await AppPaths.getOrCreateLoggerReportsDir();
       final file = await AppPaths.getUniqueFilePath(dir, pdfBaseName, 'pdf');
       await file.writeAsBytes(pdfBytes);
+      PdfReportStore.notifyChanged(PdfReportCategory.logger);
       final pdfName = file.uri.pathSegments.last;
 
       // If "Save csv data" is enabled, also write data logger data as CSV

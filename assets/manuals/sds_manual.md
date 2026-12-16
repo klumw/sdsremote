@@ -162,7 +162,9 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
   * Opens configuration panel (IP and AI settings, export options, keyboard shortcuts)
 
 * **Save**  
-  * Saves the output of the active view: a PDF screenshot report (Control Panel), a PDF report (Waveform, Data Logger, Bode Plot) and CSV data where applicable (see [3.5 Export Options](#35-export-options))
+  * Saves the output of the active view: a PDF screenshot report (Control Panel), a PDF report
+    (Waveform, Digital Panel, Data Logger, Bode Plot) and CSV data where applicable
+    (see [3.5 Export Options](#35-export-options))
 
 * **Assistant microphone** (mic icon in the AI assistants)
   * The main AI Chat and the Control Panel, Waveform, Macro Recorder and Help AI Assistants each have a microphone button next to their input field.
@@ -263,6 +265,7 @@ The following table shows which files each save action writes:
 |:------------|:-----------|:---------|
 | Waveform **Save** | Always | Always |
 | Waveform AI report | Always | Never |
+| Digital Panel **Save** | Always | Never |
 | Data Logger **Save** | Always | Only when **Save CSV data** is on |
 | Bode Plot **Save** | Always | Only when **Save CSV data** is on |
 | Control Panel **Save** | Always | Never |
@@ -999,6 +1002,10 @@ The report includes:
 
 Reports are saved to the `logger/reports/` subdirectory of the application working directory.
 
+The **View Reports** icon button in the Data Logger panel header opens the saved reports of this panel, newest first.  
+Click a report to open it in your PDF viewer. Click the trash icon next to a report and confirm with **Delete** to remove it.  
+The button is disabled while no Data Logger report exists.
+
 ### 6.7 CSV Export
 
 The Data Logger writes a live CSV file to the `logger/csv/` subdirectory while it records,  
@@ -1717,6 +1724,9 @@ The per-channel vertical settings (V/div and offset) are shown on each channel c
 * **Acquisition** — **Acquire Setup** opens the popup for mode, average count, memory depth, interpolation and the **Full memory** switch; the switch enables the complete-memory transfer (see [8.1 Acquiring Waveforms](#81-acquiring-waveforms)); see [Acquisition settings](#acquisition-settings) below.
 * **Markers** — The **Markers** section places up to four named time markers in the time-domain chart; see [Named markers](#named-markers) below.
 * **Channel Setup** — opens the native channel settings for coupling, probe, bandwidth limit, invert, unit, skew and fine V/div; see [Channel settings](#channel-settings) below.
+* **View Reports** — PDF icon button in the Wave Tools header. It opens the saved waveform PDF reports, newest first;
+  the button is disabled while no waveform report exists. Click a report to open it in your PDF viewer, or click the trash
+  icon and confirm with **Delete** to remove it.
 
 #### Acquisition settings
 
@@ -1920,6 +1930,9 @@ The PDF is saved to the `waveform/reports/` subdirectory and contains:
 * The named markers with their times and deltas when any are set.
 * The Markdown lab note when one is set; see [Lab notes](#lab-notes).
 * Spectrum analysis for each acquired channel; see [8.9 Spectrum Analysis](#89-spectrum-analysis).
+
+Use the **View Reports** icon button in the Wave Tools header to list, open and delete saved waveform reports;  
+see [Wave Tools Panel](#83-wave-tools-panel) for the report list details.
 
 #### CSV Export
 
@@ -2418,9 +2431,15 @@ The header above the chart summarizes the acquisition:
 
 The sidebar contains the instrument settings, in the same order as the controls. Its controls are disabled while the scope is offline or a digital transfer is running; while a macro plays, changes are suppressed.
 
-* **Digital** — master switch for the scope's digital mode (`DI:SW`). Switching it on writes the mode, enables the locally
-  selected lines and reads a record; switching it off returns the scope to analog-only operation. The analog lanes can still
-  be refreshed while it is off. On a two-channel instrument this switch is not shown.
+The top-bar **Save** button writes a PDF report of the current digital capture to `digital/reports/`.  
+The **View Reports** icon button in the sidebar header opens the saved digital reports, newest first; the button is
+disabled while no digital report exists. Click a report to open it in your PDF viewer, or click the trash icon and
+confirm with **Delete** to remove it.
+
+* **Digital Mode** — section with the **Show Digital** switch, styled like the **Bus** switch. It is the master switch for
+  the scope's digital mode (`DI:SW`). Switching it on writes the mode, enables the locally selected lines and reads a
+  record; switching it off returns the scope to analog-only operation. The analog lanes can still be refreshed while it is
+  off. On a two-channel instrument this section is not shown.
 * **Analog Channels** — one chip for each analog channel the oscilloscope provides (CH1–CH4, or CH1–CH2 on a two-channel
   instrument), in the waveform colors. A chip shows or hides that lane in the chart; this is an application-only display
   filter, and the scope channel itself must be switched on at the oscilloscope for its lane to carry data. An orange warning
@@ -2925,6 +2944,10 @@ Press the **Save** button in the top toolbar while the Control Panel is active t
 The report contains the screenshot, the capture time, the device (name, serial number, firmware, connection), the acquisition settings (timebase, trigger delay) and the channel settings (state, coupling, bandwidth limit, probe attenuation, V/div, offset).  
 The PDF is stored in the `screenshots/reports/` subdirectory of the application working directory.
 
+The **View Reports** icon button at the top right of the Control Panel opens the saved screenshot reports, newest first.  
+Click a report to open it in your PDF viewer. Click the trash icon next to a report and confirm with **Delete** to remove it.  
+The button is disabled while no screenshot report exists and stays usable while the oscilloscope is offline.
+
 ### 10.10 AI Assistant
 
 The Control Panel has its own AI assistant. The **AI Agent** button at the bottom-left of the control sidebar — at the same height as the automatic screenshot toggle — opens a chat overlay that covers the control sidebar. The close button in the overlay header collapses it again; the conversation is kept while the Control Panel remains open. The trash button in the overlay header clears the transcript and the AI session, so the next question starts without the previous turns.
@@ -3071,6 +3094,10 @@ When valid gain points are available, the panel below the plots and the gain cha
 The **Save** action in the top toolbar captures the Bode Plot and writes a PDF report to `bode/reports/`.  
 The report contains the plot, the report name, the sweep configuration, a **Measurement Results** summary and a **Measurement Points** table with one row per measured point. Each row shows the point's values, whether it is valid and its diagnostic note; a frequency sweep includes the frequency, Vin/Vout RMS, gain and, when enabled, phase, while an amplitude sweep includes the generator amplitude, gain, Vin/Vout Vpp and Vrms, and Vpp/Vrms. In every numeric column the maximum value is shown in green and the minimum value in red; cells of invalid points stay uncoloured. Frequency sweeps additionally contain an **Analysis** table with peak, −3 dB, bandwidth, Q factor and 0 dB crossover. When **Save CSV data** is enabled in the Settings, the sweep points are additionally written as CSV to `bode/csv/`.  
 The generator identity (for example `FeelElec,FY6900-60M`) and the oscilloscope name are included.
+
+The **View Reports** icon button in the Bode Plot header opens the saved Bode reports, newest first.  
+Click a report to open it in your PDF viewer. Click the trash icon next to a report and confirm with **Delete** to remove it.  
+The button is disabled while no Bode report exists.
 
 ### 11.8 Troubleshooting
 
@@ -3781,6 +3808,7 @@ The directory is OS specific:
 | `preferences/secrets` | Encrypted AI API token fallback (no OS credential store) |
 | `screenshots/reports` | Control Panel screenshot PDF reports |
 | `screenshots/<panel>` | PNG screenshots taken with the screenshot hotkey (`control`, `waveform`, `digital`, `logger`, `bode`) |
+| `digital/reports` | Digital Panel PDF reports |
 | `waveform/csv` | Waveform CSV data |
 | `waveform/reports` | Waveform PDF measurement reports |
 | `waveform/notes` | Saved Markdown lab notes of waveform measurements |
@@ -3841,8 +3869,8 @@ The directory is OS specific:
 * **Waveform Data**: Binary → voltage/time values
 * **[Device Profiles](#5-device-profiles)**: SCPI XML → .lss files
 * **Other Export Formats**: PNG (Timelapse), CSV (Waveform — all transferred points; [Data Logger](#6-data-logger) — recorded samples;
-  Bode Plot — sweep points), PDF (Waveform, [Data Logger](#6-data-logger), Bode Plot, [Control Panel](#10-control-panel)),
-  PWL/WAV/VCD (Waveform Export)
+  Bode Plot — sweep points), PDF (Waveform, [Digital Panel](#9-digital-panel), [Data Logger](#6-data-logger), Bode Plot,
+  [Control Panel](#10-control-panel)), PWL/WAV/VCD (Waveform Export)
 * **Macro Files**: Plain text `.m` files with one command per line
 
 ### SCPI Console

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:image/image.dart' as img;
 
 import '../app/app_paths.dart';
+import '../app/pdf_report_store.dart';
 import '../core/logger.dart';
 import '../spectrum/spectrum_models.dart';
 import 'waveform_compare.dart';
@@ -86,6 +87,7 @@ class ReportExportController {
       'pdf',
     );
     await reportFile.writeAsBytes(pdfBytes);
+    PdfReportStore.notifyChanged(PdfReportCategory.waveform);
     return (fileName: reportFile.uri.pathSegments.last, path: reportFile.path);
   }
 
