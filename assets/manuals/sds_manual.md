@@ -239,6 +239,7 @@ The **AI CONFIGURATION** button in the Device Configuration panel opens a dialog
 * **AI API Token** — Your provider API key. The field masks input for privacy and requires at least 8 characters.  
   See [4.6 Security and Privacy](#46-security-and-privacy) for storage, backups and revocation.
 * **LLM Model** — The exact model name string as specified by your provider.
+* **MCP Server** — Opens the MCP server dialog described in [18. MCP Server](#18-mcp-server).
 * **Skills** — Switches all agent skills on or off and opens the skill manager for the skills described in [4.7 Agent Skills](#47-agent-skills).
 
 Click **SAVE** in the dialog to apply the AI settings immediately. **SAVE CONFIGURATION** in the Device Configuration panel
@@ -3991,12 +3992,12 @@ The following are not supported and return -113:
 
 ## 18. MCP Server
 
-The **MCP Server** lets external AI agents and MCP-capable tools operate SDS-Remote's oscilloscope functions. The agent uses the
-same device connection, settings, captures and analysis results as the user interface. Open the [Settings](#3-settings) panel
+The **MCP Server** lets external AI agents and MCP-capable tools operate SDS-Remote's oscilloscope functions. The agent uses the same device
+connection, settings, captures and analysis results as the user interface. Open the [Settings](#3-settings) panel, click **AI CONFIGURATION**
 and click **MCP SERVER** to configure it.
 
-The server is switched off by default. SDS-Remote works normally without it, and in this version the server accepts connections
-only from the same computer.
+The server is switched off by default. SDS-Remote works normally without it. By default the server accepts connections only
+from the same computer. LAN access from other computers on your private network can be enabled explicitly with TLS encryption.
 
 ### 18.1 Configuration
 
@@ -4006,10 +4007,13 @@ The **MCP Configuration** dialog contains all settings and shows the current ser
 |:--------|:------------|
 | **MCP Server** | Switches the server on or off; the setting is saved. |
 | **Port** / **Apply port** | Local port 1024–65535 (default 47820); restarts the server. |
+| **Rate limit** / **Apply limit** | Maximum requests per minute for each token (default 120). |
+| **Allow LAN access** | Off by default; enables TLS and lets you pick a private interface. |
+| **Network interface** | Private network address the server binds to when LAN access is on. |
 | **Status** | Shows **Running**, **Stopped** or **Error** and the address. |
 | **Start** / **Stop** | Starts or stops the server and saves the matching switch state. |
-| **Transport** | Uses Streamable HTTP, the standard connection method for MCP clients. |
-| **Bind address** | Fixed to localhost (`127.0.0.1`); other computers are not allowed yet. |
+| **Transport** | Streamable HTTP on localhost or HTTPS with TLS for LAN access. |
+| **Bind address** | `127.0.0.1` (localhost) unless a private LAN interface is selected. |
 
 * If the server cannot start, the dialog shows **Error** with a message. A common cause is that another program is using the port;
   choose a different port and click **Apply port**.
@@ -4031,10 +4035,11 @@ Tokens are stored only as salted hashes, so a lost token must be revoked and rep
 
 Use one token per client and grant only the permissions it needs. **Revoke** removes a token immediately and disconnects its
 active clients. The dialog lists **Connected clients** and records recent MCP activity under **Activity** without showing tokens.
+Each token is also limited to the configured number of requests per minute; excess requests are refused temporarily and logged.
 
 ### 18.3 Connecting an MCP Client
 
-1. Start SDS-Remote, open [Settings](#3-settings) and click **MCP SERVER**.
+1. Start SDS-Remote, open [Settings](#3-settings), click **AI CONFIGURATION** and click **MCP SERVER**.
 2. Switch **MCP Server** on (or click **Start**) and confirm that the status shows **Running** with an address such as
    `http://127.0.0.1:47820/mcp`.
 3. Create an access token with the required permissions; see [18.2 Access Tokens](#182-access-tokens).
@@ -4043,9 +4048,33 @@ active clients. The dialog lists **Connected clients** and records recent MCP ac
    `Authorization` with the value `Bearer <your token>` (replace `<your token>` with the copied token).
 6. Some clients call this field an API key or bearer token. It must be sent as an `Authorization` header, not as a URL parameter.
 
-The client can run only on the same computer as SDS-Remote. Several clients may connect at the same time; each client keeps the
-permissions of its own token. If the port is changed while a client is connected, the server restarts and the client must reconnect
-to the new address.
+By default the client can run only on the same computer as SDS-Remote. To connect from another computer on your private network,
+switch **Allow LAN access** on and pick the interface under **Network interface**. The address then starts with `https://` and uses
+an automatically created, self-signed TLS certificate. Compare the displayed certificate fingerprint with the one your client shows
+and trust or pin it in the client; the operating system may also ask once to allow incoming connections for SDS-Remote.
+
+Several clients may connect at the same time; each client keeps the permissions of its own token. If the port, the rate limit or
+the network interface is changed while a client is connected, the server restarts and the client must reconnect to the new address.
+
+#### Example prompt for an AI agent
+
+If your AI agent can edit its own MCP configuration (for example Claude Code, Codex or another MCP-capable coding agent), you can
+send it the following prompt after starting the server and creating a token. Replace the two placeholders with the address shown
+in the **MCP Configuration** dialog and the copied token. Keep the token private; do not paste it into shared chats or logs.
+
+```text
+Configure SDS-Remote as an MCP server in your own MCP client configuration so that it is available in this and future
+sessions. Use these values:
+- Server name: sdsremote
+- Transport: Streamable HTTP
+- URL: <MCP address shown in the SDS-Remote dialog, for example http://127.0.0.1:47820/mcp>
+- HTTP header: Authorization: Bearer <your token>
+
+Update your MCP configuration file (or configuration command) using these values. Do not print or log the token, and store
+it only in the MCP client configuration. Reload or restart the MCP connection if your client requires it, then verify the
+connection by listing the available tools and calling get_device_status. Report the configured server name, the URL without
+the token and whether the connection works. Do not change any oscilloscope settings while verifying.
+```
 
 ### 18.4 Available Capabilities
 
@@ -4059,9 +4088,12 @@ corresponding functions of the user interface:
 | Configuration | Read channels, timebase, trigger and acquisition settings. |
 | Device control | Enable a channel; change scale, offset, timebase and trigger. |
 | Waveform capture | Capture selected analog channels and read the result in portions. |
-| Measurements | Read frequency, period, Vpp, RMS, rise/fall time and more. |
-| Spectrum | Compute an FFT; read peaks, metrics and bounded spectrum bins. |
+| Measurements | Read frequency, period, Vpp, RMS, mean, rise/fall time and more. |
+| Cursor measurements | Compute cursor times, voltages, deltas and frequency for a stored capture. |
+| Reference waveform | Load a reference from a capture or CSV text, read it in portions and compare captures. |
+| Spectrum | Compute an FFT; read peaks, metrics and bounded spectrum bins, with averaging. |
 | Digital analyzer | Capture digital lines, decode protocols and analyze timing. |
+| Prompts | Ready-made instructions for inspecting, capturing, measuring and spectrum or digital work. |
 
 Values come from the same capture, measurement, FFT and decoding functions as the user interface, so an agent sees the same
 results as the corresponding panel. See [8. Waveform Analysis](#8-waveform-analysis) and [9. Digital Panel](#9-digital-panel)
@@ -4084,6 +4116,9 @@ for the underlying displays and settings.
   or use the latest acquisition.
 * Measurements, spectrum results and decoded data always refer to a stored acquisition ID, so the agent can analyze the same
   capture repeatedly without touching the instrument.
+* A reference waveform is kept in memory only. It can be loaded from a stored capture or from CSV text supplied by the agent;
+  the agent cannot read files from your computer. Comparison with a live capture returns deviation metrics and optional mask
+  results, matching the reference view of the waveform window.
 
 ### 18.6 Safe Operation and Limits
 
@@ -4094,8 +4129,9 @@ for the underlying displays and settings.
   The running operation is not interrupted; simply try again when it has finished.
 * Write operations are checked against the instrument's limits before they are sent, and every change is read back from the
   oscilloscope. An agent cannot bypass electrical safety limits, change arbitrary settings or read files.
-* The server listens only on the local computer. Do not expose the port or copy tokens into untrusted clients. Revoke tokens you no
-  longer use; see also [4.6 Security and Privacy](#46-security-and-privacy).
+* By default the server listens only on the local computer. Only enable **Allow LAN access** on a trusted private network; the
+  connection is encrypted with TLS, and only the explicitly selected private interface address is used. Do not expose the port or
+  copy tokens into untrusted clients. Revoke tokens you no longer use; see also [4.6 Security and Privacy](#46-security-and-privacy).
 
 ### 18.7 Troubleshooting
 
@@ -4103,7 +4139,9 @@ for the underlying displays and settings.
 |:--------|:---------|
 | Status shows **Error** | Pick another port and click **Apply port**; it may be in use. |
 | Client reports unauthorized | Token wrong, revoked or incomplete; create a new token. |
-| Client cannot connect | Use the displayed address, same computer and Streamable HTTP. |
+| Client cannot connect | Use the displayed address, network and Streamable HTTP. |
+| TLS certificate warning | Compare the fingerprint with the dialog and trust or pin the certificate. |
+| “Too many requests” | Wait for the retry interval or raise the token rate limit. |
 | Token field rejected | Use bearer token or `Authorization: Bearer <token>`, not the URL. |
 | Oscilloscope offline | Connect it in [Settings](#3-settings); status works offline. |
 | “Busy” or macro message | Wait for the macro, recording, sweep or timelapse, then retry. |

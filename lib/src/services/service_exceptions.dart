@@ -82,6 +82,16 @@ class AcquisitionNotFoundException implements Exception {
   String toString() => 'AcquisitionNotFoundException: $message';
 }
 
+/// No reference waveform is loaded or the referenced one is unavailable.
+class ReferenceNotFoundException implements Exception {
+  const ReferenceNotFoundException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'ReferenceNotFoundException: $message';
+}
+
 /// The connected instrument or its firmware does not support the operation.
 class NotSupportedException implements Exception {
   const NotSupportedException(this.message);

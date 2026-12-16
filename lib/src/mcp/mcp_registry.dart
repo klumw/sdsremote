@@ -8,6 +8,7 @@ import '../services/service_exceptions.dart';
 import 'mcp_activity_log.dart';
 import 'mcp_auth.dart';
 import 'mcp_errors.dart';
+import 'measurement_prompts.dart';
 
 /// Builds an [McpServer] bound to one authenticated token's permissions.
 ///
@@ -34,11 +35,14 @@ class McpRegistry {
     _registerAcquisitionTools(server, auth, clientLabel);
     _registerMeasurementTools(server, auth, clientLabel);
     _registerSpectrumTools(server, auth, clientLabel);
+    _registerReferenceTools(server, auth, clientLabel);
     _registerDigitalTools(server, auth, clientLabel);
     _registerDeviceResources(server, auth, clientLabel);
     _registerAcquisitionResources(server, auth, clientLabel);
     _registerSpectrumResources(server, auth, clientLabel);
+    _registerReferenceResources(server, auth, clientLabel);
     _registerDigitalResources(server, auth, clientLabel);
+    _registerPrompts(server, auth, clientLabel);
     return server;
   }
 
@@ -510,6 +514,63 @@ class McpRegistry {
         ),
       );
     }
+
+    server.registerTool(
+      'measure_cursors',
+      description:
+          'Compute X/Y cursor readouts (times, voltage values, delta and '
+          'frequency) for a stored acquisition. Cursor positions are relative '
+          'coordinates (0..1) in the waveform display; X cursors use timebase '
+          'and trigger delay, Y cursors use the selected channel scale. '
+          'Requires the analysis permission.',
+      inputSchema: JsonSchema.object(
+        additionalProperties: false,
+        properties: {
+          'acquisition_id': JsonSchema.string(
+            description: 'Acquisition ID; defaults to the latest acquisition.',
+          ),
+          'channel': JsonSchema.string(
+            description:
+                'Channel whose vertical scale is used: CH1..CH4 (default CH1).',
+          ),
+          'cursors_x': JsonSchema.boolean(
+            description: 'Compute the X cursor time readouts (default true).',
+          ),
+          'cursors_y': JsonSchema.boolean(
+            description:
+                'Compute the Y cursor voltage readouts (default true).',
+          ),
+          'cursor_x1': JsonSchema.number(
+            description: 'First X cursor position 0..1 (default 0.25).',
+          ),
+          'cursor_x2': JsonSchema.number(
+            description: 'Second X cursor position 0..1 (default 0.75).',
+          ),
+          'cursor_y1': JsonSchema.number(
+            description: 'First Y cursor position 0..1 (default 0.25).',
+          ),
+          'cursor_y2': JsonSchema.number(
+            description: 'Second Y cursor position 0..1 (default 0.75).',
+          ),
+        },
+      ),
+      callback: (args, extra) => _runTool(
+        auth: auth,
+        clientLabel: clientLabel,
+        name: 'measure_cursors',
+        scope: McpScope.analysis,
+        action: () async => runtime.measurements.measureCursors(
+          acquisitionId: _optionalStringArg(args, 'acquisition_id'),
+          channel: _optionalStringArg(args, 'channel'),
+          cursorsX: _optionalBoolArg(args, 'cursors_x') ?? true,
+          cursorsY: _optionalBoolArg(args, 'cursors_y') ?? true,
+          cursorX1: _optionalNumberArg(args, 'cursor_x1') ?? 0.25,
+          cursorX2: _optionalNumberArg(args, 'cursor_x2') ?? 0.75,
+          cursorY1: _optionalNumberArg(args, 'cursor_y1') ?? 0.25,
+          cursorY2: _optionalNumberArg(args, 'cursor_y2') ?? 0.75,
+        ),
+      ),
+    );
   }
 
   void _registerSpectrumTools(
@@ -650,6 +711,203 @@ class McpRegistry {
           acquisitionId: _optionalStringArg(args, 'acquisition_id'),
           channel: _optionalStringArg(args, 'channel'),
         ),
+      ),
+    );
+  }
+
+  void _registerReferenceTools(
+    McpServer server,
+    McpAuthContext auth,
+    String clientLabel,
+  ) {
+    server.registerTool(
+      'set_reference_waveform',
+      description:
+          'Load the active reference waveform either from a stored '
+          'acquisition channel (acquisition_id + channel) or from waveform '
+          'CSV text (csv). The reference is kept in memory for comparison '
+          'with live acquisitions. Requires the analysis permission.',
+      inputSchema: JsonSchema.object(
+        additionalProperties: false,
+        properties: {
+          'acquisition_id': JsonSchema.string(
+            description:
+                'Stored acquisition ID to use as reference; defaults to the '
+                'latest acquisition when csv is omitted.',
+          ),
+          'channel': JsonSchema.string(
+            description:
+                'Reference channel: CH1..CH4 (default: first acquired '
+                'channel, or first channel in the CSV).',
+          ),
+          'csv': JsonSchema.string(
+            description:
+                'Waveform CSV text with header Time (s),CH1 (V),CH2 (V) '
+                '(optionally CH3/CH4) and optional # comment metadata.',
+          ),
+          'label': JsonSchema.string(
+            description: 'Optional human-readable reference label.',
+          ),
+        },
+      ),
+      callback: (args, extra) => _runTool(
+        auth: auth,
+        clientLabel: clientLabel,
+        name: 'set_reference_waveform',
+        scope: McpScope.analysis,
+        action: () async {
+          final csv = _optionalStringArg(args, 'csv');
+          final acquisitionId = _optionalStringArg(args, 'acquisition_id');
+          if (csv != null && acquisitionId != null) {
+            throw const ServiceValidationException(
+              'Use either acquisition_id or csv, not both.',
+            );
+          }
+          final channel = _optionalStringArg(args, 'channel');
+          final label = _optionalStringArg(args, 'label');
+          if (csv != null) {
+            return runtime.references.setFromCsv(
+              csvContent: csv,
+              channel: channel,
+              label: label,
+            );
+          }
+          return runtime.references.setFromAcquisition(
+            acquisitionId: acquisitionId,
+            channel: channel,
+            label: label,
+          );
+        },
+      ),
+    );
+
+    server.registerTool(
+      'get_reference_metadata',
+      description:
+          'Return metadata of the loaded reference waveform (source, sample '
+          'count, timing metadata, vertical settings and measurements). '
+          'Reports available=false when no reference is loaded.',
+      inputSchema: JsonSchema.object(
+        additionalProperties: false,
+        properties: const {},
+        required: const [],
+      ),
+      callback: (args, extra) => _runTool(
+        auth: auth,
+        clientLabel: clientLabel,
+        name: 'get_reference_metadata',
+        scope: McpScope.analysis,
+        action: () async => runtime.references.latestMetadata(),
+      ),
+    );
+
+    server.registerTool(
+      'get_reference_data',
+      description:
+          'Read a bounded chunk of time/voltage samples of the loaded '
+          'reference waveform. Maximum count is 4096; use next_start_index '
+          'for pagination. Requires the analysis permission.',
+      inputSchema: JsonSchema.object(
+        additionalProperties: false,
+        properties: {
+          'start_index': JsonSchema.integer(
+            description: 'First sample index (0-based, default 0).',
+          ),
+          'count': JsonSchema.integer(
+            description: 'Samples to read (1..4096, default 1000).',
+          ),
+          'stride': JsonSchema.integer(
+            description: 'Return every stride-th sample (default 1).',
+          ),
+        },
+      ),
+      callback: (args, extra) => _runTool(
+        auth: auth,
+        clientLabel: clientLabel,
+        name: 'get_reference_data',
+        scope: McpScope.analysis,
+        action: () async => runtime.references.waveformData(
+          startIndex: _optionalIntArg(args, 'start_index') ?? 0,
+          count: _optionalIntArg(args, 'count'),
+          stride: _optionalIntArg(args, 'stride') ?? 1,
+        ),
+      ),
+    );
+
+    server.registerTool(
+      'compare_with_reference',
+      description:
+          'Compare a stored acquisition channel with the loaded reference '
+          'waveform and return deviation metrics, timing mismatches and '
+          'optional mask-test results. Requires the analysis permission.',
+      inputSchema: JsonSchema.object(
+        additionalProperties: false,
+        properties: {
+          'acquisition_id': JsonSchema.string(
+            description: 'Acquisition ID; defaults to the latest acquisition.',
+          ),
+          'channel': JsonSchema.string(
+            description: 'Channel to compare: CH1..CH4.',
+          ),
+          'offset_x_divisions': JsonSchema.number(
+            description: 'Manual horizontal reference offset in divisions.',
+          ),
+          'offset_y_divisions': JsonSchema.number(
+            description: 'Manual vertical reference offset in divisions.',
+          ),
+          'mask_enabled': JsonSchema.boolean(
+            description: 'Evaluate the software mask test (default false).',
+          ),
+          'mask_use_percent': JsonSchema.boolean(
+            description:
+                'Mask tolerance is a percentage of reference Vpp (default '
+                'true).',
+          ),
+          'mask_tolerance_value': JsonSchema.number(
+            description: 'Mask tolerance value (percent or volts, default 5).',
+          ),
+          'mask_time_tolerance_seconds': JsonSchema.number(
+            description:
+                'Optional horizontal mask tolerance in seconds (default 0).',
+          ),
+        },
+      ),
+      callback: (args, extra) => _runTool(
+        auth: auth,
+        clientLabel: clientLabel,
+        name: 'compare_with_reference',
+        scope: McpScope.analysis,
+        action: () async => runtime.references.compare(
+          acquisitionId: _optionalStringArg(args, 'acquisition_id'),
+          channel: _optionalStringArg(args, 'channel'),
+          offsetXDivisions: _optionalNumberArg(args, 'offset_x_divisions') ?? 0,
+          offsetYDivisions: _optionalNumberArg(args, 'offset_y_divisions') ?? 0,
+          maskEnabled: _optionalBoolArg(args, 'mask_enabled') ?? false,
+          maskUsePercent: _optionalBoolArg(args, 'mask_use_percent') ?? true,
+          maskToleranceValue:
+              _optionalNumberArg(args, 'mask_tolerance_value') ?? 5,
+          maskTimeToleranceSeconds:
+              _optionalNumberArg(args, 'mask_time_tolerance_seconds') ?? 0,
+        ),
+      ),
+    );
+
+    server.registerTool(
+      'clear_reference_waveform',
+      description:
+          'Remove the loaded reference waveform. Returns whether a reference '
+          'was cleared.',
+      inputSchema: JsonSchema.object(
+        additionalProperties: false,
+        properties: const {},
+        required: const [],
+      ),
+      callback: (args, extra) => _runTool(
+        auth: auth,
+        clientLabel: clientLabel,
+        name: 'clear_reference_waveform',
+        scope: McpScope.analysis,
+        action: () async => {'cleared': runtime.references.clear()},
       ),
     );
   }
@@ -1056,6 +1314,26 @@ class McpRegistry {
     );
   }
 
+  void _registerReferenceResources(
+    McpServer server,
+    McpAuthContext auth,
+    String clientLabel,
+  ) {
+    server.registerResource(
+      'reference-latest',
+      'sds://reference/latest',
+      null,
+      (uri, extra) => _runResource(
+        auth: auth,
+        clientLabel: clientLabel,
+        name: 'sds://reference/latest',
+        uri: uri,
+        scope: McpScope.analysis,
+        action: () async => runtime.references.metadataJson(),
+      ),
+    );
+  }
+
   void _registerDigitalResources(
     McpServer server,
     McpAuthContext auth,
@@ -1088,6 +1366,119 @@ class McpRegistry {
         action: () => runtime.digital.latestDecodedFramesResource(),
       ),
     );
+  }
+
+  void _registerPrompts(
+    McpServer server,
+    McpAuthContext auth,
+    String clientLabel,
+  ) {
+    for (final definition in measurementPrompts) {
+      server.registerPrompt(
+        definition.name,
+        title: definition.title,
+        description: definition.description,
+        argsSchema: {
+          for (final argument in definition.arguments)
+            argument.name: PromptArgumentDefinition(
+              description: argument.description,
+              required: argument.required,
+              type: String,
+            ),
+        },
+        callback: (args, extra) => _runPrompt(
+          auth: auth,
+          clientLabel: clientLabel,
+          name: definition.name,
+          scope: definition.scope,
+          action: () async {
+            final parsed = _promptArguments(args, definition.arguments);
+            return GetPromptResult(
+              description: definition.description,
+              messages: [
+                PromptMessage(
+                  role: PromptMessageRole.user,
+                  content: TextContent(text: definition.build(parsed)),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    }
+  }
+
+  Future<GetPromptResult> _runPrompt({
+    required McpAuthContext auth,
+    required String clientLabel,
+    required String name,
+    required McpScope scope,
+    required Future<GetPromptResult> Function() action,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      auth.require(scope);
+      final result = await action();
+      activityLog.log(
+        event: 'prompt',
+        success: true,
+        tokenId: auth.tokenId,
+        name: '$name ($clientLabel)',
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+      return result;
+    } on Object catch (error) {
+      final mcpError = McpException.from(error);
+      activityLog.log(
+        event: 'prompt',
+        success: false,
+        tokenId: auth.tokenId,
+        name: '$name ($clientLabel)',
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: mcpError.code,
+      );
+      throw McpError(-32603, mcpError.message, mcpError.toJson());
+    }
+  }
+
+  Map<String, String> _promptArguments(
+    Map<String, dynamic>? args,
+    List<McpPromptArgument> definitions,
+  ) {
+    final values = <String, String>{};
+    for (final definition in definitions) {
+      final raw = args?[definition.name];
+      if (raw == null) {
+        if (definition.required) {
+          throw ServiceValidationException(
+            'Prompt argument "${definition.name}" is required.',
+          );
+        }
+        continue;
+      }
+      if (raw is! String) {
+        throw ServiceValidationException(
+          'Prompt argument "${definition.name}" must be a string.',
+        );
+      }
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) {
+        if (definition.required) {
+          throw ServiceValidationException(
+            'Prompt argument "${definition.name}" must not be empty.',
+          );
+        }
+        continue;
+      }
+      if (trimmed.length > 200 || trimmed.contains(RegExp(r'[\r\n\t]'))) {
+        throw ServiceValidationException(
+          'Prompt argument "${definition.name}" is too long or contains '
+          'unsupported characters.',
+        );
+      }
+      values[definition.name] = trimmed;
+    }
+    return values;
   }
 
   Future<CallToolResult> _runTool({
@@ -1205,6 +1596,11 @@ const List<_SingleMeasurement> _singleMeasurements = [
     toolName: 'measure_rms',
     measurement: 'rms',
     label: 'RMS voltage',
+  ),
+  _SingleMeasurement(
+    toolName: 'measure_mean',
+    measurement: 'mean',
+    label: 'mean voltage',
   ),
   _SingleMeasurement(
     toolName: 'measure_rise_time',

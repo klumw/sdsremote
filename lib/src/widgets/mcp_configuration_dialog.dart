@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../mcp/mcp_auth.dart';
+import '../mcp/mcp_network.dart';
 import '../mcp/mcp_server_manager.dart';
 import '../mcp/mcp_settings.dart';
 import 'osci_settings_panel.dart' show settingsPanelWidth;
@@ -20,9 +23,16 @@ Future<void> showMcpConfigurationDialog(
 
 /// Settings UI for the MCP server: lifecycle, port, tokens and activity.
 class McpConfigurationDialog extends StatefulWidget {
-  const McpConfigurationDialog({super.key, required this.manager});
+  const McpConfigurationDialog({
+    super.key,
+    required this.manager,
+    this.interfaceLoader,
+  });
 
   final McpServerManager manager;
+
+  /// Loads the private network interfaces offered for LAN binding.
+  final Future<List<McpLanInterface>> Function()? interfaceLoader;
 
   @override
   State<McpConfigurationDialog> createState() => _McpConfigurationDialogState();
@@ -30,10 +40,13 @@ class McpConfigurationDialog extends StatefulWidget {
 
 class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
   late final TextEditingController _portController;
+  late final TextEditingController _rateLimitController;
   bool _enabled = false;
   String? _formError;
   CreatedMcpToken? _createdToken;
   String? _copiedMessage;
+  List<McpLanInterface> _lanInterfaces = const [];
+  Future<void>? _interfaceLoad;
 
   McpServerManager get _manager => widget.manager;
 
@@ -42,9 +55,25 @@ class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
     super.initState();
     _enabled = _manager.settings.enabled;
     _portController = TextEditingController(text: '${_manager.settings.port}');
+    _rateLimitController = TextEditingController(
+      text: '${_manager.settings.rateLimitPerMinute}',
+    );
+    _interfaceLoad = _loadLanInterfaces();
     _manager.addListener(_refresh);
     _manager.tokens.addListener(_refresh);
     _manager.activityLog.addListener(_refresh);
+  }
+
+  Future<void> _loadLanInterfaces() async {
+    final loader = widget.interfaceLoader ?? listPrivateLanInterfaces;
+    List<McpLanInterface> interfaces;
+    try {
+      interfaces = await loader();
+    } catch (_) {
+      interfaces = const [];
+    }
+    if (!mounted) return;
+    setState(() => _lanInterfaces = interfaces);
   }
 
   @override
@@ -53,6 +82,7 @@ class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
     _manager.tokens.removeListener(_refresh);
     _manager.activityLog.removeListener(_refresh);
     _portController.dispose();
+    _rateLimitController.dispose();
     super.dispose();
   }
 
@@ -78,6 +108,65 @@ class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
     }
     setState(() => _formError = null);
     await _manager.updateSettings(_manager.settings.copyWith(port: port));
+  }
+
+  Future<void> _applyRateLimit() async {
+    final raw = int.tryParse(_rateLimitController.text.trim());
+    if (raw == null ||
+        raw < McpSettings.minRateLimitPerMinute ||
+        raw > McpSettings.maxRateLimitPerMinute) {
+      setState(() {
+        _formError =
+            'The rate limit must be between '
+            '${McpSettings.minRateLimitPerMinute} and '
+            '${McpSettings.maxRateLimitPerMinute} requests per minute.';
+      });
+      return;
+    }
+    setState(() => _formError = null);
+    await _manager.updateSettings(
+      _manager.settings.copyWith(rateLimitPerMinute: raw),
+    );
+  }
+
+  Future<void> _setLanEnabled(bool enabled) async {
+    if (!enabled) {
+      setState(() => _formError = null);
+      await _manager.updateSettings(
+        _manager.settings.copyWith(
+          bindAddress: McpSettings.loopbackAddress,
+          lanAccess: false,
+        ),
+      );
+      return;
+    }
+    await _interfaceLoad;
+    if (!mounted) return;
+    final current = _manager.settings.bindAddress;
+    String? address;
+    if (McpNetworkAddresses.isPrivate(current)) {
+      address = current;
+    } else if (_lanInterfaces.isNotEmpty) {
+      address = _lanInterfaces.first.address;
+    }
+    if (address == null) {
+      setState(() {
+        _formError = 'No private network interface is available.';
+      });
+      return;
+    }
+    setState(() => _formError = null);
+    await _manager.updateSettings(
+      _manager.settings.copyWith(bindAddress: address, lanAccess: true),
+    );
+  }
+
+  Future<void> _selectLanInterface(String? address) async {
+    if (address == null) return;
+    setState(() => _formError = null);
+    await _manager.updateSettings(
+      _manager.settings.copyWith(bindAddress: address, lanAccess: true),
+    );
   }
 
   Future<void> _showCreateTokenDialog() async {
@@ -298,6 +387,28 @@ class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('mcp-rate-limit-field'),
+                  controller: _rateLimitController,
+                  keyboardType: TextInputType.number,
+                  decoration: _fieldDecoration(
+                    'Rate limit (requests/min/token)',
+                  ),
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                ),
+              ),
+              const SizedBox(width: 10),
+              _actionButton(
+                label: 'Apply limit',
+                icon: Icons.check,
+                onPressed: _applyRateLimit,
+              ),
+            ],
+          ),
           if (_formError != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -308,14 +419,38 @@ class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
           const SizedBox(height: 10),
           Row(
             children: [
+              const Expanded(
+                child: Text(
+                  'Allow LAN access (TLS)',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ),
+              Transform.scale(
+                scale: 0.7,
+                child: Switch(
+                  key: const ValueKey('mcp-lan-switch'),
+                  value: _lanEnabled,
+                  onChanged: _setLanEnabled,
+                  activeThumbColor: Colors.cyanAccent,
+                ),
+              ),
+            ],
+          ),
+          if (_lanEnabled) ...[
+            const SizedBox(height: 8),
+            _buildInterfaceField(),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Expanded(
                 child: Text(
-                  'Transport: Streamable HTTP\n'
-                  'Bind address: ${McpSettings.loopbackAddress} (localhost)\n'
-                  'LAN access is planned for a later version.',
+                  _transportSummary(),
                   style: const TextStyle(color: Colors.white60, fontSize: 12),
                 ),
               ),
+              const SizedBox(width: 10),
               _actionButton(
                 label: status == McpServerStatus.running ? 'Stop' : 'Start',
                 icon: status == McpServerStatus.running
@@ -333,6 +468,49 @@ class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
           ),
         ],
       ),
+    );
+  }
+
+  bool get _lanEnabled =>
+      _manager.settings.lanAccess && _manager.settings.isLan;
+
+  String _transportSummary() {
+    if (!_manager.usesTls) {
+      return 'Transport: Streamable HTTP\n'
+          'Bind address: ${McpSettings.loopbackAddress} (localhost)';
+    }
+    final fingerprint = _manager.tlsFingerprint;
+    return 'Transport: Streamable HTTPS (TLS)\n'
+        'Bind address: ${_manager.settings.bindAddress}\n'
+        'Self-signed certificate SHA-256:\n'
+        '${fingerprint ?? 'created when the server starts'}\n'
+        'Other devices must trust this self-signed certificate.';
+  }
+
+  Widget _buildInterfaceField() {
+    final current = _manager.settings.bindAddress;
+    final items = <McpLanInterface>[
+      ..._lanInterfaces,
+      if (!_lanInterfaces.any((interface) => interface.address == current))
+        McpLanInterface(name: 'Configured', address: current),
+    ];
+    final selected = items.any((item) => item.address == current)
+        ? current
+        : items.first.address;
+    return DropdownButtonFormField<String>(
+      key: const ValueKey('mcp-lan-interface-field'),
+      initialValue: selected,
+      dropdownColor: const Color(0xFF1E1E1E),
+      decoration: _fieldDecoration('Network interface'),
+      style: const TextStyle(color: Colors.white, fontSize: 14),
+      items: [
+        for (final item in items)
+          DropdownMenuItem<String>(
+            value: item.address,
+            child: Text(item.label, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: _selectLanInterface,
     );
   }
 
@@ -464,7 +642,8 @@ class _McpConfigurationDialogState extends State<McpConfigurationDialog> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
-                      '${session.clientLabel} · token ${session.tokenId} · '
+                      '${session.clientLabel} · token ${session.tokenId}'
+                      '${session.remoteAddress != null ? ' · ${session.remoteAddress}' : ''} · '
                       'last activity '
                       '${session.lastActivityAt.toLocal().toIso8601String()}',
                       style: const TextStyle(

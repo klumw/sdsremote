@@ -9,6 +9,7 @@ class McpErrorCode {
   static const String permissionDenied = 'permission_denied';
   static const String notSupported = 'not_supported';
   static const String acquisitionNotFound = 'acquisition_not_found';
+  static const String referenceNotFound = 'reference_not_found';
   static const String rangeOutOfBounds = 'range_out_of_bounds';
   static const String timeout = 'timeout';
   static const String operationFailed = 'operation_failed';
@@ -42,6 +43,9 @@ class McpException implements Exception {
     }
     if (error is AcquisitionNotFoundException) {
       return McpException(McpErrorCode.acquisitionNotFound, error.message);
+    }
+    if (error is ReferenceNotFoundException) {
+      return McpException(McpErrorCode.referenceNotFound, error.message);
     }
     if (error is NotSupportedException) {
       return McpException(McpErrorCode.notSupported, error.message);

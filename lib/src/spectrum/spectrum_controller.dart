@@ -2,10 +2,9 @@ import 'package:flutter/foundation.dart';
 
 import '../app/app_preferences.dart';
 import '../core/logger.dart';
-import '../waveform/clock_detection.dart';
+import '../services/spectrum_service.dart';
 import '../waveform/waveform_measurements.dart';
 import '../waveform/waveform_models.dart';
-import 'spectrum_analysis.dart';
 import 'spectrum_models.dart';
 import 'windows.dart';
 
@@ -16,6 +15,7 @@ import 'windows.dart';
 /// result changes.
 class SpectrumController extends ChangeNotifier {
   SpectrumController({
+    required this.spectrumService,
     required this.readRawData,
     required this.readMeasurements,
     required this.isChannelEnabled,
@@ -23,6 +23,9 @@ class SpectrumController extends ChangeNotifier {
     required this.onShowError,
     required this.onChanged,
   });
+
+  /// Headless service that builds the request and runs the FFT in an isolate.
+  final SpectrumService spectrumService;
 
   /// Returns the raw samples of the last acquisition.
   final WaveformRawData? Function() readRawData;
@@ -71,109 +74,24 @@ class SpectrumController extends ChangeNotifier {
 
   /// Whether the last acquisition has enough usable samples and at least one
   /// channel with enough full periods for a useful spectrum.
-  bool get hasEnoughData {
-    final raw = readRawData();
-    if (raw == null) return false;
-
-    final rawByChannel = <String, Uint8List?>{
-      'ch1': raw.ch1Raw,
-      'ch2': raw.ch2Raw,
-      'ch3': raw.ch3Raw,
-      'ch4': raw.ch4Raw,
-    };
-    final measurements = readMeasurements();
-    var hasUsableSamples = false;
-    var sawMeasurement = false;
-
-    for (final entry in rawByChannel.entries) {
-      final bytes = entry.value;
-      if (bytes == null) continue;
-      final skip = bytes.length > _settings.leadingSamplesToSkip * 4
-          ? _settings.leadingSamplesToSkip
-          : 0;
-      if (bytes.length - skip < minSpectrumSamples) continue;
-
-      final measurement = measurements[entry.key];
-      // A signal below the level threshold is excluded from the spectrum, so
-      // it must not keep the spectrum tab enabled either.
-      if (measurement != null && !hasEnoughSpectrumSignalLevel(measurement)) {
-        continue;
-      }
-      hasUsableSamples = true;
-      if (measurement == null) return true;
-      sawMeasurement = true;
-      if (hasEnoughFftPeriods(measurement)) return true;
-    }
-
-    return hasUsableSamples && !sawMeasurement;
-  }
+  bool get hasEnoughData => spectrumService.hasEnoughData(
+    raw: readRawData(),
+    measurements: readMeasurements(),
+    settings: _settings,
+  );
 
   /// Enabled channels that cannot produce a spectrum trace.
   ///
   /// The spectrum view renders these reasons at its bottom so the user knows
   /// why a channel is missing and how to make its data visible.
-  List<SpectrumChannelNotice> channelNotices() {
-    final raw = readRawData();
-    if (raw == null) return const [];
-    final measurements = readMeasurements();
-    final notices = <SpectrumChannelNotice>[];
-
-    void checkChannel(
-      int number,
-      bool enabled,
-      Uint8List? bytes,
-      double? vdiv,
-    ) {
-      if (!enabled) return;
-      if (bytes == null || bytes.isEmpty || vdiv == null || vdiv <= 0) {
-        notices.add(
-          SpectrumChannelNotice(
-            channel: 'ch$number',
-            issue: SpectrumChannelIssue.noData,
-          ),
-        );
-        return;
-      }
-      final skip = bytes.length > _settings.leadingSamplesToSkip * 4
-          ? _settings.leadingSamplesToSkip
-          : 0;
-      if (bytes.length - skip < minSpectrumSamples) {
-        notices.add(
-          SpectrumChannelNotice(
-            channel: 'ch$number',
-            issue: SpectrumChannelIssue.tooFewSamples,
-          ),
-        );
-        return;
-      }
-      final measurement = measurements['ch$number'];
-      if (measurement != null && !hasEnoughSpectrumSignalLevel(measurement)) {
-        notices.add(
-          SpectrumChannelNotice(
-            channel: 'ch$number',
-            issue: SpectrumChannelIssue.signalTooSmall,
-          ),
-        );
-        return;
-      }
-      if (measurement != null && !hasEnoughFftPeriods(measurement)) {
-        notices.add(
-          SpectrumChannelNotice(
-            channel: 'ch$number',
-            issue: SpectrumChannelIssue.tooFewPeriods,
-          ),
-        );
-      }
-    }
-
-    checkChannel(1, isChannelEnabled(1), raw.ch1Raw, raw.vdivCh1);
-    checkChannel(2, isChannelEnabled(2), raw.ch2Raw, raw.vdivCh2);
-    if (channelCount() >= 4) {
-      checkChannel(3, isChannelEnabled(3), raw.ch3Raw, raw.vdivCh3);
-      checkChannel(4, isChannelEnabled(4), raw.ch4Raw, raw.vdivCh4);
-    }
-    return notices;
-  }
+  List<SpectrumChannelNotice> channelNotices() =>
+      spectrumService.channelNotices(
+        raw: readRawData(),
+        measurements: readMeasurements(),
+        settings: _settings,
+        isChannelEnabled: isChannelEnabled,
+        channelCount: channelCount(),
+      );
 
   /// Computes (or returns the cached) spectrum of the last acquisition.
   ///
@@ -328,56 +246,12 @@ class SpectrumController extends ChangeNotifier {
     _generation++;
   }
 
-  Future<SpectrumResult?> _computeNow() async {
-    final raw = readRawData();
-    if (raw == null || !hasEnoughData) return null;
-
-    final channels = <SpectrumChannelInput>[];
-    final measurements = readMeasurements();
-    void addChannel(
-      int number,
-      Uint8List? bytes,
-      double? vdiv,
-      double? voffset,
-    ) {
-      if (bytes == null || bytes.isEmpty || vdiv == null || vdiv <= 0) return;
-      final measurement = measurements['ch$number'];
-      if (measurement != null && !hasEnoughSpectrumSignalLevel(measurement)) {
-        return;
-      }
-      if (measurement != null && !hasEnoughFftPeriods(measurement)) {
-        return;
-      }
-      channels.add(
-        SpectrumChannelInput(
-          label: 'ch$number',
-          raw: bytes,
-          vdiv: vdiv,
-          voffset: voffset ?? 0,
-        ),
-      );
-    }
-
-    addChannel(1, raw.ch1Raw, raw.vdivCh1, raw.voffsetCh1);
-    addChannel(2, raw.ch2Raw, raw.vdivCh2, raw.voffsetCh2);
-    addChannel(3, raw.ch3Raw, raw.vdivCh3, raw.voffsetCh3);
-    addChannel(4, raw.ch4Raw, raw.vdivCh4, raw.voffsetCh4);
-    // The scope may sparse the transfer (WFSU SP); the stored raw bytes are
-    // therefore sampled at the effective rate, not at the acquisition rate.
-    final effectiveSampleRate = raw.effectiveSampleRate;
-    if (channels.isEmpty || effectiveSampleRate <= 0) return null;
-
-    final request = SpectrumRequest(
-      channels: channels,
-      sampleRate: effectiveSampleRate,
-      settings: _settings,
-      previousPower: _settings.averaging == SpectrumAveraging.off
-          ? const <String, SpectrumPowerState>{}
-          : Map<String, SpectrumPowerState>.of(_powerStates),
-    );
-    final result = await compute(computeSpectrum, request);
-    return result;
-  }
+  Future<SpectrumResult?> _computeNow() => spectrumService.computeFromRaw(
+    raw: readRawData(),
+    measurements: readMeasurements(),
+    settings: _settings,
+    previousPower: _powerStates,
+  );
 
   /// Stores the power spectrum of [result] for the next average/hold step.
   void _updatePowerStates(SpectrumResult result) {
@@ -385,20 +259,9 @@ class SpectrumController extends ChangeNotifier {
       _powerStates.clear();
       return;
     }
-    final next = <String, SpectrumPowerState>{};
-    for (final trace in result.traces) {
-      final powers = trace.powers;
-      if (powers == null) continue;
-      next[trace.channel] = SpectrumPowerState(
-        powers: powers,
-        count: trace.acquisitionCount,
-        fullScaleVolts: trace.fullScaleVolts,
-        sampleRate: trace.sampleRate,
-      );
-    }
     _powerStates
       ..clear()
-      ..addAll(next);
+      ..addAll(spectrumService.powerStatesFromResult(result));
   }
 
   void _notify() {

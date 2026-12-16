@@ -5,12 +5,11 @@ part of 'home_page.dart';
 // branch.
 
 extension _HomeTrigger on _OsciHomePageState {
-  /// The driver used by the panel; created once so the pattern-selection probe
-  /// result survives across dialog sessions.
-  TriggerDriver get _triggerDriverInstance => _triggerDriver ??= TriggerDriver(
-    write: _sendCommand,
-    query: _queryTriggerInstrument,
-  );
+  /// The driver used by the panel, owned and cached by the shared
+  /// configuration service so the pattern-selection probe result survives
+  /// across dialog sessions.
+  TriggerDriver get _triggerDriverInstance =>
+      _runtime.configuration.triggerDriver;
 
   /// Analog channels the trigger editors may offer.
   int get _triggerAnalogChannelCount => _numChannels >= 4 ? 4 : 2;
@@ -18,22 +17,6 @@ extension _HomeTrigger on _OsciHomePageState {
   /// Whether the digital lines D0–D15 can be trigger sources.
   bool get _triggerDigitalChannelsAvailable =>
       _digitalController.digitalChannelsAvailable;
-
-  /// Queries the instrument for the trigger driver.
-  ///
-  /// The instrument is resolved on every call, so a reconnect does not leave
-  /// the driver with a stale connection.
-  Future<String> _queryTriggerInstrument(
-    String command, {
-    int maxLen = 256,
-    Duration? timeout,
-  }) async {
-    final instrument = await _getInstrument();
-    if (instrument == null) {
-      throw const TriggerReadException('Device is offline.');
-    }
-    return instrument.queryString(command, maxLen: maxLen, timeout: timeout);
-  }
 
   /// Opens the trigger setup popup.
   Future<void> _openTriggerSetup() async {
@@ -84,16 +67,7 @@ extension _HomeTrigger on _OsciHomePageState {
       _showErrorSnackBar('Device is offline');
       return;
     }
-    final instrument = await _getInstrument();
-    if (instrument == null) {
-      _showErrorSnackBar('Device is offline');
-      return;
-    }
-    final ScpiAdvancedTriggerGateway gateway = ScpiAdvancedTriggerGateway(
-      query: (command, {int maxLen = 256, Duration? timeout}) =>
-          instrument.queryString(command, maxLen: maxLen, timeout: timeout),
-      write: (command) => instrument.writeString(command),
-    );
+    final gateway = _runtime.configuration.advancedTriggerGateway();
     final TriggerConfig config = (_triggerConfig ?? TriggerConfig.defaults)
         .restrictToChannels(
           analogChannelCount: _triggerAnalogChannelCount,
@@ -344,7 +318,7 @@ extension _HomeTrigger on _OsciHomePageState {
     }
 
     try {
-      final String raw = await _queryTriggerInstrument('DCST?');
+      final String raw = await _runtime.configuration.queryCommand('DCST?');
       if (raw.toUpperCase().contains('OFF')) {
         warnings.add(
           'The instrument reports decode OFF after the enable command.',

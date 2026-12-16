@@ -1,10 +1,14 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute;
 
 import '../spectrum/spectrum_analysis.dart';
 import '../spectrum/spectrum_models.dart';
 import '../spectrum/windows.dart';
+import '../waveform/clock_detection.dart';
+import '../waveform/waveform_measurements.dart';
+import '../waveform/waveform_models.dart';
 import 'acquisition_store.dart';
 import 'service_exceptions.dart';
 import 'waveform_service.dart';
@@ -27,6 +31,10 @@ class SpectrumService {
 
   final LinkedHashMap<String, SpectrumResult> _cache =
       LinkedHashMap<String, SpectrumResult>();
+
+  /// Accumulated power state per acquisition for MCP averaging modes.
+  final LinkedHashMap<String, _SpectrumPowerEntry> _powerStates =
+      LinkedHashMap<String, _SpectrumPowerEntry>();
 
   Future<SpectrumResult> analyze({
     String? acquisitionId,
@@ -108,12 +116,32 @@ class SpectrumService {
       welch: welch,
       averaging: parsedAveraging,
     );
+    final powerSignature = _powerSignature(settings);
+    Map<String, SpectrumPowerState> previousPower =
+        const <String, SpectrumPowerState>{};
+    if (settings.averaging != SpectrumAveraging.off) {
+      final entry = _powerStates.remove(record.id);
+      if (entry != null && entry.signature == powerSignature) {
+        previousPower = entry.states;
+      }
+    }
     final request = SpectrumRequest(
       channels: inputs,
       sampleRate: record.raw.effectiveSampleRate,
       settings: settings,
+      previousPower: previousPower,
     );
     final result = await compute(computeSpectrum, request);
+    _powerStates.remove(record.id);
+    if (settings.averaging != SpectrumAveraging.off) {
+      _powerStates[record.id] = _SpectrumPowerEntry(
+        powerSignature,
+        powerStatesFromResult(result),
+      );
+      while (_powerStates.length > maxCachedResults) {
+        _powerStates.remove(_powerStates.keys.first);
+      }
+    }
     _cache.remove(record.id);
     _cache[record.id] = result;
     while (_cache.length > maxCachedResults) {
@@ -121,6 +149,13 @@ class SpectrumService {
     }
     return result;
   }
+
+  /// Settings that affect the bin powers; a change starts a fresh averaging
+  /// run, matching the UI controller when its spectrum settings change.
+  String _powerSignature(SpectrumSettings settings) =>
+      '${settings.window.name}|${settings.fftSize}|${settings.maxFftSize}|'
+      '${settings.removeDc}|${settings.welch}|'
+      '${settings.leadingSamplesToSkip}';
 
   SpectrumWindow _parseWindow(String raw) {
     final normalized = raw
@@ -155,6 +190,196 @@ class SpectrumService {
     throw const ServiceValidationException(
       'Unknown averaging mode. Use off, average, peakHold or minHold.',
     );
+  }
+
+  /// Whether [raw] has enough usable samples and at least one channel with
+  /// enough full periods for a useful spectrum.
+  bool hasEnoughData({
+    required WaveformRawData? raw,
+    required Map<String, WaveformMeasurements> measurements,
+    required SpectrumSettings settings,
+  }) {
+    if (raw == null) return false;
+
+    final rawByChannel = <String, Uint8List?>{
+      'ch1': raw.ch1Raw,
+      'ch2': raw.ch2Raw,
+      'ch3': raw.ch3Raw,
+      'ch4': raw.ch4Raw,
+    };
+    var hasUsableSamples = false;
+    var sawMeasurement = false;
+
+    for (final entry in rawByChannel.entries) {
+      final bytes = entry.value;
+      if (bytes == null) continue;
+      final skip = bytes.length > settings.leadingSamplesToSkip * 4
+          ? settings.leadingSamplesToSkip
+          : 0;
+      if (bytes.length - skip < minSpectrumSamples) continue;
+
+      final measurement = measurements[entry.key];
+      // A signal below the level threshold is excluded from the spectrum, so
+      // it must not keep the spectrum tab enabled either.
+      if (measurement != null && !hasEnoughSpectrumSignalLevel(measurement)) {
+        continue;
+      }
+      hasUsableSamples = true;
+      if (measurement == null) return true;
+      sawMeasurement = true;
+      if (hasEnoughFftPeriods(measurement)) return true;
+    }
+
+    return hasUsableSamples && !sawMeasurement;
+  }
+
+  /// Enabled channels that cannot produce a spectrum trace.
+  List<SpectrumChannelNotice> channelNotices({
+    required WaveformRawData? raw,
+    required Map<String, WaveformMeasurements> measurements,
+    required SpectrumSettings settings,
+    required bool Function(int channel) isChannelEnabled,
+    required int channelCount,
+  }) {
+    if (raw == null) return const [];
+    final notices = <SpectrumChannelNotice>[];
+
+    void checkChannel(
+      int number,
+      bool enabled,
+      Uint8List? bytes,
+      double? vdiv,
+    ) {
+      if (!enabled) return;
+      if (bytes == null || bytes.isEmpty || vdiv == null || vdiv <= 0) {
+        notices.add(
+          SpectrumChannelNotice(
+            channel: 'ch$number',
+            issue: SpectrumChannelIssue.noData,
+          ),
+        );
+        return;
+      }
+      final skip = bytes.length > settings.leadingSamplesToSkip * 4
+          ? settings.leadingSamplesToSkip
+          : 0;
+      if (bytes.length - skip < minSpectrumSamples) {
+        notices.add(
+          SpectrumChannelNotice(
+            channel: 'ch$number',
+            issue: SpectrumChannelIssue.tooFewSamples,
+          ),
+        );
+        return;
+      }
+      final measurement = measurements['ch$number'];
+      if (measurement != null && !hasEnoughSpectrumSignalLevel(measurement)) {
+        notices.add(
+          SpectrumChannelNotice(
+            channel: 'ch$number',
+            issue: SpectrumChannelIssue.signalTooSmall,
+          ),
+        );
+        return;
+      }
+      if (measurement != null && !hasEnoughFftPeriods(measurement)) {
+        notices.add(
+          SpectrumChannelNotice(
+            channel: 'ch$number',
+            issue: SpectrumChannelIssue.tooFewPeriods,
+          ),
+        );
+      }
+    }
+
+    checkChannel(1, isChannelEnabled(1), raw.ch1Raw, raw.vdivCh1);
+    checkChannel(2, isChannelEnabled(2), raw.ch2Raw, raw.vdivCh2);
+    if (channelCount >= 4) {
+      checkChannel(3, isChannelEnabled(3), raw.ch3Raw, raw.vdivCh3);
+      checkChannel(4, isChannelEnabled(4), raw.ch4Raw, raw.vdivCh4);
+    }
+    return notices;
+  }
+
+  /// Computes the spectrum of [raw] in an isolate.
+  ///
+  /// Channels are filtered with the same signal-level and period gates the UI
+  /// uses. Returns null when no channel is usable. The FFT itself runs in
+  /// [computeSpectrum]; this method only builds the request.
+  Future<SpectrumResult?> computeFromRaw({
+    required WaveformRawData? raw,
+    required Map<String, WaveformMeasurements> measurements,
+    required SpectrumSettings settings,
+    Map<String, SpectrumPowerState> previousPower = const {},
+  }) async {
+    if (raw == null ||
+        !hasEnoughData(
+          raw: raw,
+          measurements: measurements,
+          settings: settings,
+        )) {
+      return null;
+    }
+
+    final channels = <SpectrumChannelInput>[];
+    void addChannel(
+      int number,
+      Uint8List? bytes,
+      double? vdiv,
+      double? voffset,
+    ) {
+      if (bytes == null || bytes.isEmpty || vdiv == null || vdiv <= 0) return;
+      final measurement = measurements['ch$number'];
+      if (measurement != null && !hasEnoughSpectrumSignalLevel(measurement)) {
+        return;
+      }
+      if (measurement != null && !hasEnoughFftPeriods(measurement)) {
+        return;
+      }
+      channels.add(
+        SpectrumChannelInput(
+          label: 'ch$number',
+          raw: bytes,
+          vdiv: vdiv,
+          voffset: voffset ?? 0,
+        ),
+      );
+    }
+
+    addChannel(1, raw.ch1Raw, raw.vdivCh1, raw.voffsetCh1);
+    addChannel(2, raw.ch2Raw, raw.vdivCh2, raw.voffsetCh2);
+    addChannel(3, raw.ch3Raw, raw.vdivCh3, raw.voffsetCh3);
+    addChannel(4, raw.ch4Raw, raw.vdivCh4, raw.voffsetCh4);
+    // The scope may sparse the transfer (WFSU SP); the stored raw bytes are
+    // therefore sampled at the effective rate, not at the acquisition rate.
+    final effectiveSampleRate = raw.effectiveSampleRate;
+    if (channels.isEmpty || effectiveSampleRate <= 0) return null;
+
+    final request = SpectrumRequest(
+      channels: channels,
+      sampleRate: effectiveSampleRate,
+      settings: settings,
+      previousPower: settings.averaging == SpectrumAveraging.off
+          ? const <String, SpectrumPowerState>{}
+          : Map<String, SpectrumPowerState>.of(previousPower),
+    );
+    return compute(computeSpectrum, request);
+  }
+
+  /// Stores the power spectrum of [result] for the next average/hold step.
+  Map<String, SpectrumPowerState> powerStatesFromResult(SpectrumResult result) {
+    final next = <String, SpectrumPowerState>{};
+    for (final trace in result.traces) {
+      final powers = trace.powers;
+      if (powers == null) continue;
+      next[trace.channel] = SpectrumPowerState(
+        powers: powers,
+        count: trace.acquisitionCount,
+        fullScaleVolts: trace.fullScaleVolts,
+        sampleRate: trace.sampleRate,
+      );
+    }
+    return next;
   }
 
   Future<SpectrumResult> _ensure(String? acquisitionId) async {
@@ -341,4 +566,11 @@ class SpectrumService {
     final result = await _ensure(acquisitionId);
     return _summary(acquisitionId, result);
   }
+}
+
+class _SpectrumPowerEntry {
+  const _SpectrumPowerEntry(this.signature, this.states);
+
+  final String signature;
+  final Map<String, SpectrumPowerState> states;
 }

@@ -109,6 +109,11 @@ class AcquisitionService {
           acquisitionId: acquisitionId,
           channels: channels,
           fullMemory: fullMemory,
+          onProgress: (done, total) => context.reportProgress(
+            done: done,
+            total: total,
+            message: 'Reading the acquisition memory',
+          ),
         ),
       );
       return await future.timeout(

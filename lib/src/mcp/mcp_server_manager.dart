@@ -1,11 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import '../app/scope_runtime.dart';
 import 'mcp_activity_log.dart';
 import 'mcp_auth.dart';
+import 'mcp_network.dart';
 import 'mcp_registry.dart';
 import 'mcp_server_manager_status.dart';
 import 'mcp_settings.dart';
+import 'mcp_tls.dart';
 import 'mcp_transport.dart';
 
 export 'mcp_server_manager_status.dart';
@@ -18,21 +22,25 @@ class McpServerManager extends ChangeNotifier {
     McpActivityLog? activityLog,
     Future<McpSettings> Function()? loadSettings,
     Future<void> Function(McpSettings settings)? saveSettings,
+    Future<McpTlsIdentity> Function(String bindAddress)? tlsIdentityLoader,
   }) : tokens = tokenStore ?? McpTokenStore(),
        activityLog = activityLog ?? McpActivityLog(),
        _loadSettings = loadSettings ?? McpSettings.load,
-       _saveSettings = saveSettings ?? ((settings) => settings.save());
+       _saveSettings = saveSettings ?? ((settings) => settings.save()),
+       _tlsIdentityLoader = tlsIdentityLoader;
 
   final ScopeRuntime runtime;
   final McpTokenStore tokens;
   final McpActivityLog activityLog;
   final Future<McpSettings> Function() _loadSettings;
   final Future<void> Function(McpSettings settings) _saveSettings;
+  final Future<McpTlsIdentity> Function(String bindAddress)? _tlsIdentityLoader;
 
   McpSettings _settings = const McpSettings();
   McpServerStatus _status = McpServerStatus.stopped;
   String? _lastError;
   McpTransport? _transport;
+  McpTlsIdentity? _tlsIdentity;
   Future<void> _transition = Future<void>.value();
   bool _initialized = false;
 
@@ -42,11 +50,22 @@ class McpServerManager extends ChangeNotifier {
   bool get isRunning => _status == McpServerStatus.running;
   int get boundPort => _transport?.boundPort ?? _settings.port;
 
+  /// Whether the running (or configured) endpoint uses TLS.
+  bool get usesTls => _transport?.usesTls ?? _settings.usesTls;
+
+  /// SHA-256 fingerprint of the active self-signed LAN certificate.
+  String? get tlsFingerprint => _tlsIdentity?.fingerprintSha256;
+
   List<McpClientSessionInfo> get sessions =>
       _transport?.sessions ?? const <McpClientSessionInfo>[];
 
-  String get endpointUrl =>
-      'http://${_settings.bindAddress}:$boundPort${McpTransport.mcpPath}';
+  String get endpointUrl {
+    final scheme = usesTls ? 'https' : 'http';
+    final host = _settings.bindAddress.contains(':')
+        ? '[${_settings.bindAddress}]'
+        : _settings.bindAddress;
+    return '$scheme://$host:$boundPort${McpTransport.mcpPath}';
+  }
 
   McpRegistry get _registry =>
       McpRegistry(runtime: runtime, activityLog: activityLog);
@@ -74,9 +93,10 @@ class McpServerManager extends ChangeNotifier {
   /// Persists [settings] and applies them to the running server.
   Future<void> updateSettings(McpSettings settings) async {
     final previous = _settings;
-    if (!_isValidSettings(settings)) {
-      _lastError = 'The port must be between 1024 and 65535.';
-      _status = McpServerStatus.error;
+    final validationError = _validationError(settings);
+    if (validationError != null) {
+      _lastError = validationError;
+      if (_transport == null) _status = McpServerStatus.error;
       notifyListeners();
       return;
     }
@@ -85,7 +105,8 @@ class McpServerManager extends ChangeNotifier {
     await _enqueue(() async {
       final bindChanged =
           previous.port != settings.port ||
-          previous.bindAddress != settings.bindAddress;
+          previous.bindAddress != settings.bindAddress ||
+          previous.rateLimitPerMinute != settings.rateLimitPerMinute;
       if (!settings.enabled) {
         if (_transport != null) await _stop();
         return;
@@ -107,8 +128,26 @@ class McpServerManager extends ChangeNotifier {
     notifyListeners();
   });
 
-  bool _isValidSettings(McpSettings settings) =>
-      settings.port >= 1024 && settings.port <= 65535;
+  String? _validationError(McpSettings settings) {
+    if (settings.port < 1024 || settings.port > 65535) {
+      return 'The port must be between 1024 and 65535.';
+    }
+    if (settings.rateLimitPerMinute < McpSettings.minRateLimitPerMinute ||
+        settings.rateLimitPerMinute > McpSettings.maxRateLimitPerMinute) {
+      return 'The rate limit must be between '
+          '${McpSettings.minRateLimitPerMinute} and '
+          '${McpSettings.maxRateLimitPerMinute} requests per minute.';
+    }
+    if (settings.bindAddress == McpSettings.loopbackAddress) return null;
+    if (!settings.lanAccess) {
+      return 'Enable LAN access before binding to ${settings.bindAddress}.';
+    }
+    if (!McpNetworkAddresses.isPrivate(settings.bindAddress)) {
+      return 'Only the local address 127.0.0.1 or a private network interface '
+          'address can be bound.';
+    }
+    return null;
+  }
 
   Future<void> _enqueue(Future<void> Function() action) {
     final next = _transition.then((_) => action());
@@ -118,18 +157,34 @@ class McpServerManager extends ChangeNotifier {
 
   Future<void> _start() async {
     if (_transport != null) return;
-    if (!_isValidSettings(_settings)) {
+    final validationError = _validationError(_settings);
+    if (validationError != null) {
       _status = McpServerStatus.error;
-      _lastError = 'The port must be between 1024 and 65535.';
+      _lastError = validationError;
       notifyListeners();
       return;
     }
-    if (_settings.bindAddress != McpSettings.loopbackAddress) {
-      _status = McpServerStatus.error;
-      _lastError =
-          'Only the local address 127.0.0.1 is supported in this version.';
-      notifyListeners();
-      return;
+    SecurityContext? securityContext;
+    McpTlsIdentity? identity;
+    if (_settings.usesTls) {
+      try {
+        final loader =
+            _tlsIdentityLoader ??
+            (address) => McpTlsIdentity.loadOrCreate(bindAddress: address);
+        identity = await loader(_settings.bindAddress);
+        securityContext = identity.createSecurityContext();
+      } catch (error) {
+        _status = McpServerStatus.error;
+        _lastError = 'Could not create the TLS certificate: $error';
+        activityLog.log(
+          event: 'server',
+          success: false,
+          name: 'tls failed',
+          errorCode: 'tls_failed',
+        );
+        notifyListeners();
+        return;
+      }
     }
     final transport = McpTransport(
       bindAddress: _settings.bindAddress,
@@ -137,13 +192,17 @@ class McpServerManager extends ChangeNotifier {
       tokens: tokens,
       registry: _registry,
       activityLog: activityLog,
+      securityContext: securityContext,
+      maxRequestsPerMinute: _settings.rateLimitPerMinute,
     );
     try {
       await transport.start();
       _transport = transport;
+      _tlsIdentity = identity;
       _status = McpServerStatus.running;
       _lastError = null;
     } catch (error) {
+      _tlsIdentity = null;
       _status = McpServerStatus.error;
       _lastError = 'Could not start the MCP server: $error';
       activityLog.log(
@@ -159,6 +218,7 @@ class McpServerManager extends ChangeNotifier {
   Future<void> _stop() async {
     final transport = _transport;
     _transport = null;
+    _tlsIdentity = null;
     if (transport != null) {
       try {
         await transport.stop();

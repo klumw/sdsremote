@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import '../instrument/acquisition_settings.dart';
 import '../instrument/acquisition_settings_driver.dart';
+import '../instrument/advanced_trigger_driver.dart';
+import '../instrument/advanced_trigger_settings.dart';
 import '../instrument/channel_settings.dart';
 import '../instrument/channel_settings_driver.dart';
 import '../instrument/vertical_scale.dart';
@@ -21,6 +23,14 @@ class ConfigurationService {
 
   final DeviceService deviceService;
   final DeviceOperationManager operations;
+
+  /// Optional observer invoked after a command was written successfully.
+  ///
+  /// The UI uses this to append commands to an active macro recording. The
+  /// observer never changes how the command is applied.
+  void Function(String command)? onCommandWritten;
+
+  TriggerDriver? _triggerDriver;
 
   static const Duration _queryTimeout = Duration(seconds: 5);
 
@@ -42,7 +52,61 @@ class ConfigurationService {
     final instrument = await deviceService.getInstrument();
     if (instrument == null) throw const DeviceOfflineException();
     await instrument.writeString(command);
+    onCommandWritten?.call(command);
   }
+
+  /// Runs a UI configuration operation as one queued configuration job.
+  ///
+  /// The shared queue serializes the whole multi-command sequence against
+  /// MCP jobs and other UI device work; [allowDuringSession] keeps the
+  /// existing exclusive-session policy of the queue.
+  Future<T> _runUiJob<T>({
+    required String label,
+    required Future<T> Function() action,
+  }) {
+    return operations.run<T>(
+      kind: ScopeJobKind.configuration,
+      label: label,
+      priority: ScopeJobPriority.user,
+      origin: ScopeJobOrigin.ui,
+      allowDuringSession: true,
+      action: (_) => action(),
+    );
+  }
+
+  /// Queries one SCPI command over the shared instrument through the queue.
+  Future<String> queryCommand(
+    String command, {
+    int maxLen = 256,
+    Duration? timeout,
+  }) => _runUiJob(
+    label: 'Query instrument',
+    action: () => _query(command, maxLen: maxLen, timeout: timeout),
+  );
+
+  /// Gateway for the channel settings dialog, serialized through the shared
+  /// device queue.
+  ChannelSettingsGateway channelSettingsGateway({required int channelCount}) =>
+      _QueuedChannelSettingsGateway(this, channelCount);
+
+  /// Gateway for the acquisition settings dialog, serialized through the
+  /// shared device queue.
+  AcquisitionSettingsGateway acquisitionSettingsGateway({
+    required int channelCount,
+  }) => _QueuedAcquisitionSettingsGateway(this, channelCount);
+
+  /// Trigger driver shared by the UI dialogs.
+  ///
+  /// The instance is cached so the pattern-selection probe result survives
+  /// across dialog sessions. Each driver operation runs as one queued job so
+  /// its SCPI sequence cannot interleave with MCP work.
+  TriggerDriver get triggerDriver =>
+      _triggerDriver ??= _QueuedTriggerDriver(this);
+
+  /// Gateway for the advanced trigger dialog, serialized through the shared
+  /// device queue.
+  AdvancedTriggerGateway advancedTriggerGateway() =>
+      _QueuedAdvancedTriggerGateway(this);
 
   /// Reads the complete device configuration as JSON-safe data.
   ///
@@ -206,7 +270,7 @@ class ConfigurationService {
     );
   }
 
-  Future<int> _channelCount() async {
+  Future<int> channelCount() async {
     final instrument = await deviceService.getInstrument();
     if (instrument == null) throw const DeviceOfflineException();
     return deviceService.identity?.channelCount ??
@@ -239,7 +303,7 @@ class ConfigurationService {
       label: 'Set channel state',
       origin: origin,
       action: () async {
-        final channelCount = await _channelCount();
+        final channelCount = await this.channelCount();
         final number = _parseChannel(channel, channelCount);
         await _write('C$number:TRA ${enabled ? 'ON' : 'OFF'}');
         final readback = await _query('C$number:TRA?');
@@ -287,7 +351,7 @@ class ConfigurationService {
       label: 'Set channel scale',
       origin: origin,
       action: () async {
-        final channelCount = await _channelCount();
+        final channelCount = await this.channelCount();
         final number = _parseChannel(channel, channelCount);
         if (!voltsPerDiv.isFinite) {
           throw const ServiceValidationException(
@@ -329,7 +393,7 @@ class ConfigurationService {
       label: 'Set channel offset',
       origin: origin,
       action: () async {
-        final channelCount = await _channelCount();
+        final channelCount = await this.channelCount();
         final number = _parseChannel(channel, channelCount);
         if (!offsetVolts.isFinite) {
           throw const ServiceValidationException(
@@ -428,7 +492,7 @@ class ConfigurationService {
       label: 'Set trigger',
       origin: origin,
       action: () async {
-        final channelCount = await _channelCount();
+        final channelCount = await this.channelCount();
         TriggerSource? parsedSource;
         if (source != null) {
           final normalized = source.trim().toUpperCase();
@@ -543,4 +607,130 @@ class ConfigurationService {
       },
     );
   }
+}
+
+class _QueuedChannelSettingsGateway implements ChannelSettingsGateway {
+  const _QueuedChannelSettingsGateway(this._service, this._channelCount);
+
+  final ConfigurationService _service;
+  final int _channelCount;
+
+  @override
+  Future<ChannelSnapshot> read(int channel) => _service._runUiJob(
+    label: 'Read channel settings',
+    action: () => _service._channelGateway(_channelCount).read(channel),
+  );
+
+  @override
+  Future<ChannelApplyResult> apply(ChannelSettings settings) =>
+      _service._runUiJob(
+        label: 'Apply channel settings',
+        action: () => _service._channelGateway(_channelCount).apply(settings),
+      );
+}
+
+class _QueuedAcquisitionSettingsGateway implements AcquisitionSettingsGateway {
+  const _QueuedAcquisitionSettingsGateway(this._service, this._channelCount);
+
+  final ConfigurationService _service;
+  final int _channelCount;
+
+  ScpiAcquisitionSettingsGateway _raw() => ScpiAcquisitionSettingsGateway(
+    query: _service._query,
+    write: _service._write,
+    channelCount: _channelCount,
+  );
+
+  @override
+  Future<AcquisitionSnapshot> read() => _service._runUiJob(
+    label: 'Read acquisition settings',
+    action: () => _raw().read(),
+  );
+
+  @override
+  Future<AcquisitionApplyResult> apply(AcquisitionSettings settings) =>
+      _service._runUiJob(
+        label: 'Apply acquisition settings',
+        action: () => _raw().apply(settings),
+      );
+}
+
+class _QueuedAdvancedTriggerGateway implements AdvancedTriggerGateway {
+  const _QueuedAdvancedTriggerGateway(this._service);
+
+  final ConfigurationService _service;
+
+  ScpiAdvancedTriggerGateway _raw() => ScpiAdvancedTriggerGateway(
+    query: _service._query,
+    write: _service._write,
+  );
+
+  @override
+  Future<AdvancedTriggerSnapshot> read(AdvancedTriggerSettings fallback) =>
+      _service._runUiJob(
+        label: 'Read advanced trigger settings',
+        action: () => _raw().read(fallback),
+      );
+
+  @override
+  Future<AdvancedTriggerApplyResult> apply(
+    AdvancedTriggerSettings settings, {
+    double levelToleranceVolts = 0.01,
+  }) => _service._runUiJob(
+    label: 'Apply advanced trigger settings',
+    action: () =>
+        _raw().apply(settings, levelToleranceVolts: levelToleranceVolts),
+  );
+}
+
+class _QueuedTriggerDriver extends TriggerDriver {
+  _QueuedTriggerDriver(this._service)
+    : super(
+        query: _service._query,
+        write: (command) async {
+          try {
+            await _service._write(command);
+            return true;
+          } catch (_) {
+            // TriggerDriver reports failed writes as a result instead of
+            // throwing.
+            return false;
+          }
+        },
+      );
+
+  final ConfigurationService _service;
+
+  @override
+  Future<TriggerSnapshot> read({SerialBus serialBus = SerialBus.i2c}) =>
+      _service._runUiJob(
+        label: 'Read trigger settings',
+        action: () => super.read(serialBus: serialBus),
+      );
+
+  @override
+  Future<TriggerApplyResult> apply(
+    TriggerConfig config, {
+    int analogChannelCount = 4,
+    double levelToleranceVolts = 1e-6,
+  }) => _service._runUiJob(
+    label: 'Apply trigger settings',
+    action: () => super.apply(
+      config,
+      analogChannelCount: analogChannelCount,
+      levelToleranceVolts: levelToleranceVolts,
+    ),
+  );
+
+  @override
+  Future<bool> autoSet50() => _service._runUiJob(
+    label: 'Auto set trigger level',
+    action: () => super.autoSet50(),
+  );
+
+  @override
+  Future<String?> lastScpiError() => _service._runUiJob(
+    label: 'Read SCPI error queue',
+    action: () => super.lastScpiError(),
+  );
 }

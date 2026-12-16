@@ -11,15 +11,7 @@ extension _HomeAcquisitionSettings on _OsciHomePageState {
       _showErrorSnackBar('Device is offline');
       return;
     }
-    final instrument = await _getInstrument();
-    if (instrument == null) {
-      _showErrorSnackBar('Device is offline');
-      return;
-    }
-    final gateway = ScpiAcquisitionSettingsGateway(
-      query: (command, {int maxLen = 256, Duration? timeout}) =>
-          instrument.queryString(command, maxLen: maxLen, timeout: timeout),
-      write: (command) => instrument.writeString(command),
+    final gateway = _runtime.configuration.acquisitionSettingsGateway(
       channelCount: _numChannels,
     );
     if (!mounted) return;

@@ -30,9 +30,6 @@ extension _HomeSettings on _OsciHomePageState {
       },
       onOpenShortcuts: _openKeyboardShortcutsDialog,
       onOpenAiConfiguration: _openAiConfigurationDialog,
-      onOpenMcpConfiguration: _mcpManager == null
-          ? null
-          : () => showMcpConfigurationDialog(context, _mcpManager!),
       screenshotDestination: _screenshotDestination.id,
       onScreenshotDestinationChanged: (value) async {
         final destination = ScreenshotDestination.fromPreference(value);
@@ -92,7 +89,8 @@ extension _HomeSettings on _OsciHomePageState {
     );
   }
 
-  /// Opens the AI configuration dialog for provider, token, model and skills.
+  /// Opens the AI configuration dialog for provider, token, model, MCP server
+  /// and skills.
   Future<void> _openAiConfigurationDialog() async {
     final result = await showAiConfigurationDialog(
       context,
@@ -103,6 +101,9 @@ extension _HomeSettings on _OsciHomePageState {
       apiToken: _aiApiToken,
       modelName: _llmModel,
       skillsController: SkillsController.instance,
+      onOpenMcpConfiguration: _mcpManager == null
+          ? null
+          : () => showMcpConfigurationDialog(context, _mcpManager!),
     );
     if (result == null || !mounted) return;
     await _applyAiConfiguration(result);

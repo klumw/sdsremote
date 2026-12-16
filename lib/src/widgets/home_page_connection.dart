@@ -365,15 +365,23 @@ extension _HomeConnection on _OsciHomePageState {
     }
   }
 
+  /// Appends [command] to the active macro recording.
+  ///
+  /// Shared by [_sendCommand] and the configuration service hook so trigger
+  /// and settings writes are recorded exactly like direct UI commands.
+  void _recordMacroCommand(String command) {
+    if (_isMacroRecording) {
+      _currentMacroContent += 'cmd("$command")\n';
+    }
+  }
+
   /// Sends a SCPI command to the instrument and returns true if successful.
   /// Shows error message on failure.
   /// If a macro recording is in progress the command is captured into
   /// [_currentMacroContent].
   Future<bool> _sendCommand(String command) async {
     // Capture SCPI commands during macro recording
-    if (_isMacroRecording) {
-      _currentMacroContent += 'cmd("$command")\n';
-    }
+    _recordMacroCommand(command);
 
     if (!_isOnline) {
       AppLogger().error('Popup: Device is offline');

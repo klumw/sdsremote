@@ -8,6 +8,7 @@ import '../services/device_operation_manager.dart';
 import '../services/device_service.dart';
 import '../services/digital_service.dart';
 import '../services/measurement_service.dart';
+import '../services/reference_waveform_service.dart';
 import '../services/spectrum_service.dart';
 import '../services/waveform_service.dart';
 import 'app_preferences.dart';
@@ -39,6 +40,7 @@ class ScopeRuntime extends ChangeNotifier {
       waveforms: waveforms,
     );
     spectrum = SpectrumService(store: acquisitions, waveforms: waveforms);
+    references = ReferenceWaveformService(waveforms: waveforms);
     digital = DigitalService(device: device, operations: operations);
     device.addListener(_notify);
     operations.addListener(_notify);
@@ -52,6 +54,7 @@ class ScopeRuntime extends ChangeNotifier {
   late final WaveformService waveforms;
   late final MeasurementService measurements;
   late final SpectrumService spectrum;
+  late final ReferenceWaveformService references;
   late final DigitalService digital;
 
   bool _initialized = false;

@@ -8,6 +8,8 @@ import 'package:mcp_dart/mcp_dart.dart';
 
 import 'mcp_activity_log.dart';
 import 'mcp_auth.dart';
+import 'mcp_network.dart';
+import 'mcp_rate_limiter.dart';
 import 'mcp_registry.dart';
 import 'mcp_settings.dart';
 
@@ -19,6 +21,7 @@ class McpClientSessionInfo {
     required this.clientLabel,
     required this.connectedAt,
     required this.lastActivityAt,
+    this.remoteAddress,
   });
 
   final String id;
@@ -26,6 +29,7 @@ class McpClientSessionInfo {
   final String clientLabel;
   final DateTime connectedAt;
   final DateTime lastActivityAt;
+  final String? remoteAddress;
 }
 
 class _McpSession {
@@ -35,6 +39,7 @@ class _McpSession {
     required this.clientLabel,
     required this.transport,
     required this.connectedAt,
+    required this.remoteAddress,
   }) : lastActivityAt = connectedAt;
 
   final String id;
@@ -42,6 +47,7 @@ class _McpSession {
   final String clientLabel;
   final StreamableHTTPServerTransport transport;
   final DateTime connectedAt;
+  final String? remoteAddress;
   DateTime lastActivityAt;
 }
 
@@ -59,8 +65,14 @@ class McpTransport {
     required this.tokens,
     required this.registry,
     required this.activityLog,
+    this.securityContext,
+    McpRateLimiter? rateLimiter,
+    int maxRequestsPerMinute = McpSettings.defaultRateLimitPerMinute,
+    DateTime Function()? now,
     this.maxBodyBytes = 4 * 1024 * 1024,
-  });
+  }) : rateLimiter =
+           rateLimiter ??
+           McpRateLimiter(maxRequests: maxRequestsPerMinute, now: now);
 
   static const String mcpPath = '/mcp';
 
@@ -69,7 +81,12 @@ class McpTransport {
   final McpTokenStore tokens;
   final McpRegistry registry;
   final McpActivityLog activityLog;
+  final SecurityContext? securityContext;
+  final McpRateLimiter rateLimiter;
   final int maxBodyBytes;
+
+  /// Whether the transport serves HTTPS.
+  bool get usesTls => securityContext != null;
 
   final Random _random = Random.secure();
   final Map<String, _McpSession> _sessions = {};
@@ -89,6 +106,7 @@ class McpTransport {
           clientLabel: session.clientLabel,
           connectedAt: session.connectedAt,
           lastActivityAt: session.lastActivityAt,
+          remoteAddress: session.remoteAddress,
         ),
       )
       .toList(growable: false);
@@ -97,20 +115,23 @@ class McpTransport {
     if (bindAddress == McpSettings.loopbackAddress) {
       return const {'127.0.0.1', 'localhost', '::1'};
     }
-    return {bindAddress};
+    return {McpNetworkAddresses.normalizeHost(bindAddress)};
   }
 
   Future<void> start() async {
     if (_server != null) throw StateError('The MCP server is already running.');
-    final server = await HttpServer.bind(bindAddress, port);
+    final server = securityContext == null
+        ? await HttpServer.bind(bindAddress, port)
+        : await HttpServer.bindSecure(bindAddress, port, securityContext!);
     _server = server;
     server.listen((request) {
       unawaited(_handleRequest(request));
     });
+    final scheme = usesTls ? 'https' : 'http';
     activityLog.log(
       event: 'server',
       success: true,
-      name: 'listening on http://$bindAddress:${server.port}$mcpPath',
+      name: 'listening on $scheme://$bindAddress:${server.port}$mcpPath',
     );
   }
 
@@ -209,6 +230,30 @@ class McpTransport {
       return;
     }
 
+    final limit = rateLimiter.check(auth.tokenId);
+    if (!limit.allowed) {
+      activityLog.log(
+        event: 'http',
+        success: false,
+        tokenId: auth.tokenId,
+        name: '${request.method} ${request.uri.path}',
+        errorCode: 'rate_limited',
+      );
+      request.response
+        ..statusCode = HttpStatus.tooManyRequests
+        ..headers.set(
+          HttpHeaders.retryAfterHeader,
+          '${limit.retryAfterSeconds}',
+        );
+      await _writeJsonRpcError(
+        request.response,
+        HttpStatus.tooManyRequests,
+        'Too many requests',
+        code: -32000,
+      );
+      return;
+    }
+
     if (request.method == 'POST') {
       await _handlePost(request, auth);
     } else if (request.method == 'GET' || request.method == 'DELETE') {
@@ -227,11 +272,7 @@ class McpTransport {
     if (hostHeader == null || hostHeader.trim().isEmpty) return false;
     final parsed = Uri.tryParse('http://${hostHeader.trim()}');
     if (parsed == null || parsed.host.isEmpty) return false;
-    final host = parsed.host.toLowerCase();
-    // Remove IPv6 brackets.
-    final normalizedHost = host.startsWith('[') && host.endsWith(']')
-        ? host.substring(1, host.length - 1)
-        : host;
+    final normalizedHost = McpNetworkAddresses.normalizeHost(parsed.host);
     if (!_allowedHostNames.contains(normalizedHost)) return false;
     if (parsed.hasPort && parsed.port != boundPort) return false;
     return true;
@@ -322,6 +363,7 @@ class McpTransport {
     McpAuthContext auth,
     String clientLabel,
   ) async {
+    final remoteAddress = request.connectionInfo?.remoteAddress.address;
     late StreamableHTTPServerTransport transport;
     transport = _newTransport(
       sessionIdGenerator: _newSessionId,
@@ -332,12 +374,13 @@ class McpTransport {
           clientLabel: clientLabel,
           transport: transport,
           connectedAt: DateTime.now(),
+          remoteAddress: remoteAddress,
         );
         activityLog.log(
           event: 'session',
           success: true,
           tokenId: auth.tokenId,
-          name: 'connected $clientLabel',
+          name: 'connected $clientLabel from ${remoteAddress ?? 'unknown'}',
         );
       },
     );
@@ -509,8 +552,9 @@ class McpTransport {
   Future<void> _writeJsonRpcError(
     HttpResponse response,
     int status,
-    String message,
-  ) async {
+    String message, {
+    int code = -32600,
+  }) async {
     response
       ..statusCode = status
       ..headers.contentType = ContentType.json
@@ -518,7 +562,7 @@ class McpTransport {
         jsonEncode({
           'jsonrpc': '2.0',
           'id': null,
-          'error': {'code': -32600, 'message': message},
+          'error': {'code': code, 'message': message},
         }),
       );
     await response.close();

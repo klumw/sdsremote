@@ -23,7 +23,8 @@ class AiConfigurationResult {
   final String modelName;
 }
 
-/// Opens the dialog that configures the AI provider, token, model and skills.
+/// Opens the dialog that configures the AI provider, token, model, MCP server
+/// and skills.
 ///
 /// Returns the edited values when the user presses SAVE, or null when the
 /// dialog is cancelled or dismissed.
@@ -34,6 +35,7 @@ Future<AiConfigurationResult?> showAiConfigurationDialog(
   required String apiToken,
   required String modelName,
   SkillsController? skillsController,
+  VoidCallback? onOpenMcpConfiguration,
 }) {
   return showDialog<AiConfigurationResult>(
     context: context,
@@ -44,11 +46,13 @@ Future<AiConfigurationResult?> showAiConfigurationDialog(
       apiToken: apiToken,
       modelName: modelName,
       skillsController: skillsController,
+      onOpenMcpConfiguration: onOpenMcpConfiguration,
     ),
   );
 }
 
-/// Configures the AI provider, the API token, the model and the AI skills.
+/// Configures the AI provider, the API token, the model, the MCP server and
+/// the AI skills.
 class AiConfigurationDialog extends StatefulWidget {
   const AiConfigurationDialog({
     super.key,
@@ -57,6 +61,7 @@ class AiConfigurationDialog extends StatefulWidget {
     required this.apiToken,
     required this.modelName,
     this.skillsController,
+    this.onOpenMcpConfiguration,
   });
 
   /// Names shown in the provider dropdown.
@@ -76,6 +81,9 @@ class AiConfigurationDialog extends StatefulWidget {
   /// Defaults to [SkillsController.instance] when omitted, which keeps the
   /// dialog usable in widget tests without an initialized skill registry.
   final SkillsController? skillsController;
+
+  /// Opens the MCP server configuration dialog when MCP is available.
+  final VoidCallback? onOpenMcpConfiguration;
 
   @override
   State<AiConfigurationDialog> createState() => _AiConfigurationDialogState();
@@ -151,6 +159,10 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
                     _section('AI API Token', _buildTokenField()),
                     const SizedBox(height: 18),
                     _section('LLM Model', _buildModelField()),
+                    if (widget.onOpenMcpConfiguration != null) ...[
+                      const SizedBox(height: 18),
+                      _buildMcpServerSection(),
+                    ],
                     const SizedBox(height: 18),
                     _buildSkillsSection(),
                   ],
@@ -191,8 +203,8 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
                   ),
                 ),
                 Text(
-                  'Provider, credentials, model and skills for the AI '
-                  'assistants',
+                  'Provider, credentials, model, MCP server and skills for the '
+                  'AI assistants',
                   style: TextStyle(color: Colors.white60, fontSize: 12),
                 ),
               ],
@@ -266,6 +278,28 @@ class _AiConfigurationDialogState extends State<AiConfigurationDialog> {
         hintText: 'e.g. deepseek-flash',
         hintStyle: TextStyle(color: Colors.white24, fontSize: 13),
         contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      ),
+    );
+  }
+
+  Widget _buildMcpServerSection() {
+    return _section(
+      'MCP Server',
+      Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'The MCP server lets external AI assistants operate SDS-Remote.',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ),
+          _buildActionButton(
+            key: const ValueKey('open-mcp-configuration-button'),
+            icon: Icons.hub,
+            label: 'MCP SERVER',
+            onPressed: widget.onOpenMcpConfiguration!,
+          ),
+        ],
       ),
     );
   }

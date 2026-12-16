@@ -22,10 +22,7 @@ import '../app/screen_settings.dart';
 import '../app/window_state.dart';
 import '../ai/skills/skills_controller.dart';
 import '../ai/token_usage_tracker.dart';
-import '../instrument/acquisition_settings_driver.dart';
-import '../instrument/advanced_trigger_driver.dart';
 import '../instrument/advanced_trigger_settings.dart';
-import '../instrument/channel_settings_driver.dart';
 import '../instrument/vertical_scale.dart';
 import '../waveform/cursor_geometry.dart';
 import '../trigger/decode_scpi.dart';
@@ -502,7 +499,6 @@ class _OsciHomePageState extends State<OsciHomePage>
       <PatternChannel, PatternState>{};
 
   /// Cached trigger driver; keeps the pattern-selection probe result.
-  TriggerDriver? _triggerDriver;
 
   DeviceParams? _deviceParams;
   bool _waveformAcquired = false;
@@ -845,6 +841,7 @@ class _OsciHomePageState extends State<OsciHomePage>
     );
     _scopeWorkerQueue = _runtime.operations.queue;
     _scopeWorkerQueue.addListener(_onWorkerQueueChanged);
+    _runtime.configuration.onCommandWritten = _recordMacroCommand;
     _waveformHistory = WaveformHistoryController();
     _waveformHistory.addListener(_onWaveformHistoryChanged);
     _tokenUsageListener = () => _setState(() {});
@@ -912,6 +909,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       },
     );
     _spectrumController = SpectrumController(
+      spectrumService: _runtime.spectrum,
       readRawData: () => _lastRawData,
       readMeasurements: _acquiredMeasurements,
       isChannelEnabled: (channel) => switch (channel) {
@@ -1190,6 +1188,7 @@ class _OsciHomePageState extends State<OsciHomePage>
     _waveformHistory.removeListener(_onWaveformHistoryChanged);
     _waveformHistory.dispose();
     _scopeWorkerQueue.removeListener(_onWorkerQueueChanged);
+    _runtime.configuration.onCommandWritten = null;
     if (_ownsRuntime) {
       _runtime.dispose();
     } else {
