@@ -40,10 +40,11 @@ const Set<String> macroSequenceUnsupportedMetrics = <String>{
 /// not continuous responses or compression sweeps.
 final RegExp _managedSweepHint = RegExp(
   r'(?:'
-  r'\bfrequency\s+(?:response|sweep)s?\b|'
+  r'\bfrequency[-\s]+(?:response|sweep)s?\b|'
   r'\bfrequenzgang\b|'
   r'\bfrequenzantwort\b|'
-  r'\bfrequenz[- ]?sweep\b|'
+  r'\bfrequenz[-\s]?(?:gang|antwort)\b|'
+  r'\bfrequenz[-\s]?sweep\b|'
   r'\bbode\b|'
   r'\bamplitude[- ]?sweep\b|'
   r'\bamplituden[- ]?sweep\b|'

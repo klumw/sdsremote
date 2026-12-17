@@ -56,7 +56,10 @@ Map<String, dynamic> buildPlanMeasurementSchema(PlannerCatalog catalog) {
         'additionalProperties': true,
         'description':
             'Values the user stated, with camelCase keys and SI units '
-            '(frequencyHz, amplitudeVpp, offsetV, channel). Do not invent '
+            '(frequencyHz, frequenciesHz, startFrequencyHz, stopFrequencyHz, '
+            'pointCount, amplitudeVpp, offsetV, channel). Put only explicitly '
+            'named frequencies in frequenciesHz; a stated range belongs in '
+            'startFrequencyHz, stopFrequencyHz and pointCount. Do not invent '
             'values.',
       },
       'safetyHints': <String, dynamic>{

@@ -60,6 +60,10 @@ ParameterValue validateParameterValue(ParamSpec spec, Object? raw) {
           'Enter one or more numbers separated by commas.',
         );
       }
+      final maxItems = spec.maxItems;
+      if (maxItems != null && values.length > maxItems) {
+        return ParameterValue.invalid('Enter at most $maxItems values.');
+      }
       return ParameterValue.valid(values);
     case ParamType.boolean:
       final value = _bool(raw);

@@ -87,6 +87,7 @@ class ParamSpec {
     this.unit,
     this.min,
     this.max,
+    this.maxItems,
     this.options,
     this.defaultValue,
     this.help,
@@ -121,6 +122,12 @@ class ParamSpec {
 
   /// Inclusive maximum.
   final num? max;
+
+  /// Maximum number of values for a `numberList` parameter.
+  ///
+  /// The list validator rejects longer lists so a generated range and explicit
+  /// frequencies cannot exceed the tool limit without a form correction.
+  final int? maxItems;
 
   /// Options of a choice parameter.
   final List<InputOption>? options;
@@ -188,6 +195,13 @@ class ParamSpec {
     if (key.isEmpty) errors.add('A parameter has an empty key.');
     if (question.trim().isEmpty) {
       errors.add('Parameter "$key" has an empty question.');
+    }
+    final maxItems = this.maxItems;
+    if (maxItems != null && maxItems < 1) {
+      errors.add('Parameter "$key" has a non-positive maxItems.');
+    }
+    if (maxItems != null && type != ParamType.numberList) {
+      errors.add('Parameter "$key" sets maxItems on a non-list parameter.');
     }
     if (type == ParamType.singleChoice || type == ParamType.multiChoice) {
       if (options == null || options!.isEmpty) {

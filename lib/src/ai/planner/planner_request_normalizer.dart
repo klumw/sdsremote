@@ -11,6 +11,8 @@ library;
 import 'dart:math' as math;
 
 import '../sweep_measurement_detection.dart';
+import 'models/frequency_spec.dart';
+import 'models/input_form.dart';
 import 'models/measurement_request.dart';
 import 'planner_config.dart';
 
@@ -126,9 +128,10 @@ final RegExp _thdHint = RegExp(
 ///
 /// A stated range ("100 Hz to 25 kHz", "over the range", "in 10 steps") is a
 /// sweep. The gain recipe `audio.gain` is replaced by
-/// `audio.frequency_response`; series recipes receive a generated frequency
-/// list. A fixed frequency that contradicts the range is removed, and the
-/// step count becomes `pointCount` or the series length.
+/// `audio.frequency_response`; series recipes receive a frequency list that
+/// merges explicit frequencies with the generated range points. A fixed
+/// frequency that contradicts the range is removed, and the step count becomes
+/// `pointCount` or the series length.
 MeasurementRequest applyStatedFrequencyRange(
   MeasurementRequest request,
   String originalText,
@@ -136,7 +139,19 @@ MeasurementRequest applyStatedFrequencyRange(
   final known = Map<String, Object?>.of(request.knownParameters);
   final measurements = List<String>.of(request.measurements);
   final text = '$originalText ${request.goal}';
-  final range = _statedFrequencyRange(known, text);
+  final textSeriesRange = _parseSeriesRange(text);
+  final seriesRequested = measurements.any(_frequencySeriesRecipes.contains);
+  final ({double start, double stop})? range;
+  if (seriesRequested) {
+    final knownRange = _knownFrequencyRange(known);
+    range =
+        knownRange ??
+        (textSeriesRange == null
+            ? null
+            : (start: textSeriesRange.start, stop: textSeriesRange.stop));
+  } else {
+    range = _statedFrequencyRange(known, text);
+  }
   final steps = _statedPointCount(known, text);
   final hasSweepRecipe =
       measurements.contains('audio.frequency_response') ||
@@ -199,21 +214,25 @@ MeasurementRequest applyStatedFrequencyRange(
         changed = true;
       }
     }
-    if (measurements.any(_frequencySeriesRecipes.contains) &&
-        !known.containsKey(PlannerKeys.frequenciesHz)) {
-      known[PlannerKeys.frequenciesHz] = _statedFrequencyList(
-        range.start,
-        range.stop,
-        steps ?? 10,
-        _isLinearSpacing(known),
-      );
-      changed = true;
-    }
   } else if (hasSweepRecipe &&
       steps != null &&
       !known.containsKey(PlannerKeys.pointCount)) {
     known[PlannerKeys.pointCount] = steps;
     changed = true;
+  }
+
+  if (measurements.any(_frequencySeriesRecipes.contains)) {
+    final frequencies = _combinedSeriesFrequencies(
+      known: known,
+      text: text,
+      range: range,
+      steps: steps,
+      textRange: textSeriesRange,
+    );
+    if (frequencies != null) {
+      known[PlannerKeys.frequenciesHz] = frequencies;
+      changed = true;
+    }
   }
 
   if (hasSweepRecipe || measurements.contains('audio.frequency_response')) {
@@ -689,25 +708,212 @@ int? _statedPointCount(Map<String, Object?> known, String text) {
   return value.clamp(2, 50).toInt();
 }
 
-List<double> _statedFrequencyList(
-  double start,
-  double stop,
-  int count,
-  bool linear,
+({double start, double stop})? _knownFrequencyRange(
+  Map<String, Object?> known,
 ) {
-  final points = <double>[start];
-  if (count <= 1) return points;
-  final ratio = stop / start;
-  final step = (stop - start) / (count - 1);
-  for (var index = 1; index < count - 1; index++) {
-    points.add(
-      linear
-          ? start + step * index
-          : start * math.pow(ratio, index / (count - 1)),
-    );
+  final start = _asDouble(known[PlannerKeys.startFrequencyHz]);
+  final stop = _asDouble(known[PlannerKeys.stopFrequencyHz]);
+  if (start != null &&
+      stop != null &&
+      start.isFinite &&
+      stop.isFinite &&
+      start > 0 &&
+      stop > start) {
+    return (start: start, stop: stop);
   }
-  points.add(stop);
-  return points;
+  return null;
+}
+
+/// Frequency range patterns used for series requests.
+///
+/// A plain "und"/"and" between two frequencies is an explicit list, not a
+/// range, unless it is part of "between ... and ..." or "zwischen ... und ...".
+final RegExp _seriesRangeBothUnits = RegExp(
+  r'(\d+(?:[.,]\d+)?)\s*(hz|khz|mhz)\s*'
+  r'(?:-|–|—|bis(?:\s+zu)?|to|\.\.)\s*'
+  r'(\d+(?:[.,]\d+)?)\s*(hz|khz|mhz)',
+  caseSensitive: false,
+);
+
+final RegExp _seriesRangeBothUnitsBetween = RegExp(
+  r'(?:between|zwischen)\s+(\d+(?:[.,]\d+)?)\s*(hz|khz|mhz)\s+'
+  r'(?:and|und)\s+(\d+(?:[.,]\d+)?)\s*(hz|khz|mhz)',
+  caseSensitive: false,
+);
+
+final RegExp _seriesRangeSharedUnit = RegExp(
+  r'(\d+(?:[.,]\d+)?)\s*(?:-|–|—|bis(?:\s+zu)?|to|\.\.)\s*'
+  r'(\d+(?:[.,]\d+)?)\s*(hz|khz|mhz)',
+  caseSensitive: false,
+);
+
+final RegExp _seriesRangeSharedUnitBetween = RegExp(
+  r'(?:between|zwischen)\s+(\d+(?:[.,]\d+)?)\s+'
+  r'(?:and|und)\s+(\d+(?:[.,]\d+)?)\s*(hz|khz|mhz)',
+  caseSensitive: false,
+);
+
+({double start, double stop, int startIndex, int endIndex})? _parseSeriesRange(
+  String text,
+) {
+  double? first;
+  double? second;
+  Match? matched;
+  final both = _seriesRangeBothUnits.firstMatch(text);
+  if (both != null) {
+    first = _parseValue(both.group(1)!) * _multiplier(both.group(2)!);
+    second = _parseValue(both.group(3)!) * _multiplier(both.group(4)!);
+    matched = both;
+  } else {
+    final betweenBoth = _seriesRangeBothUnitsBetween.firstMatch(text);
+    if (betweenBoth != null) {
+      first =
+          _parseValue(betweenBoth.group(1)!) *
+          _multiplier(betweenBoth.group(2)!);
+      second =
+          _parseValue(betweenBoth.group(3)!) *
+          _multiplier(betweenBoth.group(4)!);
+      matched = betweenBoth;
+    } else {
+      final shared = _seriesRangeSharedUnit.firstMatch(text);
+      if (shared != null) {
+        final unit = _multiplier(shared.group(3)!);
+        first = _parseValue(shared.group(1)!) * unit;
+        second = _parseValue(shared.group(2)!) * unit;
+        matched = shared;
+      } else {
+        final betweenShared = _seriesRangeSharedUnitBetween.firstMatch(text);
+        if (betweenShared != null) {
+          final unit = _multiplier(betweenShared.group(3)!);
+          first = _parseValue(betweenShared.group(1)!) * unit;
+          second = _parseValue(betweenShared.group(2)!) * unit;
+          matched = betweenShared;
+        }
+      }
+    }
+  }
+  if (matched == null || first == null || second == null) return null;
+  if (!first.isFinite || !second.isFinite || first <= 0 || second <= 0) {
+    return null;
+  }
+  final start = math.min(first, second);
+  final stop = math.max(first, second);
+  if (stop <= start) return null;
+  return (
+    start: start,
+    stop: stop,
+    startIndex: matched.start,
+    endIndex: matched.end,
+  );
+}
+
+List<double>? _combinedSeriesFrequencies({
+  required Map<String, Object?> known,
+  required String text,
+  required ({double start, double stop})? range,
+  required int? steps,
+  required ({double start, double stop, int startIndex, int endIndex})?
+  textRange,
+}) {
+  final knownList = _numberList(known[PlannerKeys.frequenciesHz]);
+  final textExplicit = _explicitFrequenciesFromText(
+    text,
+    maskedSpans: <({int start, int end})>[
+      if (textRange != null)
+        (start: textRange.startIndex, end: textRange.endIndex),
+      ..._stepCountSpans(text),
+    ],
+  );
+  final explicit = <double>[];
+  FrequencyRange? frequencyRange;
+  if (range != null) {
+    final count = (steps ?? 10).clamp(2, 50).toInt();
+    final linear = _isLinearSpacing(known);
+    frequencyRange = FrequencyRange(
+      start: range.start,
+      stop: range.stop,
+      pointCount: count,
+      linear: linear,
+    );
+    final generated = generateFrequencyRange(
+      start: range.start,
+      stop: range.stop,
+      pointCount: count,
+      linear: linear,
+    );
+    if (knownList != null && !_matchesRangePoints(knownList, generated)) {
+      explicit.addAll(knownList);
+    }
+    explicit.addAll(textExplicit);
+  } else {
+    if (knownList != null) explicit.addAll(knownList);
+    explicit.addAll(textExplicit);
+  }
+  if (explicit.isEmpty && frequencyRange == null) return null;
+  final combined = combineFrequencyPoints(
+    explicit,
+    range: frequencyRange,
+    defaultPointCount: 10,
+  );
+  return combined.isEmpty ? null : combined;
+}
+
+/// Whether [values] is the model's approximate copy of the generated range.
+///
+/// A model that expanded a declared range itself must not add rounded copies
+/// as extra measurement points next to the deterministic range grid.
+bool _matchesRangePoints(List<double> values, List<double> generated) {
+  if (values.length != generated.length) return false;
+  for (var index = 0; index < values.length; index++) {
+    final expected = generated[index];
+    final scale = math.max(1.0, expected.abs());
+    if ((values[index] - expected).abs() > 1e-3 * scale) return false;
+  }
+  return true;
+}
+
+/// Extracts explicitly named frequencies outside already masked spans.
+///
+/// Range phrases and step-count phrases are masked by the caller before this
+/// parser runs, so their endpoints and numbers cannot leak into the explicit
+/// list.
+List<double> _explicitFrequenciesFromText(
+  String text, {
+  required List<({int start, int end})> maskedSpans,
+}) {
+  if (text.trim().isEmpty) return const <double>[];
+  final characters = text.split('');
+  for (final span in maskedSpans) {
+    final from = math.max(0, span.start);
+    final to = math.min(characters.length, span.end);
+    for (var index = from; index < to; index++) {
+      characters[index] = ' ';
+    }
+  }
+  final masked = characters.join();
+  final values = <double>[];
+  void add(double value) {
+    if (!value.isFinite || value <= 0) return;
+    if (values.any((existing) => frequenciesAreClose(existing, value))) return;
+    values.add(value);
+  }
+
+  final parsedList = _parseFrequencyList(masked);
+  if (parsedList != null) {
+    for (final value in parsedList) {
+      add(value);
+    }
+  }
+  for (final match in _frequencyToken.allMatches(masked)) {
+    add(_parseValue(match.group(1)!) * _multiplier(match.group(2)!));
+  }
+  return values;
+}
+
+Iterable<({int start, int end})> _stepCountSpans(String text) sync* {
+  for (final match in _stepCountPattern.allMatches(text)) {
+    yield (start: match.start, end: match.end);
+  }
 }
 
 bool _isLinearSpacing(Map<String, Object?> known) {
@@ -763,7 +969,9 @@ MeasurementRequest enforceStatedGeneratorSettingsMode(
   final text = originalText;
   final hasEvidence = switch (mode) {
     'current' => _currentSettingsHint.hasMatch(text),
-    'configure' => _configureSettingsHint.hasMatch(text),
+    'configure' =>
+      _configureSettingsHint.hasMatch(text) ||
+          _hasProvidedGeneratorSettings(request.knownParameters),
     _ => false,
   };
   if (hasEvidence) return request;
@@ -778,6 +986,24 @@ MeasurementRequest enforceStatedGeneratorSettingsMode(
     stateRef: request.stateRef,
     answers: request.answers,
   );
+}
+
+bool _hasProvidedGeneratorSettings(Map<String, Object?> known) {
+  for (final key in const <String>[
+    PlannerKeys.generatorWaveform,
+    PlannerKeys.amplitudeVpp,
+    PlannerKeys.offsetV,
+  ]) {
+    final value = known[key];
+    if (value == null ||
+        value == unknownAnswerValue ||
+        value == cancelledAnswerKey) {
+      continue;
+    }
+    if (value is String && value.trim().isEmpty) continue;
+    return true;
+  }
+  return false;
 }
 
 ({double start, double stop})? _parseRange(String text) {

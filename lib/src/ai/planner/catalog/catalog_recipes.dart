@@ -368,10 +368,11 @@ const ParamSpec _frequenciesHz = ParamSpec(
   question: 'At which frequencies should the level be measured?',
   help:
       'Enter one or more frequencies separated by commas, for example '
-      '"1000, 10000, 20000" or "1k, 10k, 20k".',
+      '"1000, 10000, 20000" or "1k, 10k, 20k" (at most 50 values).',
   unit: 'Hz',
   min: 0.001,
   max: 100e6,
+  maxItems: 50,
 );
 
 const ParamSpec _seriesQuantity = ParamSpec(
@@ -747,13 +748,13 @@ const List<Recipe> standardRecipes = <Recipe>[
     ],
     estimatedToolCalls: 6,
     requestTemplate:
-        'Use generator settings mode {generatorSettingsMode}. Run a '
-        'frequency-response sweep on {channel} from {startFrequencyHz} to '
-        '{stopFrequencyHz} with {pointCount} points using waveform '
-        '{generatorWaveform} and amplitude {amplitudeVpp}. When measureThd '
-        'is {measureThd}, also measure THD at every point and report it. '
-        'Also measure and return these additional values at every point: '
-        '{sweepMeasurements}.',
+        'Use generator settings mode {generatorSettingsMode}. Run a complete '
+        'frequency response sweep with analyze_frequency_sweep on {channel} '
+        'from {startFrequencyHz} to {stopFrequencyHz} with {pointCount} '
+        'points using waveform {generatorWaveform} and amplitude '
+        '{amplitudeVpp}. When measureThd is {measureThd}, also measure THD at '
+        'every point and report it. Also measure and return these additional '
+        'values at every point: {sweepMeasurements}.',
     manualInstructions: <String>[
       'Connect the generator output to the DUT input and the DUT output to the '
           'requested scope channel.',

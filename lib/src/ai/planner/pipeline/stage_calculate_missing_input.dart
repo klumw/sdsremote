@@ -67,6 +67,33 @@ StageResult<MissingInputPlan> calculateMissingInput({
     if (seen.add(parameter.key)) specs.add(parameter);
   }
 
+  // If configured generator settings are already provided (for example from
+  // the request or a remembered form answer), use them in configure mode
+  // instead of asking which generator settings mode to use.
+  if (!merged.containsKey(PlannerKeys.generatorSettingsMode) ||
+      merged[PlannerKeys.generatorSettingsMode] == null) {
+    final configureKeys = <String>{
+      for (final spec in specs)
+        if (spec.activeWhen?.key == PlannerKeys.generatorSettingsMode &&
+            spec.activeWhen?.equals == 'configure')
+          spec.key,
+    };
+    final hasProvidedSettings = configureKeys.any((key) {
+      final value = merged[key];
+      if (value == null ||
+          value == unknownAnswerValue ||
+          value == cancelledAnswerKey) {
+        return false;
+      }
+      return value is! String || value.trim().isNotEmpty;
+    });
+    if (hasProvidedSettings &&
+        specs.any((spec) => spec.key == PlannerKeys.generatorSettingsMode)) {
+      merged[PlannerKeys.generatorSettingsMode] = 'configure';
+      effectiveValues[PlannerKeys.generatorSettingsMode] = 'configure';
+    }
+  }
+
   for (final spec in specs) {
     final condition = spec.activeWhen;
     if (condition != null) {
@@ -359,7 +386,10 @@ StageResult<MissingInputPlan>? _checkGeneratorLimits({
   required Map<String, ResolvedInput> resolved,
   required List<String> safetyNotes,
 }) {
-  if (!draft.generatorEnabled) return null;
+  if (!draft.generatorEnabled &&
+      !draft.steps.any((step) => step.usesGenerator)) {
+    return null;
+  }
   final generator = equipment.generator;
   if (generator == null) return null;
   if (resolved.isEmpty) return null;
@@ -396,6 +426,13 @@ StageResult<MissingInputPlan>? _checkGeneratorLimits({
   final frequency = number(PlannerKeys.frequencyHz);
   final start = number(PlannerKeys.startFrequencyHz);
   final stop = number(PlannerKeys.stopFrequencyHz);
+  final rawFrequencies = resolved[PlannerKeys.frequenciesHz]?.value;
+  final frequencies = rawFrequencies is Iterable
+      ? <double>[
+          for (final value in rawFrequencies)
+            if (value is num && value.isFinite && value > 0) value.toDouble(),
+        ]
+      : const <double>[];
   final amplitude = number(PlannerKeys.amplitudeVpp);
   final offset = number(PlannerKeys.offsetV);
   final channelText = resolved[PlannerKeys.generatorChannel]?.value;
@@ -415,6 +452,15 @@ StageResult<MissingInputPlan>? _checkGeneratorLimits({
       violate(entry.key, value, maximum);
     }
   }
+  for (final value in frequencies) {
+    if (value < limits.minFrequencyHz) {
+      violate(PlannerKeys.frequenciesHz, value, limits.minFrequencyHz);
+    }
+    final maximum = limits.maxFrequencyHz(waveformName);
+    if (maximum != null && value > maximum) {
+      violate(PlannerKeys.frequenciesHz, value, maximum);
+    }
+  }
 
   if (start != null && stop != null && start >= stop) {
     violations.add(<String, Object?>{
@@ -426,10 +472,11 @@ StageResult<MissingInputPlan>? _checkGeneratorLimits({
     });
   }
 
-  final referenceFrequency = <double>[?frequency, ?start, ?stop].fold<double?>(
-    null,
-    (current, value) => current == null ? value : math.max(current, value),
-  );
+  final referenceFrequency = <double>[?frequency, ?start, ?stop, ...frequencies]
+      .fold<double?>(
+        null,
+        (current, value) => current == null ? value : math.max(current, value),
+      );
   final maxAmplitude = referenceFrequency == null
       ? null
       : limits.maxAmplitudeVpp(referenceFrequency);

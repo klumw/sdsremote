@@ -166,8 +166,9 @@ abstract final class PlannerKeys {
 
   /// Choice whether a generator measurement keeps the current settings.
   ///
-  /// The value is `current` or `configure`. It is asked for every generator
-  /// measurement and is never remembered for later requests.
+  /// The value is `current` or `configure`. It is never remembered for later
+  /// requests; when configured generator values are already provided or
+  /// remembered, the planner uses `configure` without asking for the mode.
   static const String generatorSettingsMode = 'generatorSettingsMode';
 
   /// Answer key of the user-driven measurement classification.

@@ -159,10 +159,18 @@ of discrete frequencies. It is host-managed (`hostManagesGenerator: true`), so
 the plan contains no configure/teardown steps; it still contains the
 deterministic generator-on step.
 
-- `frequenciesHz` uses the `numberList` parameter type. The form shows a text
-  field; the shared validator accepts a JSON list or comma/semicolon-separated
-  text with units (`1 kHz, 10 kHz; 20000 Hz`) and normalizes it to a list of
-  Hz values.
+- `frequenciesHz` uses the `numberList` parameter type with `maxItems: 50`.
+  The form shows a text field; the shared validator accepts a JSON list or
+  comma/semicolon-separated text with units (`1 kHz, 10 kHz; 20000 Hz`) and
+  normalizes it to a list of Hz values.
+- `applyStatedFrequencyRange` merges explicitly named frequencies (from
+  `knownParameters.frequenciesHz` and the request text) with an optional stated
+  range (`startFrequencyHz`, `stopFrequencyHz`, `pointCount`/`steps`). A series
+  range requires an explicit connector (dash, `bis`, `to`, `..` or
+  `between ... and ...`); a plain `und`/`and` between frequencies remains an
+  explicit list. The merged list is ascending, duplicate-free and capped at 50
+  values, and generator limits are checked for every value in it. The same
+  rules apply to `audio.attenuation_series` and `digital.frequency_series`.
 - `seriesQuantity` defaults to `vpp`; `amplitudeVpp` and `generatorChannel`
   use the existing generator parameters.
 - The AudioAgent calls `measure_frequency_series` once. The host provider runs
@@ -215,9 +223,12 @@ is necessary. The out-of-range retry keeps its additional ASET call.
 
 ## Generator settings mode
 
-Every recipe with `needsGenerator: true` includes a required
-`generatorSettingsMode` question (`current` or `configure`). It is asked for
-every measurement and is not remembered across requests.
+Recipes with the generator settings mode include a required
+`generatorSettingsMode` question (`current` or `configure`). The mode itself is
+not remembered across requests. When configured generator settings are already
+provided (in `knownParameters`, form answers or remembered session values), the
+planner selects `configure` and uses those values without asking the mode
+question.
 
 - `current`: the host reads the current waveform, amplitude and offset from
   the generator status, keeps them and only steps the frequency. The plan
@@ -225,8 +236,10 @@ every measurement and is not remembered across requests.
 - `configure`: the form asks for `generatorWaveform` and `amplitudeVpp` when
   the user did not state them; `offsetV` defaults to 0. The first frequency of
   a series or the sweep start is the start frequency.
-- A model-supplied mode without matching text evidence is removed by
-  `enforceStatedGeneratorSettingsMode`, so the form always asks.
+- A model-supplied `current` mode without matching text evidence is removed by
+  `enforceStatedGeneratorSettingsMode`, so the form asks. A model-supplied
+  `configure` mode is kept when the text or provided generator settings
+  support it.
 - The audio frequency series, Bode sweep and digital series tools carry
   `useCurrentSettings` and only send amplitude/waveform when configuring.
   There is no implicit 1 Vpp default.
