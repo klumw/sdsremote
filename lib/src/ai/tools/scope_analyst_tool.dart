@@ -73,8 +73,12 @@ Tool<Map<String, dynamic>> createScopeAnalysisAgentTool({
         'confirmation rules and do not apply it without approval. If the '
         'result contains `error`, relay it and do not invent a measurement. '
         'Set `reportConfirmed: true` only after the user explicitly confirmed '
-        'that a PDF report should be created. Call it at most twice per user '
-        'request.',
+        'that a PDF report should be created. Each call reads the current '
+        'acquisition from the application afresh; results from earlier calls '
+        'are snapshots. Call it again when the user reports a card or scope '
+        'value different from the last result or asks to read or check again, '
+        'and ask for a fresh acquisition when the current acquisition is '
+        'stale. Call it at most twice per user request.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

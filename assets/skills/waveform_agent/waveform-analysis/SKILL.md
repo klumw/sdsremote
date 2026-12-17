@@ -22,10 +22,11 @@ Use this specialist for general scope measurements and waveform analysis. Audio-
 
 ## Measurement tasks
 
-For a specific measurement, identify the wanted quantity first and reuse data already present in the chat or the last specialist result. Delegate to scope_analysis_agent with the quantity, channel, known conditions and the matching focus; use `full` for a derived number or several analysis blocks. Use scpi_instrument_agent only for a live instrument value the analysis pipeline cannot provide. Evaluate the returned result with its limitations. See the focus map above and the reporting rules below.
+For a specific measurement, identify the wanted quantity first. Measured values in the chat or in a previous specialist result are snapshots; read the current acquisition again through scope_analysis_agent before you quote or compare a waveform value. A user message that asks to read or check again, or that reports a scope or channel-card value different from your last answer, is a new measurement request: delegate the current read in that same turn (with the channel, known conditions and the matching focus). If the current acquisition is stale or still disagrees with the reported value, or the user changed scope settings, include a fresh acquisition in the delegation. Use `full` for a derived number or several analysis blocks. Use scpi_instrument_agent only for a live instrument value the analysis pipeline cannot provide. Evaluate the returned result with its limitations. See the focus map above and the reporting rules below.
 
 ## Reporting rules
 
 1. Start from the live acquisition. When no current acquisition is available, delegate a fresh acquisition to scope_analysis_agent; do not ask the user to start one.
 2. Report the values with units and name the acquisition settings that affect them. If two analyses disagree, show both and explain the difference.
 3. See `references.md` for the checklist used before reporting a result.
+4. Never repeat an earlier value as the current finding. Re-read the current acquisition in the same turn when the user asks again or reports a different card or scope value. A Next step that is a measurement or a read must be performed in that turn, not left to the user.

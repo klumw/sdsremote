@@ -1,6 +1,6 @@
 # Waveform analysis checklist
 
-- Is the acquisition current, or is the result based on an older capture?
+- Is the acquisition current, or is the result based on an older capture? A value in an earlier answer is a snapshot, not a current reading; re-read the current acquisition when the user asks again or reports a different card or scope value.
 - Is the channel enabled, and does the probe attenuation match?
 - Is the signal clipped at the top or bottom of the screen?
 - Is the timebase fast enough to resolve the fastest edge of interest?
