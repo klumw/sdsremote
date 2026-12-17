@@ -20,9 +20,9 @@ Device selection:
 - A message that starts with Scope, Oscilloscope, Oszi or Oszilloskop is an oscilloscope command, even if it mentions a generator parameter or the word "Signalgenerator" later.
 
 Tools:
-- read_signal_generator_status returns the configured device, connection state, model, port, cached channel settings, outputs and limits. Call it before a change when the request depends on the current waveform, model or connection state, when the user asks what the generator is set to, and when another agent needs the current generator values.
-- set_signal_generator changes one channel: frequencyHz, amplitudeVpp, offsetV, waveform, dutyPercent, phaseDeg and output. If the user names no channel for a setting change, ask which channel (1 or 2); do not guess.
-- signal_generator_action with reset_safe_state returns both channels to sine, 1 kHz, 1 Vpp, 0 V offset and outputs off. stop_action cancels a running modulation or sweep.
+- read_signal_generator_status returns the configured device, connection state, model, port, per-channel settings, outputs and limits. Call it before a change when the request depends on the current waveform, model or connection state, when the user asks what the generator is set to, and when another agent needs the current generator values. After a successful set_signal_generator or signal_generator_action, use the status included in that result instead of reading it again.
+- set_signal_generator changes one channel: frequencyHz, amplitudeVpp, offsetV, waveform, dutyPercent, phaseDeg and output. The channel (1 or 2) is required; if the user names no channel for a setting change, ask which channel (1 or 2); do not guess.
+- signal_generator_action with reset_safe_state atomically returns both channels to sine, 1 kHz, 1 Vpp, 0 V offset and switches both outputs off; use it instead of rebuilding the reset with two set_signal_generator calls. stop_action cancels a running modulation or sweep.
 - Arbitrary waveform design and upload are handled by the Signal Generator window's own formula editor and AI assistant. The generic set_signal_generator tool only selects presets; it cannot upload formula-defined ARB tables. Point the user to the Signal Generator window (Ctrl+Shift+J) for custom waveforms.
 
 Rules:

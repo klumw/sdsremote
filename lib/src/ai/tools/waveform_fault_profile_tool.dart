@@ -38,9 +38,13 @@ Tool<Map<String, dynamic>> createWaveformFaultProfileTool({
         'after the user supplies new reference values, tolerances or limits: '
         '`mode: replace` overwrites the channel block (use when the user '
         'declines reuse), `mode: merge` updates only the supplied tests and '
-        'fields (use when the user accepts reuse and adds values). Use `clear` '
-        'only when the user explicitly asks to forget stored values. Never '
-        'store measured values, analysis results or waveform samples. The '
+        'fields (use when the user accepts reuse and adds values). After new '
+        'specification values are supplied and the fault analysis has run, '
+        'call `save` automatically with `mode: replace` (reuse declined) or '
+        '`mode: merge` (reuse accepted and values added); do not ask for a '
+        'separate save confirmation. Use `clear` only when the user explicitly '
+        'asks to forget stored values. Never store measured values, analysis '
+        'results or waveform samples. The '
         'result contains exists/hasData, the per-channel specifications, the '
         'global values, the file path and the saved/cleared status.',
     inputSchema: Schema.fromMap({

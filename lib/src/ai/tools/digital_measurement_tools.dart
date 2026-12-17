@@ -68,8 +68,11 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
       name: DigitalMeasurementType.riseFallTime.toolName,
       description:
           'Returns the mean 10–90 % rise and fall times of the specified '
-          'channel, the edge counts and the edge slopes. Use it when the user '
-          'asks for rise time, fall time or edge speed.',
+          'channel, the edge counts and the edge slopes from the raw '
+          'acquisition. Use it when the user asks for rise time, fall time or '
+          'edge speed instead of reading rise/fall from read_waveform_summary '
+          'or get_waveform_features. Do not call this tool and '
+          'get_waveform_features for the same value.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',
@@ -85,9 +88,13 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
     _measurementTool(
       name: DigitalMeasurementType.pulseWidth.toolName,
       description:
-          'Returns the mean, minimum and maximum high and low pulse widths, '
-          'the duty cycle and the mean period of the specified channel. Use '
-          'it for pulse-width, duty-cycle or timing questions.',
+          'Returns the mean, minimum and maximum high and low pulse widths of '
+          'complete pulses between two detected edges on the specified '
+          'channel, the duty cycle and the period derived from mean high plus '
+          'mean low. Duty and period are null when only one polarity has '
+          'complete pulses. Use it for pulse-width, duty-cycle or timing '
+          'questions; for a glitch search use measure_glitches, and do not '
+          'call both tools for the same pulse-width question.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',
@@ -105,18 +112,21 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
       description:
           'Returns the rising and falling edge counts and the interval '
           'distribution (mean, minimum, maximum and standard deviation) '
-          'between consecutive edges of the selected polarity. Use it when '
-          'the user asks for edge spacing, period distribution or timing '
-          'spread.',
+          'between consecutive edges of the selected polarity. `edge` defaults '
+          'to both; pass edge "rising" to measure complete periods (period '
+          'distribution). Use it for edge spacing, period distribution or '
+          'timing spread; use measure_jitter or measure_clock_stability '
+          'instead of combining them with this tool for the same period '
+          'analysis.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',
         ),
-        'edge': _enumProperty('Edge polarity to analyse.', const [
-          'rising',
-          'falling',
-          'both',
-        ]),
+        'edge': _enumProperty(
+          'Edge polarity to analyse. Defaults to both; use rising for '
+          'complete-period statistics.',
+          const ['rising', 'falling', 'both'],
+        ),
       },
       request: (args) => DigitalMeasurementRequest(
         type: DigitalMeasurementType.edgeStatistics,
@@ -131,7 +141,10 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
       description:
           'Returns the RMS and peak-to-peak period jitter and the '
           'cycle-to-cycle jitter from the rising edges of the specified '
-          'channel. Use it for clock or data jitter questions.',
+          'channel; at least three periods are required. Use it for clock or '
+          'data jitter questions. Use measure_edge_statistics or '
+          'measure_clock_stability instead of calling them together with this '
+          'tool for the same period question.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',
@@ -149,8 +162,10 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
       description:
           'Returns the mean, minimum and maximum frequency, the frequency '
           'stability in ppm and the linear drift in ppm from the rising '
-          'edges. Pass nominalFrequencyHz to also receive the frequency error '
-          'in ppm.',
+          'edges; at least three periods are required. Pass nominalFrequencyHz '
+          'to also receive the frequency error in ppm. Use it for clock '
+          'stability or drift questions; use measure_jitter for period jitter '
+          'instead of calling both for the same question.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',
@@ -174,14 +189,18 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
           'Returns the setup and hold time distribution between a clock '
           'channel and a data channel. Setup is the time from the last data '
           'transition before the selected clock edge to that edge; hold is '
-          'the time from the clock edge to the next data transition.',
+          'the time from the clock edge to the next data transition. '
+          'clockEdge defaults to rising; thresholdVolts defaults to the '
+          'mid-level of each channel. Use it for setup/hold timing around '
+          'clock edges; use measure_skew only for index-paired same-polarity '
+          'edges.',
       properties: {
         'clockChannel': _channelProperty('Channel carrying the clock signal.'),
         'dataChannel': _channelProperty('Channel carrying the data signal.'),
-        'clockEdge': _enumProperty('Clock edge used for the analysis.', const [
-          'rising',
-          'falling',
-        ]),
+        'clockEdge': _enumProperty(
+          'Clock edge used for the analysis. Defaults to rising.',
+          const ['rising', 'falling'],
+        ),
         'thresholdVolts': _numberProperty(
           'Optional logic threshold in volts for both channels. Omit it to '
           'use the mid-level of each channel.',
@@ -201,17 +220,20 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
     _measurementTool(
       name: DigitalMeasurementType.skew.toolName,
       description:
-          'Returns the time offset between corresponding edges of two '
-          'channels (channel A minus channel B) with mean, minimum, maximum '
-          'and standard deviation. Use it for skew, lane-to-lane or '
-          'clock-to-data offset questions.',
+          'Returns the time offset between same-polarity edges of two '
+          'channels (channel A minus channel B; positive means A occurs '
+          'later), paired by edge index, with mean, minimum, maximum and '
+          'standard deviation. The edge argument defaults to rising; both '
+          'channels must have comparable edge counts. Use it for skew or '
+          'lane-to-lane offset between corresponding edges; for setup/hold '
+          'timing around clock edges use measure_setup_hold instead.',
       properties: {
         'channelA': _channelProperty('First channel (A).'),
         'channelB': _channelProperty('Second channel (B).'),
-        'edge': _enumProperty('Edge polarity used for the pairing.', const [
-          'rising',
-          'falling',
-        ]),
+        'edge': _enumProperty(
+          'Edge polarity used for the pairing. Defaults to rising.',
+          const ['rising', 'falling'],
+        ),
         'thresholdVolts': _numberProperty(
           'Optional logic threshold in volts for both channels. Omit it to '
           'use the mid-level of each channel.',
@@ -231,9 +253,13 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
     _measurementTool(
       name: DigitalMeasurementType.glitches.toolName,
       description:
-          'Returns pulses narrower than maxPulseWidthSeconds (default: 25 % '
-          'of the median high pulse width), including their start time, width '
-          'and polarity. Use it for glitch and runt-pulse searches.',
+          'Returns complete pulses narrower than maxPulseWidthSeconds (strictly '
+          'less; default: 25 % of the median high pulse width, falling back to '
+          'the median of all pulses when there is no complete high pulse), '
+          'including start time, width and polarity. At most the first 50 '
+          'glitches are listed. Use it for glitch and runt-pulse searches; it '
+          'shares pulse detection with measure_pulse_width, so choose one '
+          'tool for a pure pulse-width question.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',
@@ -267,7 +293,12 @@ List<Tool<Map<String, dynamic>>> createDigitalMeasurementTools({
           'edge) in either direction, with preshootDirection. '
           'oppositeDirectionPreshootPercent is the classic vendor preshoot and '
           'sameDirectionPreshootPercent the leading bump in the edge '
-          'direction. Use it for signal-integrity checks.',
+          'direction. This is the only tool that reports preshoot; '
+          'read_waveform_summary and get_waveform_features also contain '
+          'overshoot/undershoot and level values from their own paths, so use '
+          'this tool for preshoot and detailed overshoot/undershoot checks '
+          'instead of repeating them in another tool. Use it for '
+          'signal-integrity checks.',
       properties: {
         'channel': _channelProperty(
           'Channel to measure. Omit it to use the first acquired channel.',

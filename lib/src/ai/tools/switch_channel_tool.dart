@@ -33,8 +33,11 @@ Tool<Map<String, dynamic>> createSwitchChannelTool({
         'then disables the other displayed channels. Use it for every channel '
         'switch instead of sending C<channel>:TRA or TRSE commands yourself. '
         'It returns the verified final state, every command it sent, and any '
-        'partial failure. The call changes instrument state, so ask the user '
-        'for confirmation first.',
+        'partial failure. For a standalone channel-switch request, state the '
+        'complete change (target channel, trigger source, other channels) and '
+        'ask once in plain chat before calling. A channel switch required by '
+        'a measurement the user requested is authorized by that request and '
+        'needs no separate confirmation.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

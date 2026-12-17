@@ -102,6 +102,7 @@ class DigitalAgent {
       createWaveformFaultAnalysisTool(
         analyze: analyzeWaveformFaults,
         agentName: 'DigitalAgent',
+        excludedTests: const <String>{'clipping'},
       ),
       createWaveformFaultProfileTool(
         manage: manageFaultProfile,

@@ -86,9 +86,11 @@ Tool<Map<String, dynamic>> createWriteMacroTool({
         'Replace the COMPLETE content of the macro currently open in the '
         'Macro Editor with the given content. Send the whole file, never a '
         'fragment or a diff. The editor updates immediately and the macro is '
-        'marked as modified. Returns whether the write was applied and the '
-        'lint errors (with line numbers) found in the new content. If errors '
-        'are returned, fix them and call write_macro again.',
+        'marked as modified. Returns applied, line_count, valid and the lint '
+        'errors (with line numbers) found in the new content. The content is '
+        'applied even when valid is false; if errors are returned, fix them '
+        'and call write_macro again. Do not call validate_macro on the same '
+        'content afterwards.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -146,9 +148,11 @@ Tool<Map<String, dynamic>> createReadOscilloscopeStatusTool({
         'Return whether the oscilloscope connection is active and, when it '
         'is, the detected model (for example SDS1202X-E), its display name, '
         'the channel count, the transport (network or usb) and the address. '
-        'Call this before answering questions about the connected '
-        'oscilloscope or before writing commands that depend on its model or '
-        'channel count.',
+        'Call this before answering questions about the connection, model, '
+        'channel count, transport or address, and before proposing settings '
+        'that depend on the model or channel count. It reports connection and '
+        'device identity only, not acquisition data, live measurements or '
+        'trigger settings.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},
@@ -183,11 +187,15 @@ Tool<Map<String, dynamic>> createValidateMacroTool({
     description: reader == null
         ? 'Parse and lint macro source and return syntax or semantic errors '
               'with 1-based line numbers. Pass the COMPLETE candidate script '
-              'as "content"; this mode has no editor buffer.'
+              'as "content"; this mode has no editor buffer. '
+              'run_measurement_macro already lints before it executes, so use '
+              'validate_macro only as an optional preflight.'
         : 'Parse and lint macro source and return syntax or semantic errors '
               'with 1-based line numbers. Omit "content" to validate the macro '
               'currently open in the editor, or pass "content" to check a '
-              'candidate version before writing it.',
+              'candidate version before writing it. write_macro already '
+              'returns lint errors for the content it writes, so '
+              'validate_macro is not needed after a write.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -268,8 +276,8 @@ Tool<Map<String, dynamic>> createReadMacroVariablesTool({
         'Return the variables of the current macro run — the same name/value '
         'pairs the Macro Editor shows in its Variables panel. Call this after '
         'a playback or debug step to inspect the values a macro produced '
-        'instead of asking the user. Returns an empty list before any run has '
-        'assigned variables.',
+        'instead of asking the user. Returns count 0 and an empty variables '
+        'list before any run has assigned variables.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},
@@ -303,7 +311,8 @@ Tool<Map<String, dynamic>> createReadPrintOutputTool({
         'Return the output of the print() statements of the current macro run '
         '— the same lines the Macro Editor shows in its Print Output panel, in '
         'output order. Call this to read computed or measured values a macro '
-        'logged. Returns an empty list before any print() statement ran.',
+        'logged. Returns count 0 and an empty messages list before any '
+        'print() statement ran.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},
@@ -330,7 +339,9 @@ Tool<Map<String, dynamic>> createReadErrorLogTool({
         'Return the most recent warning and error entries of the application '
         'log, oldest first. This includes macro playback errors and the SCPI '
         'errors that stopped a run. Call this when a macro failed or the user '
-        'reports an error, to quote the exact message instead of guessing.',
+        'reports an error, to quote the exact message instead of guessing. '
+        'Use read_print_output for normal print() lines and '
+        'read_macro_variables for variable values.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},
@@ -357,10 +368,12 @@ Tool<Map<String, dynamic>> createReadProfilesTool({
   return Tool<Map<String, dynamic>>(
     name: 'read_profiles',
     description:
-        'Return the standard profile directory, the profile files (.lss) '
-        'stored there, and the path style used by the current operating '
-        'system. Call this before writing a loadProfile(...) statement so the '
-        'file the user named can be resolved and checked for existence.',
+        'Return the standard setup-profile directory for loadProfile(...), '
+        'the .lss setup profile files stored there, and the path style used by '
+        'the current operating system. Call this before writing a '
+        'loadProfile(...) statement so the file the user named can be resolved '
+        'and checked for existence. These .lss setup profiles are separate '
+        'from the device command profiles of device_command_reference.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},

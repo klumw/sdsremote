@@ -26,13 +26,15 @@ Tool<Map<String, dynamic>> createProposeSuggestionsTool({
         'for a wave-measurement problem. Call this before writing any '
         'solution idea, possible cause or next step. Pass a concise problem '
         'summary in `problem`; pass count 1 for the normal single next action, '
-        'or up to 3 when the user explicitly asks for alternatives. The tool '
-        'filters suggestions that were already proposed, tried, rejected or '
-        'failed, so never invent additional suggestions outside its result. '
-        'Present the returned titles, categories and details faithfully. If '
-        'the result contains `clarifyingQuestions`, ask those questions '
-        'instead of proposing solutions. Call it at most twice per user '
-        'request and do not repeat an identical call.',
+        'or up to 3 only when the user explicitly asks for alternatives. The '
+        'tool filters suggestions that were already proposed, tried, rejected '
+        'or failed, so never invent additional suggestions outside its '
+        'result. Present the returned titles, categories and details '
+        'faithfully. If the result contains `clarifyingQuestions`, ask those '
+        'questions instead of proposing solutions, one decisive question per '
+        'turn; a small-option clarifying question may use '
+        'request_user_choice. Call it at most twice per user request and do '
+        'not repeat an identical call.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -45,10 +47,11 @@ Tool<Map<String, dynamic>> createProposeSuggestionsTool({
         'count': {
           'type': 'integer',
           'minimum': 1,
-          'maximum': 5,
+          'maximum': 3,
           'description':
-              'Number of new suggestions needed. Default 3; use 1 for a '
-              'normal single next action.',
+              'Number of new suggestions needed (1-3). Default 1; use 1 for a '
+              'normal single next action and up to 3 only when the user '
+              'explicitly asks for alternatives.',
         },
       },
       'required': ['problem'],
@@ -62,7 +65,7 @@ Tool<Map<String, dynamic>> createProposeSuggestionsTool({
         };
       }
       final rawCount = args['count'];
-      final count = rawCount is num ? rawCount.toInt().clamp(1, 5) : 3;
+      final count = rawCount is num ? rawCount.toInt().clamp(1, 3) : 1;
       final provider = propose;
       if (provider == null) {
         return <String, dynamic>{

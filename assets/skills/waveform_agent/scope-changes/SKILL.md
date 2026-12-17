@@ -29,9 +29,9 @@ Read-only generator status queries may be answered at any time.
 
 ## CHANNEL SWITCH — USE THE DETERMINISTIC TOOL
 
-A request to switch from one channel to another ("from CH1 to CH2", "only channel 2", "CH1 off, CH2 on") is one atomic change, not a set of independent changes and not a user choice.
+A request to switch from one channel to another ("from CH1 to CH2", "only channel 2", "CH1 off, CH2 on") is one atomic change, not a set of independent changes and not a user choice. A standalone channel-switch request needs one plain-chat confirmation before the call; a channel switch required by a measurement the user requested is covered by that measurement authorization and needs no separate confirmation.
 
-- Propose the complete change in one confirmation and ask once in plain chat. Never offer its individual steps as `request_user_choice` options and never ask which step to run first.
+- For a standalone switch request, propose the complete change in one confirmation and ask once in plain chat. Never offer its individual steps as `request_user_choice` options and never ask which step to run first.
 - Call `switch_channel` with `channel` set to the target channel. The tool enables the target, verifies it, sets the trigger source while preserving the current trigger type and holdoff, verifies it, and then disables the other displayed channels. It never disables the old channel before the target is confirmed on.
 - Set `keepOtherChannels: true` only when the user wants the other channels to stay displayed. Set `switchTriggerSource: false` only when the user explicitly wants the trigger source left unchanged.
 - Do not send `C<channel>:TRA ...` or `TRSE ...` commands yourself for a channel switch; the tool owns the whole sequence. Use scpi_instrument_agent only for a channel change the tool reports as unsupported.

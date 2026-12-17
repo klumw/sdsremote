@@ -21,15 +21,19 @@ Tool<Map<String, dynamic>> createSpectrumSummaryTool({
     name: 'read_spectrum_summary',
     description:
         'Returns the windowed FFT analysis of the waveform currently '
-        'displayed in the Acquire Waveform view. Per channel it contains the '
-        'FFT size, sample rate, frequency resolution and full scale, the '
-        'spectral metrics (fundamental frequency and level, THD, THD+N, SNR, '
-        'SINAD, ENOB, SFDR and noise floor) and the automatic peak markers '
-        'with frequency, amplitude, dBFS and dBc values. Use it for any '
-        'question about frequency content, harmonics, distortion, noise or '
-        'spectral peaks. Quote the returned values with their units; never '
-        'invent or recalculate spectrum values. Returns an error if no '
-        'spectrum is available.',
+        'displayed in the Acquire Waveform view, computed from the raw '
+        'acquisition with the current spectrum settings. Per channel it '
+        'contains the FFT size, sample rate, frequency resolution and full '
+        'scale, the spectral metrics (fundamental frequency and level, THD, '
+        'THD+N, SNR, SINAD, ENOB, SFDR and noise floor) and the automatic peak '
+        'markers with frequency, amplitude, dBFS and dBc values. This is the '
+        'authoritative source for THD, THD+N, SNR, SINAD, ENOB, SFDR, harmonic '
+        'levels and spectral peaks; the harmonic, THD and SNR fields returned '
+        'by get_waveform_features are feature-extractor estimates and must not '
+        'replace these values. Use it for any question about frequency '
+        'content, harmonics, distortion, noise or spectral peaks. Quote the '
+        'returned values with their units; never invent or recalculate '
+        'spectrum values. Returns an error if no spectrum is available.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{},

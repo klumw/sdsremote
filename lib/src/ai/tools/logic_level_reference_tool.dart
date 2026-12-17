@@ -87,7 +87,7 @@ Tool<Map<String, dynamic>> createLogicLevelReferenceTool({
         'input voltage. The values come from the official Lattice '
         'iCE40/MachXO2/MachXO3/ECP5 datasheets on latticesemi.com. '
         'The tool also returns user-provided component and component-family '
-        'references saved by the SpecAnalyst from specification documents. '
+        'references extracted from specification documents. '
         'They live in the application data directory and are additional to '
         'the bundled tables; call the tool without a selector to list them, '
         'then pass `component` with the id, label or alias. Their values use '
@@ -159,7 +159,7 @@ Tool<Map<String, dynamic>> createLogicLevelReferenceTool({
           'type': 'string',
           'description':
               'User-provided component or component-family id, label or '
-              'alias saved by the SpecAnalyst. Omit all selectors to list '
+              'alias from a saved component reference. Omit all selectors to list '
               'the available components in the full table.',
         },
       },
@@ -239,8 +239,8 @@ Map<String, dynamic> _fullTable(
       'Raspberry Pi RP2040/RP2350 datasheets, the Gowin GW1N/GW2A/GW5A '
       'datasheets, the AMD/Xilinx 7 Series/UltraScale+ datasheets and the '
       'Lattice iCE40/MachXO2/MachXO3/ECP5 datasheets (all values in volts). '
-      'The components section contains user-provided references saved by the '
-      'SpecAnalyst and is not verified calibration data. '
+      'The components section contains user-provided references extracted from '
+      'specification data and is not verified calibration data. '
       'VIL/VIH are input thresholds; VOL/VOH are output levels. For '
       'Schmitt-trigger inputs, VIL max equals Vt-(min) and VIH min equals '
       'Vt+(max). Levels between VIL and VIH are forbidden. HTL values are '
@@ -361,8 +361,8 @@ Map<String, dynamic> _componentSection(
 ) => <String, dynamic>{
   'componentSource': catalog.componentSource,
   'componentNote':
-      'User-provided component and component-family references saved by '
-      'the SpecAnalyst from specification documents. Values use canonical '
+      'User-provided component and component-family references extracted '
+      'from specification documents. Values use canonical '
       'units. Verify them against the original datasheet before relying '
       'on them.',
   'components': [for (final component in catalog.components) component.toMap()],
@@ -371,13 +371,11 @@ Map<String, dynamic> _componentSection(
 Map<String, dynamic> _selectedComponent(IcReferenceCatalog catalog, String id) {
   if (catalog.components.isEmpty) {
     return <String, dynamic>{
-      'error':
-          'No user-provided component references are available. The '
-          'SpecAnalyst stores them after a specification analysis.',
+      'error': 'No user-provided component references are available.',
       'hint':
-          'The Waveform Agent can add a component from a PDF or TXT '
-          'datasheet with request_specification_upload and '
-          'analyze_specification, then repeat the digital check.',
+          'The user can paste the missing VIL/VIH/VOL/VOH values or a '
+          'datasheet excerpt in the chat; the Waveform Agent can repeat the '
+          'digital check after the data is available.',
     };
   }
   final component = catalog.findComponent(id);
@@ -387,9 +385,10 @@ Map<String, dynamic> _selectedComponent(IcReferenceCatalog catalog, String id) {
           'Unknown component "$id". Valid components: '
           '${catalog.components.map((entry) => entry.id).join(', ')}.',
       'hint':
-          'If the user has a PDF or TXT datasheet for this component, the '
-          'Waveform Agent can add it with request_specification_upload and '
-          'analyze_specification, then repeat the digital check.',
+          'If the user has a PDF or TXT datasheet for this component, ask '
+          'for the missing VIL/VIH/VOL/VOH values or a datasheet excerpt in '
+          'the chat; the Waveform Agent can repeat the digital check after '
+          'the data is available.',
     };
   }
   return <String, dynamic>{

@@ -307,7 +307,8 @@ extension _HomeDigitalAi on _OsciHomePageState {
       return <String, dynamic>{
         'error':
             'Invalid line name(s): ${invalid.join(', ')}. Use D0 to D15, '
-            'CH1 to CH4 or the line label. ${_availableLinesHint(capture)}',
+            'CH1 to CH4 (CH1-CH2 on a two-channel instrument), a protocol '
+            'role or the line label. ${_availableLinesHint(capture)}',
       };
     }
     final requested = _resolveLineTokens(request.channels);
@@ -364,7 +365,8 @@ extension _HomeDigitalAi on _OsciHomePageState {
       return <String, dynamic>{
         'error':
             'Invalid line name(s): ${invalid.join(', ')}. Use D0 to D15, '
-            'CH1 to CH4 or the line label. ${_availableLinesHint(capture)}',
+            'CH1 to CH4 (CH1-CH2 on a two-channel instrument), a protocol '
+            'role or the line label. ${_availableLinesHint(capture)}',
       };
     }
     final active = capture.activeChannels;
@@ -435,7 +437,8 @@ extension _HomeDigitalAi on _OsciHomePageState {
         'hint':
             'No protocol is decoded for the current acquisition. Enable auto '
             'detection or assign the protocol (analog channels are available '
-            'as CH1-CH4) in the Digital Panel, then press Refresh.',
+            'as CH1-CH4, or CH1-CH2 on a two-channel instrument) in the '
+            'Digital Panel, then press Refresh.',
       };
     }
     final boundary = _decodeBoundaryForAi(
@@ -471,8 +474,9 @@ extension _HomeDigitalAi on _OsciHomePageState {
       return <String, dynamic>{
         'error':
             'Invalid line "${request.channel ?? ''}". Use D0 to D15, CH1 to '
-            'CH4, a protocol role (SCLK, CS, MOSI, MISO, RX, TX) or the line '
-            'label. ${_availableLinesHint(capture)}',
+            'CH4 (CH1-CH2 on a two-channel instrument), a protocol role '
+            '(for example SCLK, CS, MOSI, BCLK, WS, SD, RX, TX, CAN H) or the '
+            'line label. ${_availableLinesHint(capture)}',
       };
     }
     final channelB = request.channelB == null
@@ -481,8 +485,9 @@ extension _HomeDigitalAi on _OsciHomePageState {
     if (request.channelB != null && channelB == null) {
       return <String, dynamic>{
         'error':
-            'Invalid line B "${request.channelB}". Use D0 to D15, CH1 to CH4, '
-            'a protocol role or the line label. ${_availableLinesHint(capture)}',
+            'Invalid line B "${request.channelB}". Use D0 to D15, CH1 to CH4 '
+            '(CH1-CH2 on a two-channel instrument), a protocol role or the '
+            'line label. ${_availableLinesHint(capture)}',
       };
     }
     final (timeRangeStart, timeRangeEnd) = _acquisitionTimeRange(capture);

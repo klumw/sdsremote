@@ -30,11 +30,14 @@ Tool<Map<String, dynamic>> createInputFormTool({
         'waits for the user. Use it whenever a request needs more than one '
         'value or a typed value, for example a complete trigger setup, a line '
         'or channel selection or several correction values; prefer it over a '
-        'series of plain-text questions. Pass only translated title, labels, '
-        'help texts and option labels; keys and option values are machine '
-        'values. On submission the result contains submitted true and the '
-        'answers map (key -> value). cancelled means the user dismissed the '
-        'form. Never invent answers; use only the returned values.',
+        'series of plain-text questions. Do not use it to authorize an '
+        'instrument change: a form collects values only; ask for the change '
+        'confirmation with request_user_choice afterwards. Define stable '
+        'machine keys and option values and suitable types, units and ranges; '
+        'translate only the title, labels, help texts and option labels. On '
+        'submission the result contains submitted true and the answers map '
+        '(key -> value). cancelled means the user dismissed the form. Never '
+        'invent answers; use only the returned values.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'properties': <String, dynamic>{

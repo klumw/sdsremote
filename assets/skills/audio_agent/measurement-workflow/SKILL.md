@@ -7,15 +7,16 @@ Use this skill before a frequency-response sweep, an amplitude sweep, an explici
 
 ## EXPLICIT MULTI-METRIC SEQUENCE
 
-- For a frequency or amplitude list with one or more metrics at every point, especially two or more metrics such as gain and THD, call macro_agent ONCE instead of a sweep tool. Load the `macro-sequences` skill first.
+- For an explicit frequency or amplitude list (or a range with a point count) with at least one non-level metric or more than one distinct metric at every point (for example gain and THD, or a THD-only list), call macro_agent ONCE instead of a sweep tool. Load the `macro-sequences` skill first. Do not use this route for a level-only frequency list (use measure_frequency_series), a continuous frequency response or Bode response (use analyze_frequency_sweep), or a fixed-frequency amplitude sweep for compression, gain variation or THD-versus-level (use measure_amplitude_sweep).
 - Compute the complete explicit value list yourself: linear spacing by default, logarithmic only when the user asks, both endpoints included, 2 to 50 points. "N steps" means N points.
 - Pass the exact metrics, the output channel, the input channel for gain and explicit generator settings. If the gain input channel or the generator settings are missing, submit needsInput instead of guessing.
 - Do not combine the macro sequence with measure_frequency_series, analyze_frequency_sweep, measure_amplitude_sweep or measure_frequency_response for the same sequence. After a successful run, submit aggregate values and rely on the host-attached `sweepPoints`.
 
 ## FREQUENCY-RESPONSE SWEEP
 
+- Sweeps and series change the scope and generator state; they need AUTONOMOUS_PERMISSION. Without permission, return a requestedAction with the exact proposed measurement and stop.
 - For a complete frequency response, call analyze_frequency_sweep ONCE: it runs one Bode sweep and returns gain, phase, group delay, -3 dB bandwidth and Q factor. Use the start and stop frequencies and the point count from the request; do not widen the range or add points unless the user asks for it.
-- When the request asks for any additional per-point value (THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, fundamental frequency, phase or gain), pass `measurements` with every requested key from the tool enum and set `measureThd: true` when THD is requested. Each point then returns a `measurements` map with one entry per requested key; report every requested value per frequency in the table.
+- When the request asks for any additional per-point value (THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, fundamental frequency, phase or gain), pass `measurements` with every requested key from the tool enum and set `measureThd: true` when THD is requested. Each point then returns a `measurements` map with one entry per requested key. The tool result contains a compact sample of at most 8 points per series; the host attaches the complete point list as `sweepPoints` in the final result. Report the requested values available in the tool result and rely on the host-attached `sweepPoints` for the complete table.
 - Use measure_frequency_response, measure_phase_response, measure_group_delay or measure_bandwidth only for a focused follow-up when no full sweep was run; each of those tools starts its own sweep, so never combine them for one request.
 - The application configures the generator, switches its output on, runs Auto Setup (ASET) on the scope and then runs the sweep; it restores the previous state afterwards.
 - After the sweep, check that configSummary reports generator=configured with the approved waveform and amplitude; if it reports generator=current or a different waveform, report the mismatch instead of presenting the gain values.
@@ -23,7 +24,7 @@ Use this skill before a frequency-response sweep, an amplitude sweep, an explici
 
 ## AMPLITUDE SWEEP
 
-- For a gain or level sweep at a fixed frequency, call measure_amplitude_sweep ONCE: it runs one Bode amplitude sweep and returns gain versus generator amplitude, gain variation, the 1 dB compression point and, when requested, THD versus level.
+- For a fixed-frequency amplitude sweep asking for gain versus level, gain variation, compression or THD-versus-level, call measure_amplitude_sweep ONCE: it runs one Bode amplitude sweep and returns gain versus generator amplitude, gain variation, the 1 dB compression point and, when requested, THD versus level. Do not use macro_agent or the frequency-sweep tools for the same sequence.
 - Use the fixed frequency, the start and stop amplitude in Vpp and the point count from the request; never reduce the stated range to one amplitude and never widen it. Pass the waveform and offset from the request or the approved plan.
 - When the request asks for additional per-point values, pass `measurements` with every requested key from the tool enum and set `measureThd: true` when THD is requested; each point then returns a `measurements` map.
 - The application configures the generator, switches its output on, runs Auto Setup (ASET) on the scope and restores the previous state afterwards. The sweep measures the input on CH1 and the DUT output on CH2.
@@ -31,8 +32,8 @@ Use this skill before a frequency-response sweep, an amplitude sweep, an explici
 
 ## FREQUENCY SERIES
 
-- For an explicit list of discrete frequencies, call measure_frequency_series ONCE with all frequencies only when the request asks for a level (Vpp or Vrms). It measures the requested level at each frequency, sets the scope timebase and vertical scale, restores the previous state and turns the generator output off.
-- It is not a distortion measurement: never use it for THD, THD+N or harmonics. For THD or harmonics at explicit frequencies, measure each frequency with measure_thd. Do not step the generator manually for a level sequence and do not use the Bode sweep tools for it.
+- For an explicit level-only frequency list (Vpp or Vrms), call measure_frequency_series ONCE with all frequencies. It measures the requested level at each frequency, sets the scope timebase and vertical scale, restores the previous state and turns the generator output off.
+- It is a level measurement only: never use it for THD, THD+N or harmonics. For a single frequency use measure_thd; for an explicit THD or harmonic frequency list use macro_agent ONCE when available and autonomous, otherwise measure_thd per frequency. Do not step the generator manually for a level sequence and do not use the Bode sweep tools for it.
 - For an attenuation series, derive the attenuation as 20*log10(value/amplitudeVpp) at each point and state that the reference is the generator amplitude.
 - The application switches the generator output on and runs Auto Setup (ASET) on the scope before the first point; never ask the user to enable the output or to run Auto Setup. If the series provider is not registered, report that limitation.
 
@@ -46,5 +47,5 @@ Use this skill before a frequency-response sweep, an amplitude sweep, an explici
 
 ## REPORTING A SWEEP RESULT
 
-- After a successful sweep, submit immediately. The sweep result already contains gain, phase, group delay, -3 dB bandwidth, Q and every value requested through `measurements`, including THD, THD+N, SNR and SINAD; an amplitude sweep contains gain versus amplitude, the 1 dB compression point and THD versus level.
-- Never call measure_thd, measure_frequency_series, measure_gain or another measurement tool to obtain a value that the sweep already returned; report it from `sweepPoints`, where amplitude-sweep points carry `amplitudeVpp`. Run another tool only for a metric that was not part of the sweep request.
+- After a successful sweep, submit immediately. The sweep result and host-attached `sweepPoints` contain gain, phase, group delay, -3 dB bandwidth, Q and every value requested through `measurements`, including THD, THD+N, SNR and SINAD; an amplitude sweep contains gain versus amplitude, the 1 dB compression point and THD versus level.
+- Never call measure_thd, measure_frequency_series, measure_gain or another measurement tool to obtain a value that the sweep already returned; report values from the tool result and the host-attached `sweepPoints`, where amplitude-sweep points carry `amplitudeVpp`. Run another tool only for a metric that was not part of the sweep request.

@@ -35,13 +35,16 @@ import 'systemprompts.dart';
 ///   widgets and returns the answers to the agent.
 /// - `help_agent` — delegates application and Digital Panel operation
 ///   questions to the manual-based [HelpAgent].
-/// - `scpi_instrument_agent` — delegated instrument access. Every state
+/// - `scpi_instrument_agent` — delegated oscilloscope access. Every state
 ///   change requires a confirmation through `request_user_choice` first.
-/// - `request_user_choice` — structured yes/no confirmation for instrument
+/// - `request_user_choice` — structured choice and confirmation for instrument
 ///   changes.
 /// - `read_oscilloscope_status` — live connection and model state.
-/// - `search_agent` — knowledgebase questions about the oscilloscope.
+/// - `search_agent` — knowledgebase questions about the oscilloscope device.
 /// - `current_date_time` — current local date and time.
+/// - `read_lab_note` / `append_lab_note` — optional lab-note access.
+///
+/// The agent controls the oscilloscope only; it has no signal-generator tools.
 class DigitalPanelAgent {
   /// Fallback model used when the caller does not pass one.
   static const String defaultModel = 'deepseek:deepseek-flash';
@@ -62,6 +65,24 @@ class DigitalPanelAgent {
 
   /// Default tool-call limit of the SearchAgent sub-agent.
   static const int defaultSearchToolCalls = 8;
+
+  /// Description of `scpi_instrument_agent` for the Digital Panel agent.
+  ///
+  /// The instrument agent used here has no signal-generator tools, and the
+  /// Digital Panel reads trigger settings through `trigger_settings` first.
+  static const String scpiToolDescription =
+      'Queries and changes the connected oscilloscope through the instrument '
+      'sub-agent, which validates each command against the active device '
+      'profile. This agent has no signal-generator tools; it controls the '
+      'oscilloscope only. Use it for live register or status values and '
+      'settings that analyzer_data, analyzer_measure and trigger_settings do '
+      'not provide. For trigger status, call trigger_settings action read '
+      'first and query this tool only for values that read cannot include '
+      '(digital pattern states D0-D15, SPI data pattern), with one targeted '
+      'query. Read-only queries are allowed at any time. Every state change '
+      'requires the user\'s confirmation with request_user_choice first. Do '
+      'not use it for app-computed measurements from the acquisition; use '
+      'analyzer_data and analyzer_measure for measured values.';
 
   final BufferedAgentChat _chat;
   final InstrumentAgent? _instrumentAgent;
@@ -153,7 +174,11 @@ class DigitalPanelAgent {
     );
     final tools = <Tool>[
       if (instrumentAgent != null)
-        createScpiAgentTool(instrumentAgent, agentName: 'DigitalPanelAgent'),
+        createScpiAgentTool(
+          instrumentAgent,
+          agentName: 'DigitalPanelAgent',
+          description: scpiToolDescription,
+        ),
       createSearchAgentTool(searchAgent, agentName: 'DigitalPanelAgent'),
       if (helpAgent != null)
         createHelpAgentTool(helpAgent, agentName: 'DigitalPanelAgent'),
@@ -187,6 +212,7 @@ class DigitalPanelAgent {
         createChatChoiceTool(
           requestChoice: requestUserChoice,
           agentName: 'DigitalPanelAgent',
+          description: digitalPanelChatChoiceToolDescription,
         ),
       if (readLabNote != null)
         createReadLabNoteTool(
@@ -224,6 +250,9 @@ class DigitalPanelAgent {
 
   /// Names of the registered tools, exposed for diagnostics and tests.
   List<String> get toolNames => <String>[for (final tool in _tools) tool.name];
+
+  /// Registered tools, exposed for diagnostics and tests.
+  List<Tool> get tools => _tools;
 
   /// The instrument sub-agent, exposed for diagnostics and tests.
   InstrumentAgent? get instrumentAgent => _instrumentAgent;

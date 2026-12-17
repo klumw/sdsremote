@@ -75,13 +75,15 @@ Tool<Map<String, dynamic>> createVxi11Tool({
         'controls (Default, Auto Setup, Run/Stop, the trigger mode keys, '
         'channel on/off and the channel voltage/position knobs); they return '
         'error_code AGENT_SAFETY_BLOCKED and must not be retried with an '
-        'alias. Trace-visibility writes (C<n>:TRA ON/OFF) are read back and '
-        'repeated up to two attempts; an unconfirmed state returns '
-        'success=false. After a successful write (a scope setting change) the '
-        'tool automatically refreshes the waveform acquisition and returns '
-        'the result as waveformUpdate; a failed refresh does not undo the '
-        'write. '
-        'The configured device IP is $host.',
+        'alias. Other \$\$SY_FP controls, including menus and softkeys, remain '
+        'allowed. Trace-visibility writes (C<n>:TRA ON/OFF) are read back and '
+        'repeated up to two attempts; inspect verified, attempts and read_back '
+        'in the result and do not send an extra TRA? query or repeat the write '
+        'yourself. An unconfirmed state returns success=false. After a '
+        'successful write (a scope setting change) the tool automatically '
+        'refreshes the waveform acquisition and returns the result as '
+        'waveformUpdate; a failed refresh does not undo the write. '
+        'The configured device IP is $host and is always used.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -97,17 +99,13 @@ Tool<Map<String, dynamic>> createVxi11Tool({
           'description':
               'The SCPI command or query to send, e.g. "C1:TRA OFF" or "*IDN?"',
         },
-        'host': {
-          'type': 'string',
-          'description': 'The IP address of the instrument. Defaults to $host.',
-        },
       },
       'required': ['operation', 'command'],
     }),
     onCall: (args) async {
       final operation = args['operation'] as String;
       final command = args['command'] as String;
-      final effectiveHost = (args['host'] as String?) ?? host;
+      final effectiveHost = host;
 
       final logger = AppLogger(agentName: agentName, toolName: 'vxi11');
 

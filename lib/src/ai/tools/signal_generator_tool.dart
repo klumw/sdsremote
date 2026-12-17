@@ -83,7 +83,7 @@ Tool<Map<String, dynamic>> createReadSignalGeneratorStatusTool({
         description ??
         'Return the status of the separate JDS6600/FY6900 signal generator: '
             'the configured device, whether it is detected and connected, the '
-            'serial port, model, cached per-channel settings (waveform, frequency, '
+            'serial port, model, per-channel settings (waveform, frequency, '
             'amplitude, offset, duty cycle, phase), the output states and the '
             'device limits. This is a read-only query. Use it whenever the '
             'current generator settings, outputs, limits or connection state '
@@ -127,19 +127,21 @@ Tool<Map<String, dynamic>> createSetSignalGeneratorTool({
   return Tool<Map<String, dynamic>>(
     name: 'set_signal_generator',
     description:
-        'Change the separate JDS6600/FY6900 signal generator. Set the output '
-        'channel and any of frequencyHz, amplitudeVpp, offsetV, waveform, '
-        'dutyPercent, phaseDeg and output. Convert kHz/MHz to hertz and mV/V '
-        'to volts before calling. The tool applies the waveform first, then '
-        'frequency, amplitude, offset, duty, phase and output, because the '
-        'device limits depend on the waveform and the frequency. The '
-        'generator is a separate device; if the request only names a channel, '
-        'frequency, amplitude or offset that could also refer to the '
-        'oscilloscope, ask which device and channel are meant before calling. '
-        'The application asks the user for generator-control consent (this '
-        'command or the entire session) before applying the change; do not '
-        'ask for that consent yourself. If the user declines, the tool '
-        'returns consent_denied and an error; report it and do not retry.',
+        'Change the separate JDS6600/FY6900 signal generator. Set the required '
+        'output channel (1 or 2) and any of frequencyHz, amplitudeVpp, offsetV, '
+        'waveform, dutyPercent, phaseDeg and output. If the user names no '
+        'channel for a setting change, ask which channel (1 or 2); do not '
+        'guess. Convert kHz/MHz to hertz and mV/V to volts before calling. The '
+        'tool applies the waveform first, then frequency, amplitude, offset, '
+        'duty, phase and output, because the device limits depend on the '
+        'waveform and the frequency. The generator is a separate device; if '
+        'the request only names a channel, frequency, amplitude or offset that '
+        'could also refer to the oscilloscope, ask which device and channel '
+        'are meant before calling. The application asks the user for '
+        'generator-control consent (this command or the entire session) before '
+        'applying the change; do not ask for that consent yourself. If the '
+        'user declines, the tool returns consent_denied and an error; report '
+        'it and do not retry.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -197,12 +199,18 @@ Tool<Map<String, dynamic>> createSetSignalGeneratorTool({
         toolName: 'set_signal_generator',
       );
 
-      final channel = _intArg(args, 'channel', 1);
-      if (channel != 1 && channel != 2) {
+      final rawChannel = args['channel'];
+      final int? parsedChannel = rawChannel is num
+          ? rawChannel.toInt()
+          : rawChannel is String
+          ? int.tryParse(rawChannel.trim())
+          : null;
+      if (parsedChannel == null || (parsedChannel != 1 && parsedChannel != 2)) {
         const result = {'error': 'channel must be 1 or 2.'};
         await logger.logToolCall(input: args, output: result);
         return result;
       }
+      final channel = parsedChannel;
 
       final waveformText = args['waveform'] as String?;
       final waveform = waveformText == null
@@ -271,14 +279,15 @@ Tool<Map<String, dynamic>> createSignalGeneratorActionTool({
     description:
         'Execute a signal-generator action that is not a channel setting. '
         'operation "reset_safe_state" resets both channels to sine, 1 kHz, '
-        '1 Vpp, 0 V offset and switches both outputs off. operation '
-        '"stop_action" cancels a running modulation or sweep. The generator '
-        'is a separate device; if it is unclear whether the action targets '
-        'the generator or the oscilloscope, ask which device is meant first. '
-        'The application asks the user for generator-control consent before '
-        'applying the action; do not ask for that consent yourself. If the '
-        'user declines, the tool returns consent_denied and an error; report '
-        'it and do not retry.',
+        '1 Vpp, 0 V offset and switches both outputs off atomically; use it '
+        'instead of rebuilding the reset with two set_signal_generator calls. '
+        'operation "stop_action" cancels a running modulation or sweep. The '
+        'generator is a separate device; if it is unclear whether the action '
+        'targets the generator or the oscilloscope, ask which device is meant '
+        'first. The application asks the user for generator-control consent '
+        'before applying the action; do not ask for that consent yourself. If '
+        'the user declines, the tool returns consent_denied and an error; '
+        'report it and do not retry.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -349,13 +358,6 @@ Jds6600Waveform? _resolveWaveform(String value) {
     }
   }
   return Jds6600Waveform.fromScpi(value);
-}
-
-int _intArg(Map<String, dynamic> args, String key, int fallback) {
-  final value = args[key];
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value.trim()) ?? fallback;
-  return fallback;
 }
 
 double? _doubleArg(Map<String, dynamic> args, String key) {

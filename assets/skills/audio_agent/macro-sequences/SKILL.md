@@ -7,10 +7,11 @@ Load this skill before a request that asks for measurements at every point of a 
 
 ## WHEN TO USE macro_agent
 
-- Use it when the request names a frequency or amplitude list (or a range with a point count) and asks for one or more metrics at every point, especially two or more metrics such as gain and THD.
-- Use it when the same sequence should be repeatable as a macro.
+- Use it for an explicit frequency or amplitude list (or a range with a point count) when at least one non-level metric is requested or more than one distinct metric must be measured at every point (for example gain and THD, or a THD-only list), or when the sequence should be repeatable as a macro.
+- Do NOT use it for a level-only frequency list (Vpp or Vrms); use measure_frequency_series instead.
 - Do NOT use it for a single-value measurement. Keep the deterministic audio tools for those.
-- Do NOT use it for a continuous frequency response that needs phase, group delay, -3 dB bandwidth or Q. Those stay with analyze_frequency_sweep and the planner.
+- Do NOT use it for a continuous frequency response or Bode response that needs phase, group delay, -3 dB bandwidth or Q; those stay with analyze_frequency_sweep.
+- Do NOT use it for a fixed-frequency amplitude sweep asking for compression, gain variation or THD-versus-level; use measure_amplitude_sweep instead.
 - Never call macro_agent together with measure_frequency_series, analyze_frequency_sweep, measure_amplitude_sweep or measure_frequency_response for the same sequence.
 
 ## BUILD THE PLAN

@@ -39,11 +39,14 @@ Tool<Map<String, dynamic>> createDigitalAnalysisAgentTool({
         'skew, glitches, overshoot/undershoot and preshoot, plus tools for the '
         'current '
         'acquisition, the logic-level reference table (including '
-        'user-provided components saved by the SpecAnalyst), waveform '
-        'features, spectrum analysis, fault diagnostics and fault-profile '
-        'storage. It '
-        'can change scope or generator settings for a measurement the user '
-        'requested and acquire a fresh waveform. For a complex digital '
+        'user-provided component references), waveform features, spectrum '
+        'analysis, fault diagnostics and fault-profile storage. Use it for '
+        'digital-domain work only; general analog scope readouts belong to '
+        'scope_analysis_agent and audio measurements to audio_analysis_agent. '
+        'Use scpi_instrument_agent only for live register/state values the '
+        'analysis pipeline does not provide. It can change scope or generator '
+        'settings for a measurement the user requested and acquire a fresh '
+        'waveform. For a complex digital '
         'measurement (several quantities, more than one measurement step, a '
         'frequency series, a generator-driven sequence, or safety/setup '
         'data), call planner_agent first and execute the returned plan; use '
@@ -54,11 +57,12 @@ Tool<Map<String, dynamic>> createDigitalAnalysisAgentTool({
         'separate permission; the application\'s generator consent panel '
         'still applies. The result contains '
         '`summary`, `measurements`, `warnings`, `limitations`, `toolsUsed`, '
-        '`requestedAction` and `needsInput`. If the requested component is '
+        '`requestedAction`, `needsInput` and `partialResults` when a '
+        'submission is incomplete. If the requested component is '
         'not in the reference table, the DigitalAgent returns needsInput; '
-        'ask the user whether a PDF or TXT datasheet is available and use '
-        'request_specification_upload and analyze_specification before '
-        'retrying. Present the summary and measurement values faithfully in '
+        'ask the user for the missing VIL/VIH/VOL/VOH values or a datasheet '
+        'excerpt and call the tool again after the answer. Present the summary '
+        'and measurement values faithfully in '
         'the user\'s language; never invent '
         'or recalculate them. If `requestedAction` or `needsInput` is present, '
         'relay it to the user and call the tool again after the answer. If the '
@@ -99,8 +103,12 @@ Tool<Map<String, dynamic>> createDigitalAnalysisAgentTool({
             'fault_analysis',
           ],
           'description':
-              'Optional measurement block. Use a focused block after a broad '
-              'request ran out of budget.',
+              'Optional measurement block: logic_levels (logic levels, '
+              'thresholds and families), timing (rise/fall, pulse width, edge '
+              'statistics, jitter, clock stability, setup/hold, skew), '
+              'signal_integrity (overshoot, ringing, glitches, crosstalk, '
+              'classification and features), fault_analysis (digital fault '
+              'diagnostics) or full (everything).',
         },
       },
       'required': ['request'],

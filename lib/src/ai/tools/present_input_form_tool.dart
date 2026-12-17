@@ -27,12 +27,15 @@ Tool<Map<String, dynamic>> createPresentInputFormTool({
         'Shows the planner input form in the chat and waits for the user. Call '
         'it only after planner_agent returned status needs_input. Pass the '
         'stateRef from that result and translate the title, every question '
-        'label and every help text into the user\'s language. Keep the '
-        'question order, keys, types, option values, ranges and units exactly '
-        'as returned; the application rejects any other difference. Never add '
-        'or remove questions. On submission the application stores the answers '
-        'and returns submitted true; then call planner_agent again without a '
-        'request. If the user cancels, the result has cancelled true.',
+        'label and every help text into the user\'s language. Return the '
+        'questions in the same order and with the same keys, and pass only '
+        '`key`, `label` and `help` for each question; never add, remove or '
+        'change a question and never pass machine fields such as types, '
+        'option values, ranges or units — the application rebuilds them from '
+        'the canonical planner form and rejects any mismatch. On submission '
+        'the application stores the answers and returns submitted true; then '
+        'call planner_agent again without a request. If the user cancels, the '
+        'result has cancelled true.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'additionalProperties': false,

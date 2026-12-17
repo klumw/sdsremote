@@ -203,7 +203,9 @@ Tool<Map<String, dynamic>> _measureDynamicRange(
         'noise floor and SNR. Returns the full-scale-to-noise ratio derived '
         'from SNR, the per-bin noise-floor dynamic range, SNR, SFDR, ENOB and '
         'the noise floor. This is an FFT/8-bit acquisition estimate, not a '
-        'standards-compliant audio dynamic-range measurement.',
+        'standards-compliant audio dynamic-range measurement. For SNR alone use '
+        'measure_snr; for SINAD/ENOB use measure_sinad; do not call all noise '
+        'tools for one question.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -274,7 +276,9 @@ Tool<Map<String, dynamic>> _measureGain(
         'gain, peak gain, gain and phase at the fundamental, and individual '
         'levels. Use it for amplifier, attenuator or channel-gain questions. '
         'The channels must share a sample rate and represent the same '
-        'signal path.',
+        'signal path. For a phase-only two-channel measurement use '
+        'measure_phase_difference; for stereo level balance use '
+        'measure_channel_balance; for time delay use measure_delay.',
     properties: {
       'inputChannel': audioChannelProperty(
         'Input/reference channel (default ch1).',
@@ -375,7 +379,10 @@ Tool<Map<String, dynamic>> _measurePhaseResponse(
         'Runs a Bode/frequency sweep with phase measurement and returns the '
         'unwrapped phase response: start/stop phase, phase range and each '
         'measured point. Pass frequencyHz to interpolate the phase at one '
-        'frequency. Requires the sweep provider and connected hardware.',
+        'frequency. Use analyze_frequency_sweep for a complete response; this '
+        'tool is a focused phase-only follow-up when no full sweep was run and '
+        'starts its own sweep. Requires autonomous permission, the sweep '
+        'provider and connected hardware.',
     properties: {
       'startFrequencyHz': audioNumberProperty(
         'Sweep start frequency.',
@@ -456,8 +463,11 @@ Tool<Map<String, dynamic>> _measureGroupDelay(
         'Runs a Bode/frequency sweep with phase measurement and derives group '
         'delay from the unwrapped phase: τ = −dφ/dω. Returns the per-point '
         'delay and mean/min/max values. Pass frequencyHz to interpolate the '
-        'delay at one frequency. No smoothing is applied; a noisy phase '
-        'measurement produces a noisy delay.',
+        'delay at one frequency. Use analyze_frequency_sweep for a complete '
+        'response; this tool is a focused group-delay follow-up when no full '
+        'sweep was run and starts its own sweep. Requires autonomous permission, '
+        'the sweep provider and connected hardware. No smoothing is applied; a '
+        'noisy phase measurement produces a noisy delay.',
     properties: {
       'startFrequencyHz': audioNumberProperty(
         'Sweep start frequency.',
@@ -540,10 +550,16 @@ Tool<Map<String, dynamic>> _analyzeFrequencySweep(
         'Runs one Bode/frequency sweep and returns the complete analysis: '
         'gain peak, −3 dB crossings, bandwidth, Q factor, unity crossover, '
         'phase range, group-delay statistics and a representative sample of '
-        'the measured points (at most 8 per series). THD, THD+N, SNR and '
-        'SINAD are measured in frequency-analysis mode automatically; other '
-        'values use the time domain. Use it when the user asks for the '
-        'overall frequency response, phase response and delay in one step.',
+        'the measured points (at most 8 per series; the host attaches the '
+        'complete point list as sweepPoints in the final result). When '
+        'requested through measureThd or measurements, THD, THD+N, SNR and '
+        'SINAD are computed in frequency-analysis mode; other requested values '
+        'use the time domain. THD, THD+N, SNR and SINAD are not included unless '
+        'requested. Use it once when the user asks for the overall frequency '
+        'response, phase response and delay in one step; do not combine it '
+        'with measure_frequency_response, measure_phase_response, '
+        'measure_group_delay or measure_bandwidth for the same request. Requires '
+        'autonomous permission, the sweep provider and connected hardware.',
     properties: {
       'startFrequencyHz': audioNumberProperty(
         'Sweep start frequency.',
@@ -696,9 +712,12 @@ Tool<Map<String, dynamic>> _measureAmplitudeSweep(
         'the generator amplitude through a Vpp range and measures the input '
         '(CH1) and DUT output (CH2) level at every point. Returns gain versus '
         'generator amplitude, gain variation, the 1 dB compression point and '
-        'THD versus level when requested. The host configures the generator, '
-        'switches its output on, runs Auto Setup (ASET) on the scope and '
-        'restores the previous state. Requires the sweep provider and '
+        'THD versus level when requested. Use it for a fixed-frequency amplitude '
+        'sweep asking for gain versus level, compression, gain variation or '
+        'THD-versus-level; do not use macro_agent or the frequency-sweep tools '
+        'for the same sequence. The host configures the generator, switches its '
+        'output on, runs Auto Setup (ASET) on the scope and restores the '
+        'previous state. Requires autonomous permission, the sweep provider and '
         'connected hardware.',
     properties: {
       'frequencyHz': audioNumberProperty(
@@ -960,7 +979,9 @@ Tool<Map<String, dynamic>> _measureCoherence(
         'coherence in the selected band, coherence at the fundamental and '
         'low/mid/high band averages. Coherence near 1 means a stable linear '
         'relationship; near 0 means noise, nonlinearity or unrelated '
-        'signals. The channels must share a sample rate.',
+        'signals. The channels must share a sample rate. Use measure_gain or '
+        'measure_phase_difference for gain or phase values and measure_delay for '
+        'propagation delay.',
     properties: {
       'channelA': audioChannelProperty('First channel (default ch1).'),
       'channelB': audioChannelProperty('Second channel (default ch2).'),

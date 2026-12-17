@@ -21,12 +21,16 @@ Tool<Map<String, dynamic>> createHelpAgentTool(
     name: 'help_agent',
     description:
         'Answers questions about SDS-Remote from the user manual, including '
-        'the Digital Panel: how to enable digital mode, select D0-D15, set '
-        'the logic threshold, use markers and the bus display, and what each '
-        'panel control does. Use it for application operation and documented '
-        'behaviour questions. It does not measure the signal, read the '
-        'current acquisition or change the instrument; use analyzer_data, '
-        'analyzer_measure and scpi_instrument_agent for those.',
+        'the Digital Panel: how to enable digital mode on four-channel '
+        'instruments, select and label D0-D15, use the analog lanes CH1-CH4 '
+        '(CH1-CH2 on a two-channel instrument), set the logic threshold, use '
+        'markers and the bus display, search or export decoded data, and what '
+        'each panel control does. Use it for SDS-Remote application operation '
+        'and documented behaviour questions. It does not measure the signal, '
+        'read the current acquisition or change the instrument; use '
+        'analyzer_data, analyzer_measure, trigger_settings (for trigger '
+        'changes) and scpi_instrument_agent (for other instrument changes) '
+        'instead.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'properties': <String, dynamic>{

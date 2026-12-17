@@ -19,15 +19,16 @@ Tool<Map<String, dynamic>> createExecutePlanTool({
     name: 'execute_plan',
     description:
         'Advances an approved measurement plan. Call it after the user '
-        'approved the plan from planner_agent; pass the planRef. The result '
-        'has status awaiting_approval, awaiting_confirmation, completed, '
-        'failed, cancelled or unknown_plan. Relay awaiting_* questions to the '
-        'user and call again with approve true only after an explicit yes. '
-        'Manual setup steps are informational and already covered by the plan '
-        'approval; the executor completes them without a separate prompt. A '
-        'measurement sequence is executed step by step and supervised by the '
-        'execution monitor. When steps ran, the result also contains '
-        '`execution` (monitor status and per-step checks), '
+        'approved the plan from planner_agent; pass the planRef and approve '
+        'true on the first call when the user already approved it through '
+        'request_user_choice. If the result has status awaiting_approval or '
+        'awaiting_confirmation, relay the question to the user with '
+        'request_user_choice and call again with approve true only after an '
+        'explicit yes. Manual setup steps are informational and already '
+        'covered by the plan approval; the executor completes them without a '
+        'separate prompt. A measurement sequence is executed step by step and '
+        'supervised by the execution monitor. When steps ran, the result also '
+        'contains `execution` (monitor status and per-step checks), '
         '`mergedMeasurements` (every extracted value) and `formattedAnswer` '
         '(a deterministic Markdown table). Present `formattedAnswer` '
         'faithfully and name missing values from `execution.incompleteSteps` '
@@ -47,13 +48,17 @@ Tool<Map<String, dynamic>> createExecutePlanTool({
         'approve': <String, dynamic>{
           'type': 'boolean',
           'description':
-              'True after the user approved the plan or the pending step.',
+              'True when the user approved the plan or the pending step. Pass '
+              'it on the first call after a request_user_choice approval and '
+              'on every resume after awaiting_approval or awaiting_confirmation.',
         },
         'additionalInstructions': <String, dynamic>{
           'type': 'string',
           'description':
-              'Optional extra information for the next step, for example a '
-              'corrected channel.',
+              'Optional extra information for the next pending step during '
+              'execution, for example a corrected channel. For a correction '
+              'before the plan starts, use request_user_choice with plan_ref '
+              'and allow_text instead.',
         },
         'cancel': <String, dynamic>{
           'type': 'boolean',

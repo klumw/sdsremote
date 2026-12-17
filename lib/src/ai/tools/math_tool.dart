@@ -687,9 +687,13 @@ Tool<Map<String, dynamic>> createMathTool({String agentName = 'unknown'}) {
         'power in dBm from an RMS voltage and a resistance, electrical power '
         'in W and current in A from a voltage and a resistance, and power gain '
         'in dB from two powers or from RMS voltages with the resistance at '
-        'each point). Pass the measured numbers, never a value you derived '
-        'yourself. Returns the result with its unit and the formula used; '
-        'invalid input returns a structured error.\n\n'
+        'each point). Prefer calculator_tool for unit-aware expressions, dB '
+        'levels, complex numbers and library formulas; use math_tool for '
+        'simple scalar arithmetic, list statistics and oscilloscope helper '
+        'operations. Do not call both tools for the same value. Pass the '
+        'measured numbers, never a value you derived yourself. Returns the '
+        'result with its unit and the formula used; invalid input returns a '
+        'structured error.\n\n'
         'Operations:\n$mathOperationCatalogue',
     inputSchema: Schema.fromMap({
       'type': 'object',

@@ -55,9 +55,13 @@ class ScopeAnalystAgent {
   void Function()? _onSubmissionReceived;
   bool _analysisCancelled = false;
   bool _reportConfirmed = false;
+  bool _autonomousGranted = false;
 
   /// Tools registered with the agent, exposed for diagnostics and tests.
   List<String> get toolNames => _tools.map((tool) => tool.name).toList();
+
+  /// Registered tools, exposed for diagnostics and tests.
+  List<Tool> get tools => List<Tool>.unmodifiable(_tools);
 
   /// Tools available for one focus, exposed for diagnostics and tests.
   List<String> toolNamesForFocus(String? focus) {
@@ -107,9 +111,12 @@ class ScopeAnalystAgent {
         acquire: acquireWaveform,
         agentName: 'ScopeAnalystAgent',
       ),
-      createFitVerticalScaleTool(
-        fit: fitVerticalScale,
-        agentName: 'ScopeAnalystAgent',
+      _guardedTool(
+        createFitVerticalScaleTool(
+          fit: fitVerticalScale,
+          agentName: 'ScopeAnalystAgent',
+        ),
+        requiresAutonomous: true,
       ),
       if (instrumentAgent != null)
         _guardedTool(
@@ -333,6 +340,7 @@ class ScopeAnalystAgent {
     _lastReportResult = null;
     _partialResults.clear();
     _reportConfirmed = reportConfirmed;
+    _autonomousGranted = autonomous;
     _activeCancelToken = cancelToken;
     final logger = AppLogger(
       agentName: 'ScopeAnalystAgent',
@@ -450,6 +458,7 @@ class ScopeAnalystAgent {
       if (current != null) unawaited(current.cancel());
       if (identical(_activeCancelToken, cancelToken)) {
         _activeCancelToken = null;
+        _autonomousGranted = false;
       }
     }
 
@@ -542,13 +551,28 @@ class ScopeAnalystAgent {
   }
 
   /// Blocks a tool call after the analysis has been cancelled.
-  Tool<Map<String, dynamic>> _guardedTool(Tool<Map<String, dynamic>> tool) {
+  ///
+  /// A tool with [requiresAutonomous] also refuses to run unless the current
+  /// analysis was started with autonomous permission.
+  Tool<Map<String, dynamic>> _guardedTool(
+    Tool<Map<String, dynamic>> tool, {
+    bool requiresAutonomous = false,
+  }) {
     return Tool<Map<String, dynamic>>(
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
       onCall: (args) async {
         if (_analysisCancelled) return _cancelledToolResult();
+        if (requiresAutonomous && !_autonomousGranted) {
+          return <String, dynamic>{
+            'error':
+                '${tool.name} changes the oscilloscope state and requires '
+                'autonomous permission. Do not call it; return requestedAction '
+                'with type instrument_change and the exact proposed change.',
+            'error_code': 'AUTONOMOUS_PERMISSION_REQUIRED',
+          };
+        }
         return tool.onCall(args);
       },
     );

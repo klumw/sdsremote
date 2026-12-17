@@ -36,7 +36,7 @@ import 'systemprompts.dart';
 /// the 1-2-5 timebase for an FFT from the signal frequency.
 ///
 /// The agent limits the number of tool calls per user input to
-/// [maxToolCalls] (default: 10). This prevents runaway tool loops.
+/// [maxToolCalls] (default: 8). This prevents runaway tool loops.
 ///
 /// Usage:
 /// ```dart
@@ -47,7 +47,7 @@ import 'systemprompts.dart';
 /// ```
 class InstrumentAgent with MaxToolCallsHandler {
   /// Default maximum number of tool calls per user input.
-  static const int defaultMaxToolCalls = 3;
+  static const int defaultMaxToolCalls = 8;
 
   /// The underlying dartantic_ai Agent instance.
   final Agent _agent;
@@ -121,7 +121,7 @@ class InstrumentAgent with MaxToolCallsHandler {
   /// the default reader for `sds/logging/sds.log`.
   ///
   /// The [maxToolCalls] parameter limits the number of tool calls per
-  /// user input. Defaults to [defaultMaxToolCalls] (3).
+  /// user input. Defaults to [defaultMaxToolCalls] (8).
   ///
   /// [sharedInstrument] supplies the application's already-open connection.
   /// The tool reuses it instead of opening a second VXI-11 link; without it a

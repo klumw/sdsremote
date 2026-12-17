@@ -5,7 +5,6 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../help/help_sections.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/help_tools.dart';
-import '../tools/lab_note_tool.dart';
 import 'systemprompts.dart';
 
 /// User-facing agent of the help window.
@@ -26,7 +25,8 @@ class HelpAgent {
   /// system prompt already consumes most of the context budget.
   static const int defaultMaxHistoryMessages = 10;
 
-  final Agent _agent;
+  final List<Tool> _tools;
+  late final Agent _agent;
   late final ChatMessage _systemMessage;
   late List<ChatMessage> _history;
 
@@ -39,40 +39,27 @@ class HelpAgent {
     String model = 'deepseek:deepseek-flash',
     required String manual,
     HelpLogReader? readLog,
-    LabNoteReader? readLabNote,
-    LabNoteAppendProvider? appendLabNote,
-  }) : _agent = Agent(
-         model,
-         displayName: 'HelpAgent',
-         agentKey: 'help_agent',
-         tools: [
-           createReadLogFileTool(readLog: readLog, agentName: 'HelpAgent'),
-           createDateTimeTool(agentName: 'HelpAgent'),
-           if (readLabNote != null)
-             createReadLabNoteTool(
-               readNote: readLabNote,
-               agentName: 'HelpAgent',
-             ),
-           if (appendLabNote != null)
-             createAppendLabNoteTool(
-               appendNote: appendLabNote,
-               agentName: 'HelpAgent',
-             ),
-         ],
-       ) {
-    final basePrompt = helpAgentSystemPrompt(
-      manual: manual,
-      sections: extractHelpSections(manual),
-    );
-    final labNotesPrompt = buildLabNoteToolPrompt(
-      canRead: readLabNote != null,
-      canAppend: appendLabNote != null,
+  }) : _tools = List<Tool>.unmodifiable(<Tool>[
+         createReadLogFileTool(readLog: readLog, agentName: 'HelpAgent'),
+         createDateTimeTool(agentName: 'HelpAgent'),
+       ]) {
+    _agent = Agent(
+      model,
+      displayName: 'HelpAgent',
+      agentKey: 'help_agent',
+      tools: _tools,
     );
     _systemMessage = ChatMessage.system(
-      labNotesPrompt.isEmpty ? basePrompt : '$basePrompt\n\n$labNotesPrompt',
+      helpAgentSystemPrompt(
+        manual: manual,
+        sections: extractHelpSections(manual),
+      ),
     );
     _history = [_systemMessage];
   }
+
+  /// Tools registered with the agent, exposed for diagnostics and tests.
+  List<String> get toolNames => _tools.map((tool) => tool.name).toList();
 
   /// The display name of the agent.
   String get displayName => _agent.displayName;

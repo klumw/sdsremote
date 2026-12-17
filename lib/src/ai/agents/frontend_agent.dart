@@ -110,7 +110,7 @@ class FrontendAgent {
   ///
   /// The [instrumentToolCalls] parameter limits the number of tool calls per
   /// user input for the instrument (VXI-11) sub-agent.
-  /// Defaults to [defaultInstrumentToolCalls] (5).
+  /// Defaults to [defaultInstrumentToolCalls] (10).
   ///
   /// The [searchToolCalls] parameter limits the number of tool calls per
   /// user input for the knowledgebase search sub-agent.

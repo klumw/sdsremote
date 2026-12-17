@@ -34,8 +34,11 @@ Tool<Map<String, dynamic>> createMeasurementTool({
         'Deterministically parse a Siglent oscilloscope PAVA measurement '
         'response into structured data. Expects a raw string such as '
         '"C1:PAVA PKPK,3.000000E+00V" or "C1:PAVA FREQ,9.998900E+02Hz". '
-        'Returns the channel, measurement type, numeric value, unit, and a '
-        'human-readable formatted string. Invalid input returns an error.',
+        'Supported measurement types are PKPK, MAX, MIN, AMPL, MEAN, RMS and '
+        'FREQ. Returns the channel, measurement type, numeric value, unit, and '
+        'a human-readable formatted string. Setting-query responses and '
+        'unsupported measurement types return an error; return those responses '
+        'raw instead.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

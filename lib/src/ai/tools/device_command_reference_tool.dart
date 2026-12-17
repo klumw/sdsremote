@@ -28,12 +28,15 @@ Tool<Map<String, dynamic>> createDeviceCommandReferenceTool({
     name: 'device_command_reference',
     description:
         'Return the authorized SCPI command definitions and device knowledge '
-        'for a device profile. Use profile_id "sds1000xe" for the '
+        'for a device command profile. Use profile_id "sds1000xe" for the '
         'oscilloscope and "fy6900" or "jds6600" for the configured signal '
-        'generator. Omit profile_id to list the available profiles and the '
-        'configured signal generator. Pass command_id for one command or '
-        'query to search commands and knowledge. Use only the returned '
-        'patterns; never invent a command, parameter, unit or query form.',
+        'generator. Omit profile_id to list the loaded device command profiles '
+        'and the configured signal generator. Pass command_id for one exact '
+        'command, or query to search command names, descriptions and knowledge '
+        '(up to 20 command matches); if both are passed, command_id takes '
+        'precedence and query is ignored. This dynamic device profile is the '
+        'authoritative command source; use only the returned patterns and '
+        'never invent a command, parameter, unit or query form.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -41,19 +44,21 @@ Tool<Map<String, dynamic>> createDeviceCommandReferenceTool({
           'type': 'string',
           'enum': ['sds1000xe', 'fy6900', 'jds6600'],
           'description':
-              'Device profile id. Omit it to discover the available profiles '
-              'and the configured signal generator.',
+              'Device command profile id. Omit it to discover the loaded '
+              'device command profiles and the configured signal generator.',
         },
         'command_id': {
           'type': 'string',
           'description':
-              'Optional stable command id, for example "freq" or "tra".',
+              'Optional stable command id for one exact command, for example '
+              '"freq" or "tra". Takes precedence over query.',
         },
         'query': {
           'type': 'string',
           'description':
-              'Optional search text for a command name, description or '
-              'knowledge section.',
+              'Optional search text for command names, descriptions or '
+              'knowledge sections. Returns up to 20 command matches; do not '
+              'combine it with command_id.',
         },
       },
     }),

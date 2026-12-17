@@ -11,7 +11,6 @@ import 'ai_settings.dart';
 import 'arbitrary_waveform_ai_service.dart';
 import 'input_history.dart';
 import 'tools/arbitrary_waveform_tools.dart';
-import 'tools/lab_note_tool.dart';
 
 /// One design card rendered below an assistant answer.
 class ArbDesignChatResult {
@@ -185,8 +184,6 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
     required ArbContextProvider readContext,
     required ArbPreviewProvider preview,
     required ArbApplyProvider apply,
-    LabNoteReader? readLabNote,
-    LabNoteAppendProvider? appendLabNote,
   }) {
     if (_disposed) return;
     final configured = settings != null && settings.isConfigured;
@@ -218,8 +215,6 @@ class ArbitraryWaveformChatController extends ChangeNotifier {
       preview: preview,
       apply: apply,
       onToolResult: _handleToolResult,
-      readLabNote: readLabNote,
-      appendLabNote: appendLabNote,
     );
     _service = service;
     notifyListeners();

@@ -26,34 +26,71 @@ typedef ChatChoiceCorrectionHandler =
       Map<String, dynamic> args,
     );
 
+/// Description of `request_user_choice` for the Digital Panel agent.
+///
+/// The Digital Panel requires a structured confirmation for every instrument
+/// change and has no plan, report or signal-generator tools, so the shared
+/// Waveform Agent exceptions do not apply here.
+const String digitalPanelChatChoiceToolDescription =
+    'Shows a question with radio-button options in the chat and waits for the '
+    'user to select one. Use it for every instrument-change confirmation and '
+    'for a single decision with a small set of options. For an instrument '
+    'change, propose the exact change first (device, parameter, channel and '
+    'new value) and call this tool with a yes/no confirmation; only after the '
+    'returned answer approves the change, send it through trigger_settings or '
+    'scpi_instrument_agent. Set allow_text: true when the user may correct a '
+    'value. A returned free-text correction is a new proposal, not an '
+    'approval for the original or a different change: state the corrected '
+    'values and ask again with this tool before writing. cancelled means the '
+    'change was not approved; do not change anything. Translate the question '
+    'and option labels into the user\'s language; keep machine option values '
+    'unchanged. Do not use it for multi-value or typed input; use '
+    'present_input_form for that. Returns selected with the chosen value and '
+    'label, correction with free text, or cancelled. Never invent an answer; '
+    'use only the returned value.';
+
 /// Registers `request_user_choice` for a chat agent.
+///
+/// [description] overrides the shared description for agents with different
+/// confirmation rules (for example the Digital Panel agent).
 Tool<Map<String, dynamic>> createChatChoiceTool({
   ChatChoiceProvider? requestChoice,
   ChatChoiceCorrectionHandler? onCorrection,
   String agentName = 'unknown',
   void Function()? onLongRunningStart,
   void Function()? onLongRunningEnd,
+  String? description,
 }) {
   final provider = requestChoice;
+  final toolDescription =
+      description ??
+      'Shows a question with radio-button options in the chat and waits '
+          'for the user to select one. Use it for plan approval (with '
+          '`plan_ref`), explicitly marked per-step confirmations and '
+          'small-option choices (including clarifying questions from '
+          'propose_suggestions) where the prompt or a skill calls for a '
+          'structured choice. Do not use it as a blanket replacement for every '
+          'confirmation: PDF report confirmation, standalone oscilloscope '
+          'setting changes, channel-switch confirmation and planner input '
+          'forms keep their own prompt and skill rules, and signal-generator '
+          'permission is shown by the application consent panel, not by this '
+          'tool. For questions relayed from specialist results, relay '
+          '`needsInput` and propose `requestedAction` under the confirmation '
+          'rules instead of routing them through this tool automatically. Set '
+          '`allow_text: true` to add a free-text field for corrections or '
+          'answers outside the options; translate `text_label`, `text_hint` and '
+          '`text_submit_label` for the user. For a plan approval also pass '
+          '`plan_ref`; a correction entered there is applied by the application '
+          'before the plan starts. Pass a stable `id` when one option grants the '
+          'answer for the rest of the session; mark that option with '
+          '`remember_for_session: true` so later calls with the same id return '
+          'it immediately without showing the prompt. Returns `selected` with '
+          'the chosen value and label, `correction` with the free text, or '
+          '`cancelled` when the user dismisses the prompt. Never invent an '
+          'answer; use only the returned value.';
   return Tool<Map<String, dynamic>>(
     name: 'request_user_choice',
-    description:
-        'Shows a question with radio-button options in the chat and waits '
-        'for the user to select one. Use it for EVERY question whose answer '
-        'is a small set of options — yes/no, a channel, an option, a '
-        'confirmation, a choice between approaches — instead of asking that '
-        'question as plain chat text. This also applies to choices relayed '
-        'from sub-agent results. Set `allow_text: true` to add a free-text '
-        'field for corrections or answers outside the options; translate '
-        '`text_label`, `text_hint` and `text_submit_label` for the user. For '
-        'a plan approval also pass `plan_ref`; a correction entered there is '
-        'applied by the application before the plan starts. Pass a stable '
-        '`id` when one option grants the answer for the rest of the session; '
-        'mark that option with `remember_for_session: true` so later calls '
-        'with the same id return it immediately without showing the prompt. '
-        'Returns `selected` with the chosen value and label, `correction` '
-        'with the free text, or `cancelled` when the user dismisses the '
-        'prompt. Never invent an answer; use only the returned value.',
+    description: toolDescription,
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': <String, dynamic>{

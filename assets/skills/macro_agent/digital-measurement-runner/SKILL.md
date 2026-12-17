@@ -3,7 +3,7 @@ name: Macro digital measurement runner
 description: Canonical scripts and result-array contract for headless digital measurement sequences composed by the Macro Agent for the Digital Agent.
 ---
 
-Load this skill before composing a digital measurement macro for the Digital Agent. The runner executes the script in memory; it never reads or writes the Macro Editor.
+Load this skill before composing a digital measurement macro for the Digital Agent. The runner executes the script in memory; it never reads or writes the Macro Editor. The example SCPI commands below are illustrative; verify exact patterns and parameters with device_command_reference for the active scope and generator profiles.
 
 ## PLAN ENVELOPE
 

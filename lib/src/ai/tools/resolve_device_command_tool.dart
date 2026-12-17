@@ -21,13 +21,15 @@ Tool<Map<String, dynamic>> createResolveDeviceCommandTool({
     name: 'resolve_device_command',
     description:
         'Resolve a semantic command against the active device profile and '
-        'return the exact validated SCPI string in "scpi". Pass command_id, '
+        'return the exact validated SCPI string in "scpi". Pass command_id '
+        '(the stable id shown in the active device profile command reference), '
         'the semantic parameters and query=true for a documented query form. '
         'Use the returned string unchanged with the communication tool. Use '
         'this tool for commands whose definition has complete parameter '
         'definitions. Commands whose placeholders have no definitions return '
         'COMMAND_NOT_RESOLVABLE; use the authorized raw pattern for those. '
-        'Never invent command ids, parameter names, units or values.',
+        'Query-only commands with query=false return SET_NOT_SUPPORTED. Never '
+        'invent command ids, parameter names, units or values.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

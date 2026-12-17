@@ -7,9 +7,13 @@ import '../agents/instrument_agent.dart';
 ///
 /// The [vxiAgent] is captured in the closure so the tool can delegate
 /// prompts to the instrument agent.
+///
+/// [description] overrides the shared description for agents with a narrower
+/// instrument scope, for example the Digital Panel agent.
 Tool<Map<String, dynamic>> createScpiAgentTool(
   InstrumentAgent vxiAgent, {
   String agentName = 'unknown',
+  String? description,
 }) {
   final waveformRefreshDescription = vxiAgent.hasWaveformRefresh
       ? 'A successful scope setting change automatically refreshes the '
@@ -22,17 +26,22 @@ Tool<Map<String, dynamic>> createScpiAgentTool(
   return Tool<Map<String, dynamic>>(
     name: 'scpi_instrument_agent',
     description:
+        description ??
         'Send SCPI commands and queries to the connected instrument or the '
-        'separate signal generator. Use this tool when you need to interact '
-        'with an instrument. Describe what you want to do in natural language; '
-        'the instrument agent selects the device, validates the command '
-        'against the active device profile and handles the communication. '
-        'Read-only queries of the signal generator\'s current settings, '
-        'outputs, limits and connection state are always allowed. The '
-        'generator is a separate device; if a request could refer to either '
-        'the generator or the oscilloscope, ask which device and channel are '
-        'meant first. '
-        '$waveformRefreshDescription',
+            'separate signal generator. Use this tool when you need to interact '
+            'with an instrument. Describe what you want to do in natural language; '
+            'the instrument agent selects the device, validates the command '
+            'against the active device profile and handles the communication. '
+            'Do not use it for app-computed measurements from the acquisition; '
+            'prefer the matching measurement specialist for measured values. Use '
+            'it for live register/status values and settings the analysis '
+            'pipeline does not provide. '
+            'Read-only queries of the signal generator\'s current settings, '
+            'outputs, limits and connection state are always allowed. The '
+            'generator is a separate device; if a request could refer to either '
+            'the generator or the oscilloscope, ask which device and channel are '
+            'meant first. '
+            '$waveformRefreshDescription',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

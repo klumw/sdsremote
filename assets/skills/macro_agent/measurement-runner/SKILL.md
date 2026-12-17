@@ -3,7 +3,7 @@ name: Macro measurement runner
 description: Canonical scripts and result-array contract for headless measurement sequences composed by the Macro Agent for the Audio Agent.
 ---
 
-Load this skill before composing a measurement macro for the Audio Agent. The runner executes the script in memory; it never reads or writes the Macro Editor.
+Load this skill before composing a measurement macro for the Audio Agent. The runner executes the script in memory; it never reads or writes the Macro Editor. The example SCPI commands below are illustrative; verify exact patterns and parameters with device_command_reference for the active scope and generator profiles.
 
 ## PLAN ENVELOPE
 
@@ -74,13 +74,17 @@ Rules:
 - For THD, THD+N, SINAD and SNR the timebase must show enough periods; `setTimebaseFor(f)` already targets 80 periods.
 - Pass an explicit period count (`setTimebaseFor(f, 5)`) when a different number of periods should be visible on screen.
 - The reference/input channel is mandatory for gain and must differ from the output channel.
-- Restore the original generator frequency at the end. The runner switches the output off in its cleanup path.
+- Restore the original generator frequency in a frequency sweep, and the original frequency and amplitude in an amplitude sweep, when the script changed them. The runner switches the output off in its cleanup path; do not add OUTP... OFF yourself.
 
 ## AMPLITUDE SWEEP
 
 Fixed frequency, explicit amplitudes, and the same metric order:
 
 ```none
+# Keep the original generator settings for the restore.
+origFreq = query(SIG, "SOUR1:FREQ?")
+origVolt = query(SIG, "SOUR1:VOLT?")
+
 amplitudesVpp = [0.1, 0.2, 0.5, 1.0, 2.0]
 gainDb = []
 thdPercent = []
@@ -97,6 +101,9 @@ for (i = 0; i < len(amplitudesVpp); i = i + 1) {
   append(gainDb, g)
   append(thdPercent, t)
 }
+
+cmd(SIG, "SOUR1:VOLT " + origVolt + "V")
+cmd(SIG, "SOUR1:FREQ " + origFreq + "HZ")
 ```
 
 For an amplitude sweep keep the generator frequency fixed; the plan provides `fixedFrequencyHz`. Fit the channels at the highest amplitude once before the loop when the vertical scale must stay constant, and state the fixed-scale limitation in the final summary.

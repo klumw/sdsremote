@@ -94,29 +94,41 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
   return Tool<Map<String, dynamic>>(
     name: 'analyzer_data',
     description:
-        'Reads the data lines D0-D15 and the analog channels CH1-CH4 of the '
-        'current acquisition and their user labels. Use it before any protocol '
-        'analysis, to inspect the available lines and to examine the '
+        'Reads the available lines of the current acquisition (D0-D15 and the '
+        'analog channels CH1-CH4 on four-channel instruments, CH1-CH2 on '
+        'two-channel instruments) and their user labels. Use it before any '
+        'protocol analysis, to inspect the available lines and to examine the '
         'relationship between signals. Actions: '
-        '"summary" — acquisition metadata, every line with its label, edge '
-        'counts, frequency, period, duty cycle, idle-high percentage and the '
-        'protocol decode overview; '
+        '"summary" — acquisition metadata, one entry per line with its label, '
+        'edge counts, frequency, period, duty cycle, idle-high percentage and '
+        'boundary truncation flags, plus the protocol decode overview. Call '
+        'it first for every protocol or analysis question; use '
+        'analyzer_measure for detailed statistics, a time window, edge '
+        'polarity or precise delays instead of repeating summary values; '
         '"transitions" — transition sample indices and times of the selected '
-        'lines; '
+        'lines. Supports edge polarity, an optional time window and max_items; '
+        'use it for a raw multi-line edge overview and analyzer_measure '
+        'edge_times for single-line edge timing or missing-edge diagnosis; '
         '"levels" — the level of each target line at every edge of a '
-        'reference line, plus how close the target edges are. Use it to check '
-        'whether data changes on a clock edge, whether a chip-select is '
-        'active during a transfer, or whether a line is stable at the sample '
-        'edge. Set window_seconds to receive the nearest-edge statistics; '
-        'with 0 only the levels are reported; '
-        '"decode" — the current I2S, I2C, SPI, UART, CAN 2.0 or CAN FD decode with frame '
-        'count, frame rate, word length, decoded values, decoder warnings, the '
-        'CAN line mode (single or differential) and a boundary object that '
-        'marks signals truncated by the capture window. '
-        'This tool is read-only; it never changes the acquisition. Values '
-        'come from the last acquisition, not from the live instrument. If '
-        'the data is stale, ask the user to refresh the Digital Panel or '
-        'acquire again after confirmation.',
+        'reference line, plus the nearest-edge statistics when window_seconds '
+        'is greater than 0. Use it to check whether data changes on a clock '
+        'edge, whether a chip-select is active during a transfer, or whether a '
+        'line is stable at the sample edge. For signed delay statistics use '
+        'analyzer_measure edge_delay or edge_delta. levels uses the whole '
+        'record and ignores start_seconds/end_seconds; '
+        '"decode" — the current I2S, I2C, SPI, UART, CAN 2.0 or CAN FD decode '
+        'with frame count, frame rate, word length, decoded values, decoder '
+        'warnings, the CAN line mode (single or differential) and a boundary '
+        'object that marks signals truncated by the capture window. Use it '
+        'only when the summary decode overview is not enough; it uses the '
+        'whole record. '
+        'A line argument accepts the Dn or CHn name, a user label or a '
+        'protocol role from the current decode. This tool is read-only; it '
+        'never changes the acquisition. Values come from the last acquisition, '
+        'not from the live instrument. If the scope changed outside the '
+        'assistant, ask the user to press Refresh in the Digital Panel. Writes '
+        'made through the assistant schedule a background refresh; re-read '
+        'only when the acquisition metadata shows a newer capture.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'properties': <String, dynamic>{
@@ -132,15 +144,17 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
           'items': <String, dynamic>{'type': 'string'},
           'description':
               'Data lines for the transitions action, for example '
-              '["D0", "D1", "CH1"] or their labels ["CS", "MOSI"]. Omit it '
-              'to use every line with data.',
+              '["D0", "D1", "CH1"] or their labels ["CS", "MOSI"]. Accepts '
+              'Dn, CHn, user labels or protocol roles. Omit it to use every '
+              'line with data.',
         },
         'reference_channel': <String, dynamic>{
           'type': 'string',
           'description':
-              'Reference line for the levels action, for example "D1" or the '
-              'line label "SCLK". The levels are reported at the edges of '
-              'this line.',
+              'Reference line for the levels action, for example "D1", the '
+              'line label "SCLK" or a protocol role. The levels are reported '
+              'at the edges of this line. If omitted, the first line with '
+              'data is used.',
         },
         'target_channels': <String, dynamic>{
           'type': 'array',
@@ -154,20 +168,22 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
           'type': 'string',
           'enum': const ['rising', 'falling', 'both'],
           'description':
-              'Edge polarity of the reference line for the levels action. '
-              'Defaults to "both".',
+              'Edge polarity for the transitions and levels actions. Defaults '
+              'to "both".',
         },
         'start_seconds': <String, dynamic>{
           'type': 'number',
           'description':
-              'Optional start of the analysis window in seconds, relative to '
-              'the acquisition start.',
+              'Only for the transitions action: start of the analysis window '
+              'in seconds, relative to the acquisition start. levels and '
+              'decode ignore this field.',
         },
         'end_seconds': <String, dynamic>{
           'type': 'number',
           'description':
-              'Optional end of the analysis window in seconds, relative to '
-              'the acquisition start.',
+              'Only for the transitions action: end of the analysis window in '
+              'seconds, relative to the acquisition start. levels and decode '
+              'ignore this field.',
         },
         'window_seconds': <String, dynamic>{
           'type': 'number',
@@ -182,8 +198,9 @@ Tool<Map<String, dynamic>> createAnalyzerDataTool({
           'minimum': 1,
           'maximum': 500,
           'description':
-              'Maximum number of returned entries (transitions, reference '
-              'edges or decoded items). Defaults to 100.',
+              'Maximum number of returned entries per line for transitions, '
+              'reference edges for levels, or decoded items for decode. '
+              'Defaults to 100.',
         },
       },
     }),

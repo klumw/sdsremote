@@ -1,9 +1,9 @@
 /// Cross-window bridge for the shared lab-note tools.
 ///
 /// The main window owns the Lab Notes editor state and registers
-/// [LabNoteBridgeHost] on a unidirectional channel. The calculator and
-/// signal-generator child engines use [LabNoteBridgeClient] to read and
-/// append the same note from their AI assistants.
+/// [LabNoteBridgeHost] on a unidirectional channel. The calculator child
+/// engine uses [LabNoteBridgeClient] to read and append the same note from
+/// its AI assistant.
 library;
 
 import 'dart:async';

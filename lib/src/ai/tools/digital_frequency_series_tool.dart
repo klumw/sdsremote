@@ -141,15 +141,23 @@ Tool<Map<String, dynamic>> createDigitalFrequencySeriesTool({
   return Tool<Map<String, dynamic>>(
     name: 'measure_digital_frequency_series',
     description:
-        'Measures the digital signal quality on one scope channel at an '
-        'explicit list of frequencies. The host keeps the connected signal '
-        'generator waveform, amplitude and offset, sets each frequency, '
-        'adjusts the scope timebase and vertical scale, reads peak-to-peak, '
-        'top, base, maximum, minimum, rise time, fall time, frequency and duty '
-        'cycle, restores the device state and turns the generator outputs off. '
-        'Use it ONCE for an input-suitability or logic-level check at several '
-        'discrete frequencies. Do not step the generator through individual '
-        'frequency commands and do not call it for a continuous sweep.',
+        'Measures the standard nine digital metrics (peak-to-peak, top, base, '
+        'maximum, minimum, rise time, fall time, frequency and duty cycle) on '
+        'one scope channel at an explicit list of frequencies. Use it ONCE for '
+        'an input-suitability or logic-level check when the explicit frequency '
+        'list only needs this standard metric set: this is the preferred, '
+        'cheaper host-managed path for frequency-only lists. Do not call it '
+        'together with macro_agent for the same list; use macro_agent only for '
+        'an amplitude sweep, a repeatable macro or a sequence outside this '
+        'standard metric set. The host sets each frequency, adjusts the scope '
+        'timebase and vertical scale, reads the nine metrics, restores the '
+        'device state and turns the generator outputs off. By default '
+        '(useCurrentSettings true) the generator waveform, amplitude and '
+        'offset are kept; set useCurrentSettings false and pass waveform, '
+        'amplitudeVpp and offsetV to configure them. This path needs '
+        'autonomous permission; without it return a requestedAction. Do not '
+        'step the generator through individual frequency commands and do not '
+        'call it for a continuous sweep.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

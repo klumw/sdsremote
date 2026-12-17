@@ -91,6 +91,9 @@ class AudioAgent {
   /// Tools registered with the agent, exposed for diagnostics and tests.
   List<String> get toolNames => _tools.map((tool) => tool.name).toList();
 
+  /// Registered tools, exposed for diagnostics and tests.
+  List<Tool> get tools => List<Tool>.unmodifiable(_tools);
+
   AudioAgent({
     String model = defaultModel,
     required AudioAnalysisContextProvider contextProvider,
@@ -601,11 +604,11 @@ class AudioAgent {
       <String, dynamic>{
         'error_code': 'USE_MACRO_SEQUENCE',
         'error':
-            'This request asks for multiple metrics at every point of an '
-            'explicit frequency or amplitude sequence. Call macro_agent once '
-            'with the complete explicit value list, metrics, output/input '
-            'channels and generator settings. Other measurement and '
-            'instrument tools are disabled for this sequence.',
+            'This request asks for multiple distinct macro-capable metrics at '
+            'every point of an explicit frequency or amplitude sequence. Call '
+            'macro_agent once with the complete explicit value list, metrics, '
+            'output/input channels and generator settings. Other measurement '
+            'and instrument tools are disabled for this sequence.',
       };
 
   Tool<Map<String, dynamic>> _recordingTool(Tool<Map<String, dynamic>> tool) {
@@ -620,6 +623,9 @@ class AudioAgent {
           _partialResults.add({'tool': tool.name, 'result': blocked});
           return blocked;
         }
+        if (!_autonomous && _requiresAutonomousPermission(tool.name, args)) {
+          return _autonomyRequiredResult(tool.name);
+        }
         // The host-managed level series switches the generator output off when
         // it finishes. It cannot measure THD, and calling it in a THD-only
         // request leaves the following measure_thd running with the output off.
@@ -631,7 +637,9 @@ class AudioAgent {
             'error':
                 'measure_frequency_series measures only Vpp or Vrms levels and '
                 'switches the generator output off afterwards; it cannot '
-                'measure THD. Measure THD with measure_thd at each frequency.',
+                'measure THD. For a single frequency use measure_thd; for an '
+                'explicit THD frequency list use macro_agent once when it is '
+                'available and autonomous, otherwise measure_thd per frequency.',
           };
           _partialResults.add({'tool': tool.name, 'result': blocked});
           return blocked;
@@ -658,10 +666,45 @@ class AudioAgent {
             tool.name != 'submit_audio_analysis') {
           return _macroSequenceRequired(tool.name);
         }
+        if (!_autonomous && _requiresAutonomousPermission(tool.name, args)) {
+          return _autonomyRequiredResult(tool.name);
+        }
         return tool.onCall(args);
       },
     );
   }
+
+  /// Tools that change scope or generator settings and need permission.
+  static const Set<String> _autonomousAudioTools = <String>{
+    'fit_vertical_scale',
+    'measure_frequency_series',
+    'measure_frequency_response',
+    'measure_phase_response',
+    'measure_group_delay',
+    'analyze_frequency_sweep',
+    'measure_amplitude_sweep',
+  };
+
+  bool _requiresAutonomousPermission(
+    String toolName,
+    Map<String, dynamic> args,
+  ) {
+    if (_autonomousAudioTools.contains(toolName)) return true;
+    if (toolName == 'measure_bandwidth') {
+      return _sweepAvailable && args['method'] != 'spectrum';
+    }
+    return false;
+  }
+
+  Map<String, dynamic> _autonomyRequiredResult(String toolName) =>
+      <String, dynamic>{
+        'ok': false,
+        'error_code': 'AUTONOMOUS_PERMISSION_REQUIRED',
+        'error':
+            '$toolName changes the oscilloscope or signal generator state and '
+            'requires autonomous permission. Do not call it; return '
+            'requestedAction with the exact proposed change.',
+      };
 
   Map<String, dynamic> _cancelledToolResult() => <String, dynamic>{
     'error': 'The audio analysis was cancelled.',

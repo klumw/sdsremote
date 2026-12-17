@@ -14,14 +14,14 @@ Tool<Map<String, dynamic>> createSearchAgentTool(
   return Tool<Map<String, dynamic>>(
     name: 'search_agent',
     description:
-        'Search the oscilloscope knowledgebase for information about '
-        'commands, settings, troubleshooting, or device specifications. '
-        'Use this tool when you need to answer questions about how to use '
-        'the oscilloscope, what SCPI commands are available, how to '
-        'configure channels or triggers, or how to troubleshoot issues. '
-        'The knowledgebase contains documentation about the oscilloscope '
-        'device including channel setup, timebase, measurements, '
-        'troubleshooting, and specifications.',
+        'Search the oscilloscope knowledgebase for device-specific '
+        'information about the oscilloscope itself: specifications, native '
+        'operation, trigger and decoder behavior, serial-bus capabilities, '
+        'troubleshooting and supported device commands. Use it for oscilloscope '
+        'hardware or device-behavior questions; use help_agent when available '
+        'for SDS-Remote application or Digital Panel UI operation. It does '
+        'not read the current acquisition, measure signals or change the '
+        'instrument.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

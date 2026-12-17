@@ -52,11 +52,14 @@ Tool<Map<String, dynamic>> _measureFrequencySeries(
         'Auto Setup (ASET) on the oscilloscope, adjusts the scope timebase and '
         'vertical scale for each point, restores the previous settings '
         'afterwards and turns the generator output off. This is a level '
-        'measurement only: never use it for THD, THD+N or harmonic analysis; '
-        'measure THD at each frequency with measure_thd instead. '
-        'Use it when the user names several discrete frequencies. Do not use it '
-        'for a continuous frequency response or Bode sweep; use '
-        'measure_frequency_response for that.',
+        'measurement only: never use it for THD, THD+N or harmonic analysis. '
+        'For a single frequency use measure_thd; for an explicit THD or '
+        'harmonic frequency list use macro_agent ONCE when it is available and '
+        'autonomous, otherwise measure_thd per frequency. Use this tool for a '
+        'level-only frequency list (one or more discrete frequencies). Do not '
+        'use it for a continuous frequency response or Bode sweep; use '
+        'analyze_frequency_sweep for a complete response, or '
+        'measure_frequency_response only for a focused gain-response follow-up.',
     properties: {
       'frequenciesHz': {
         'type': 'array',
@@ -205,10 +208,13 @@ Tool<Map<String, dynamic>> _measureFrequencyResponse(
         'application performs the sweep through the connected signal '
         'generator and oscilloscope; this tool only interprets the measured '
         'points. Returns gain versus frequency plus peak gain, −3 dB '
-        'crossings, bandwidth, Q factor and unity crossover. THD, THD+N, SNR '
-        'and SINAD are measured in frequency-analysis mode automatically; '
-        'other values use the time domain. Requires the sweep provider and '
-        'connected hardware.',
+        'crossings, bandwidth, Q factor and unity crossover. When requested '
+        'through measureThd or measurements, THD, THD+N, SNR and SINAD are '
+        'computed in frequency-analysis mode; other requested values use the '
+        'time domain. Use analyze_frequency_sweep for a complete response with '
+        'phase, group delay and bandwidth; this tool is a focused gain-response '
+        'follow-up when no full sweep was run. Starts its own sweep and requires '
+        'autonomous permission, the sweep provider and connected hardware.',
     properties: {
       'startFrequencyHz': audioNumberProperty(
         'Sweep start frequency.',
@@ -337,7 +343,9 @@ Tool<Map<String, dynamic>> _detectHum(
         'to the fundamental and flags components above the supplied '
         'threshold. Omit mainsFrequencyHz to evaluate both 50 and 60 Hz. If '
         'the fundamental itself is a hum harmonic, that component is '
-        'excluded and a warning is returned.',
+        'excluded and a warning is returned. Use this tool for a dedicated hum '
+        'question; for arbitrary non-harmonic spurs use detect_interference, '
+        'and for the complete peak table use analyze_spectral_peaks.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',
@@ -467,7 +475,10 @@ Tool<Map<String, dynamic>> _detectInterference(
         'Finds spectral peaks that are not harmonics of the fundamental and '
         'reports them in dBc. Each peak is marked as hum-related (near a '
         '50/60 Hz harmonic) or other interference. Use thresholdDbc to '
-        'control which spurs are reported; the default is −60 dBc.',
+        'control which spurs are reported; the default is −60 dBc. Use '
+        'detect_hum for a dedicated 50/60 Hz hum check and analyze_spectral_peaks '
+        'for the full peak table; do not run all three tools for the same '
+        'question.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',
@@ -556,7 +567,9 @@ Tool<Map<String, dynamic>> _analyzeSpectralPeaks(
         'Returns the strongest spectral peaks of one acquired channel with '
         'frequency, amplitude, dBFS, dBc and their relation to the '
         'fundamental (fundamental, harmonic or non-harmonic). Use it as the '
-        'deterministic basis for peak and spur interpretation.',
+        'deterministic basis for peak and spur interpretation. For a dedicated '
+        'mains-hum check prefer detect_hum; for non-harmonic interference spurs '
+        'prefer detect_interference.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',
@@ -642,11 +655,16 @@ Tool<Map<String, dynamic>> _measureBandwidth(
     name: 'measure_bandwidth',
     agentName: agentName,
     description:
-        'Measures bandwidth. With a sweep provider it returns the −3 dB '
-        'bandwidth from the Bode gain curve. Without one it falls back to a '
-        'single-capture spectrum estimate: 99 % occupied bandwidth and the '
-        'half-power width of the dominant peak. Always quote the method, '
-        'because the two definitions are not interchangeable.',
+        'Measures bandwidth for a focused bandwidth question. With a sweep '
+        'provider it returns the −3 dB bandwidth from the Bode gain curve; '
+        'without one it falls back to a single-capture spectrum estimate: 99 % '
+        'occupied bandwidth and the half-power width of the dominant peak. '
+        'Use analyze_frequency_sweep or measure_frequency_response for a '
+        'complete response instead of combining this tool with them. Always '
+        'quote the method, because the two definitions are not interchangeable. '
+        'A sweep (method auto with a sweep provider, or method sweep) requires '
+        'autonomous permission and starts its own sweep; method spectrum is '
+        'read-only.',
     properties: {
       'channel': audioChannelProperty(
         'Channel for the spectrum fallback. Omit it to use the first '

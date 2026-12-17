@@ -9,7 +9,6 @@ import '../core/logger.dart';
 import 'agents/waveform_designer_agent.dart';
 import 'token_usage_tracker.dart';
 import 'tools/arbitrary_waveform_tools.dart';
-import 'tools/lab_note_tool.dart';
 
 class ArbitraryWaveformAiService {
   WaveformDesignerAgent? _agent;
@@ -29,8 +28,6 @@ class ArbitraryWaveformAiService {
     required ArbPreviewProvider preview,
     required ArbApplyProvider apply,
     ArbToolResultCallback? onToolResult,
-    LabNoteReader? readLabNote,
-    LabNoteAppendProvider? appendLabNote,
     int maxToolCalls = WaveformDesignerAgent.defaultMaxToolCalls,
   }) {
     if (_isDisposed) return;
@@ -44,8 +41,6 @@ class ArbitraryWaveformAiService {
         preview: preview,
         apply: apply,
         onToolResult: onToolResult,
-        readLabNote: readLabNote,
-        appendLabNote: appendLabNote,
         maxToolCalls: maxToolCalls,
       );
       AppLogger(

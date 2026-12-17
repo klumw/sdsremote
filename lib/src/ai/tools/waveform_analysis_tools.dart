@@ -93,10 +93,15 @@ Tool<Map<String, dynamic>> createClassifyWaveformTool({
         'primary classification, similarity percentage, confidence band, the '
         'top three candidates, all candidate scores with their comparison '
         'breakdowns, the complete extracted features, detected anomalies, '
-        'secondary characteristics and a written explanation. Use it whenever '
-        'the user asks what kind of waveform this is, which reference matches '
-        'best, why a signal is distorted, or whether it looks like a specific '
-        'signal type. The capture must use most of the ADC range: a quantised '
+        'secondary characteristics and a written explanation. The result '
+        'already includes the complete extracted features, so do not call '
+        'get_waveform_features separately for the same channel. It analyses '
+        'the display waveform (analysis copy limited to 4096 points); '
+        'dedicated measurement tools use the raw acquisition when they are '
+        'available in this context. Use it whenever the user asks what kind '
+        'of waveform this is, which reference matches best, why a signal is '
+        'distorted, or whether it looks like a specific signal type. The '
+        'capture must use most of the ADC range: a quantised '
         'sine can look like a square wave. When the provider returns '
         'error_code ADC_RANGE_NOT_FITTED, do not present a classification; '
         'call fit_vertical_scale (it keeps the timebase unchanged), or run '
@@ -138,14 +143,17 @@ Tool<Map<String, dynamic>> createCompareWaveformToReferencesTool({
   return Tool<Map<String, dynamic>>(
     name: 'compare_waveform_to_references',
     description:
-        'Compares the captured waveform against all or selected reference '
-        'types and returns the individual similarity scores, the ranking, the '
-        'best matching reference and the detailed shape-correlation, DTW, '
-        'feature and frequency-domain breakdown. Use it when the user asks '
-        '"compare this signal with a sine wave", "which reference matches '
-        'best" or wants the score of a specific reference type. Optional '
-        'arguments: channel (ch1-ch4) and referenceTypes (subset). Quote only '
-        'the returned values; similarity is not a calibrated probability.',
+        'Compares the captured waveform against named reference types and '
+        'returns the individual similarity scores, the ranking, the best '
+        'matching reference and the detailed shape-correlation, DTW, feature '
+        'and frequency-domain breakdown. Use it when the user names one or '
+        'more reference types to compare against ("compare this signal with a '
+        'sine wave", "what score does PWM get") or wants the detailed score '
+        'breakdown. For an open-ended "what kind of waveform is this?" or '
+        '"which reference matches best?" identification question, use '
+        'classify_waveform instead. Optional arguments: channel (ch1-ch4) and '
+        'referenceTypes (subset). Quote only the returned values; similarity '
+        'is not a calibrated probability.',
     inputSchema: _referenceComparisonSchema(),
     onCall: (args) async {
       final logger = AppLogger(
@@ -177,15 +185,32 @@ Tool<Map<String, dynamic>> createGetWaveformFeaturesTool({
   return Tool<Map<String, dynamic>>(
     name: 'get_waveform_features',
     description:
-        'Returns the complete feature set extracted from the captured '
-        'waveform: voltage statistics, frequency and period, duty cycle, rise '
-        'and fall times, slopes, symmetry, peak and zero-crossing counts, '
-        'harmonic amplitudes, THD, SNR, spectral centroid, shape correlations, '
-        'ramp linearity, exponential fit quality and time constant, envelope '
-        'decay rate, clipping ratio and duty-cycle variation. Use it when the '
-        'user asks for a specific measured property or for the data behind a '
-        'classification. Optional argument: channel (ch1-ch4). Never invent '
-        'or recalculate a value that the tool returns.',
+        'Returns the feature overview extracted from the captured waveform '
+        '(display waveform; the analysis copy is limited to 4096 points): '
+        'voltage statistics (min, max, Vpp, mean, RMS, standard deviation, '
+        'top, base, crest factor), frequency, period and period variation, '
+        'pulse width, duty cycle and duty-cycle variation, rise and fall '
+        'times, edge steepness and slopes, symmetry, peak, zero-crossing, '
+        'edge and pulse counts, amplitude variation, harmonic amplitudes, '
+        'THD, SNR, spectral centroid, band energy ratios, noise floor, shape '
+        'correlations, plateau stability, two-level ratio, ramp linearity, '
+        'exponential fit quality and time constant, envelope decay rate, '
+        'oscillation regularity, clipping ratios, monotonic fraction, reset '
+        'ratio, sine-residual metrics and differential sign statistics. Use '
+        'it for a broad overview, a shape feature not covered by a dedicated '
+        'measurement tool, or a standalone feature request. Do not call it '
+        'just to repeat a dedicated measurement or a classification result: '
+        'classify_waveform already returns the extracted features for that '
+        'channel, so read them from its result instead of calling '
+        'get_waveform_features again. For FFT metrics and peaks use '
+        'read_spectrum_summary; the harmonic, THD and SNR fields here are '
+        'feature-extractor estimates and must not replace the spectrum '
+        'summary. For a specific timing or signal-integrity quantity use a '
+        'matching dedicated measurement tool only when one is available in '
+        'this context; otherwise report the limitation. Do not use this tool '
+        'for fault diagnostics or verdicts; use analyze_waveform_faults only '
+        'for an explicit fault-analysis request. Optional argument: channel '
+        '(ch1-ch4). Never invent or recalculate a value that the tool returns.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

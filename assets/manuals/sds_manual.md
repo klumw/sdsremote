@@ -2771,12 +2771,13 @@ The **AI Agent** button at the far right of the Digital Panel header (sparkle ic
 The assistant is a protocol and timing specialist for logic-analyzer work. It answers questions about the current acquisition
 from the data lines and helps with protocol troubleshooting. For questions about the Digital Panel controls themselves, it
 consults the integrated Help agent, which answers from this manual. On a two-channel instrument the assistant works
-analog-only: it analyzes CH1 and CH2 and the I2C, UART or CAN decode, and it does not offer digital mode, digital line or
-threshold changes.
+analog-only: it analyzes CH1 and CH2 and the I2C, SPI, UART, CAN or CAN FD decode, and it does not offer digital mode,
+digital line or threshold changes.
 
 * **Line overview and labels** — which lines D0–D15 carry data, the user-assigned label of each line, edge counts, frequency, period, duty cycle and the logic thresholds.
 * **Signal relationships** — the level of the data and chip-select lines at every edge of a reference clock, including the distance to the nearest target edge.
-* **Protocol decode** — the I2S, I2C, SPI, UART or CAN decode of the current acquisition with roles, settings, frame count, frame rate, decoded values and warnings.
+* **Protocol decode** — the I2S, I2C, SPI, UART, CAN 2.0A/B or CAN FD decode of the current acquisition with roles,
+  settings, frame count, frame rate, decoded values and warnings.
 * **Timing measurements** — edge times, the offset between two edges on different lines, signed edge-delay statistics (mean, minimum, maximum, standard deviation, B-before-A/B-after-A) for signal-delay and runtime analysis, pulse widths and periods.
 
 It also helps with test setup: logic family and threshold, probe grounding, sample rate and timebase, and the expected idle levels of each protocol. Address a line by its Dn name, its label or its protocol role (SCLK, CS, MOSI, MISO, BCLK, WS, SD, RX, TX, CAN, CAN H, CAN L); a protocol role is resolved through the current decode assignment. When an edge measurement returns no edges, the assistant reports the line's transition count, the acquisition time range and the lines that carry activity so a wrong line name or an unsuitable time window is visible.

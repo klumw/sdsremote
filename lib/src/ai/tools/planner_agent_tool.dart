@@ -57,7 +57,11 @@ Tool<Map<String, dynamic>> createPlannerAgentTool({
         'request is complex: several quantities, more than one measurement '
         'step, a generator-driven sequence such as a frequency-response or '
         'Bode sweep, a frequency or amplitude range/series, mixed audio or '
-        'digital measurement blocks, or safety and setup data. For a single '
+        'digital measurement blocks, or safety and setup data. EXCEPTION: an '
+        'explicit multi-metric sequence (two or more metrics at every point of '
+        'a stated frequency or amplitude list or range) is not planned here; '
+        'call audio_analysis_agent directly with focus macro_sequence and '
+        'autonomous true and do not call planner_agent for it. For a single '
         'direct readout the specialist agents are faster; do not use them to '
         'improvise a complex measurement. The result is JSON with status '
         'plan_ready, needs_input, classified or aborted. On plan_ready the '
@@ -74,9 +78,11 @@ Tool<Map<String, dynamic>> createPlannerAgentTool({
         'audio_analysis_agent or digital_analysis_agent). Without a route the '
         'category is other and you handle the request yourself. A classified '
         'result for a complex measurement means the planner could not plan '
-        'it; do not improvise the missing steps, explain the limitation. On plan_ready '
-        'present the plan in the user\'s language, ask for approval, then call '
-        'execute_plan with the returned planRef.',
+        'it; do not improvise the missing steps, explain the limitation. On '
+        'plan_ready present the plan in the user\'s language, ask for approval '
+        'with request_user_choice (pass the returned planRef), then call '
+        'execute_plan with the returned planRef and approve true after the '
+        'approval.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'additionalProperties': false,

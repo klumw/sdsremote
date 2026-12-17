@@ -132,7 +132,7 @@ class DeviceAgentContext {
     final buffer = StringBuffer();
     for (final command in profile.registry.commands) {
       buffer.writeln(
-        '**${command.name}**'
+        '**${command.name}** (id: `${command.commandId}`)'
         '${command.aliasOrDescription == null ? '' : ' (${command.aliasOrDescription})'}',
       );
       if (command.description != null && command.description!.isNotEmpty) {

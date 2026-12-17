@@ -38,20 +38,22 @@ Tool<Map<String, dynamic>> createDigitalMacroMeasurementAgentTool({
     name: 'macro_agent',
     description:
         'Delegates an explicit multi-point digital measurement sequence to '
-        'the Macro Agent. Use it for a frequency or amplitude list with '
-        'several points when every point needs one or more digital metrics '
-        '(pkpk, top, base, max, min, rise, fall, freq, duty), when the '
-        'sequence mixes several metrics per point, or when the sequence '
-        'should be repeatable as a macro. Pass the COMPLETE explicit value '
-        'list (2-50 values) that you computed from the request; never let the '
-        'macro choose the spacing. Default to linear spacing; use logarithmic '
-        'only when the user asks for it. Do not use it for a single-value '
-        'measurement, for a continuous sweep, or together with '
-        'measure_digital_frequency_series for the same frequency list. The '
-        'result contains `points` (one row per planned point with '
-        'frequencyHz or amplitudeVpp, the requested metrics in `measurements`, '
-        '`valid` and `note`), `summary`, `missingMetrics` and `warnings`. Call '
-        'it at most twice per analysis.',
+        'the Macro Agent. Use it for an amplitude sweep (explicit amplitude '
+        'list at a fixed frequency), for a sequence that must be repeatable '
+        'as a macro, or when measure_digital_frequency_series is unavailable. '
+        'For an explicit frequency list that only needs the standard nine '
+        'metrics (pkpk, top, base, max, min, rise, fall, freq, duty), use '
+        'measure_digital_frequency_series instead and never call both for the '
+        'same list. Pass the COMPLETE explicit value list (2-50 values) that '
+        'you computed from the request; never let the macro choose the '
+        'spacing. Default to linear spacing; use logarithmic only when the '
+        'user asks for it. Do not use it for a single-value measurement or '
+        'for a continuous sweep. This path needs autonomous permission; '
+        'without it return a requestedAction instead of calling. The result '
+        'contains `points` (one row per planned point with frequencyHz or '
+        'amplitudeVpp, the requested metrics in `measurements`, `valid` and '
+        '`note`), `summary`, `missingMetrics` and `warnings`. Call it at most '
+        'twice per analysis.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -128,7 +130,7 @@ Tool<Map<String, dynamic>> createDigitalMacroMeasurementAgentTool({
             },
             'waveform': {
               'type': 'string',
-              'enum': ['sine', 'square', 'triangle', 'sawtooth'],
+              'enum': ['sine', 'square', 'triangle', 'ramp', 'pulse'],
             },
             'amplitudeVpp': {'type': 'number'},
             'offsetV': {'type': 'number'},

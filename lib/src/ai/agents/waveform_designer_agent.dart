@@ -9,7 +9,6 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../signal_generator/arbitrary_waveform.dart';
 import '../tools/arbitrary_waveform_tools.dart';
-import '../tools/lab_note_tool.dart';
 import 'systemprompts.dart';
 
 class WaveformDesignerAgent {
@@ -22,8 +21,6 @@ class WaveformDesignerAgent {
     required ArbDrawingProvider readDrawing,
     required ArbPreviewProvider preview,
     required ArbApplyProvider apply,
-    LabNoteReader? readLabNote,
-    LabNoteAppendProvider? appendLabNote,
     int maxToolCalls = defaultMaxToolCalls,
     ArbToolResultCallback? onToolResult,
   }) : _previewProvider = preview,
@@ -59,24 +56,8 @@ class WaveformDesignerAgent {
         agentName: 'WaveformDesignerAgent',
         onToolResult: onToolResult,
       ),
-      if (readLabNote != null)
-        createReadLabNoteTool(
-          readNote: readLabNote,
-          agentName: 'WaveformDesignerAgent',
-        ),
-      if (appendLabNote != null)
-        createAppendLabNoteTool(
-          appendNote: appendLabNote,
-          agentName: 'WaveformDesignerAgent',
-        ),
     ];
-    final labNotesPrompt = buildLabNoteToolPrompt(
-      canRead: readLabNote != null,
-      canAppend: appendLabNote != null,
-    );
-    _systemPrompt = labNotesPrompt.isEmpty
-        ? waveformDesignerAgentSystemPrompt
-        : '$waveformDesignerAgentSystemPrompt\n\n$labNotesPrompt';
+    _systemPrompt = waveformDesignerAgentSystemPrompt;
     _tools = tools;
     _agent = Agent(
       model,

@@ -1,11 +1,11 @@
 ---
 name: SCPI command reference
-description: Authorized SCPI command reference for the SDS1000X-E series, including trigger, measurement, serial and front-panel commands; load before writing a cmd()/query() call or answering a command question.
+description: Static fallback overview of SDS1000X-E scope commands, including trigger, measurement, serial and front-panel commands; the active device profile via device_command_reference is authoritative.
 ---
 
-Use this reference for every cmd() or query() call and every question about an oscilloscope command.
+Use this reference only as a static fallback overview of SDS1000X-E oscilloscope commands, for example when device_command_reference is unavailable or when the user asks for a scope-command overview. device_command_reference is the authoritative source for the exact command pattern, parameters and query form of the active device profile; never let this static list override it. Signal-generator commands (fy6900 or jds6600) are not in this list and come only from device_command_reference.
 
-The authorized command reference below is shared with the instrument agent and is the single source of truth for command knowledge:
+The scope command list below is a fallback reference:
 - Locate the exact command pattern for the requested operation.
 - Use cmd() for set commands and query() for queries (commands ending in ?).
 - Copy the pattern character for character, including spaces and punctuation.

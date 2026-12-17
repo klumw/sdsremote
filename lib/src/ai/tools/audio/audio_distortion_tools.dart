@@ -45,7 +45,8 @@ Tool<Map<String, dynamic>> _measureThd(
         'single-acquisition measurement. For a frequency response, pass '
         'measurements: ["thdPercent"] to the sweep tool instead and use the '
         'per-point values from sweepPoints; do not measure each sweep point '
-        'again with this tool.',
+        'again with this tool. For a combined distortion overview use '
+        'analyze_distortion; for the harmonic table use analyze_harmonics.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -108,7 +109,9 @@ Tool<Map<String, dynamic>> _measureThdn(
         'Measures THD+N (total harmonic distortion plus noise) of one '
         'acquired channel. Returns the ratio in dB and percent, plus the '
         'fundamental level and the noise floor. This is an FFT-based '
-        'measurement with the application\'s 8-bit acquisition limits.',
+        'measurement with the application\'s 8-bit acquisition limits. For a '
+        'combined distortion overview use analyze_distortion; for SINAD/ENOB '
+        'use measure_sinad.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -170,7 +173,8 @@ Tool<Map<String, dynamic>> _measureSinad(
         'Measures SINAD (signal-to-noise-and-distortion ratio) of one '
         'acquired channel and derives ENOB from it. Also returns SNR, '
         'THD+N and the noise floor. Use it to judge the effective '
-        'resolution of the acquired signal.',
+        'resolution of the acquired signal. For THD+N alone use measure_thdn; '
+        'for a combined distortion overview use analyze_distortion.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -231,7 +235,9 @@ Tool<Map<String, dynamic>> _analyzeHarmonics(
         'Measures the harmonic series of one acquired channel. Returns each '
         'harmonic number, frequency, amplitude, dBc and whether it is above '
         'the noise floor, together with THD. Pass fundamentalHz to analyse '
-        'a known tone; otherwise the strongest FFT peak is used.',
+        'a known tone; otherwise the strongest FFT peak is used. For THD alone '
+        'use measure_thd; for a combined distortion overview use '
+        'analyze_distortion.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',
@@ -308,7 +314,9 @@ Tool<Map<String, dynamic>> _detectIntermodulation(
         'channel. Pass lowerToneHz and upperToneHz for a known test signal; '
         'otherwise the two strongest non-harmonic FFT peaks are used. '
         'Returns f2−f1, 2f1−f2, 2f2−f1 and f1+f2 products in dBc. Needs a '
-        'two-tone signal; a single tone cannot produce valid IMD data.',
+        'two-tone signal; a single tone cannot produce valid IMD data. Use '
+        'analyze_distortion for a combined distortion overview that includes '
+        'IMD when a two-tone signal is present.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',
@@ -365,7 +373,10 @@ Tool<Map<String, dynamic>> _analyzeDistortion(
         'THD+N, SINAD, SNR, SFDR, the strongest harmonics, clipping and, '
         'when a two-tone signal is present, intermodulation products. The '
         'verdict is a descriptive THD category, not a standards-compliant '
-        'audio measurement.',
+        'audio measurement. Use this tool once for a combined distortion '
+        'overview; do not also call measure_thd, measure_thdn, measure_sinad, '
+        'analyze_harmonics or detect_intermodulation for the same metric '
+        'unless a specific extra parameter is needed.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',

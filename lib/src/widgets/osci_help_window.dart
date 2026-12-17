@@ -9,7 +9,6 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../ai/ai_settings.dart';
 import '../ai/help_chat_controller.dart';
-import '../ai/tools/lab_note_tool.dart';
 import '../core/logger.dart';
 import '../help/help_link_history.dart';
 import '../help/help_sections.dart';
@@ -174,13 +173,7 @@ List<int> _headingOffsets(String content) {
 /// `[section 4.1](#41-ai-model-configuration)` — scroll to the heading they
 /// point at instead of being handed to the browser.
 class HelpWindow extends StatefulWidget {
-  const HelpWindow({
-    super.key,
-    this.aiSettings,
-    this.voiceInput,
-    this.readLabNote,
-    this.appendLabNote,
-  });
+  const HelpWindow({super.key, this.aiSettings, this.voiceInput});
 
   /// AI provider/token/model settings for the help assistant; null (or an
   /// unconfigured value) disables the ai button in the header.
@@ -188,14 +181,6 @@ class HelpWindow extends StatefulWidget {
 
   /// Shared microphone service; null hides the assistant microphone.
   final VoiceInputService? voiceInput;
-
-  /// Supplies the lab note currently loaded or created in the Lab Notes
-  /// editor. When null the `read_lab_note` tool is not registered.
-  final LabNoteReader? readLabNote;
-
-  /// Appends Markdown to the current lab note. When null the
-  /// `append_lab_note` tool is not registered.
-  final LabNoteAppendProvider? appendLabNote;
 
   @override
   State<HelpWindow> createState() => _HelpWindowState();
@@ -330,12 +315,7 @@ class _HelpWindowState extends State<HelpWindow>
     _helpChatController.addListener(_syncHelpChatPanel);
     // The agent itself is created once the manual has loaded; with valid
     // settings the panel can already be opened until then.
-    _helpChatController.configure(
-      widget.aiSettings,
-      manual: '',
-      readLabNote: widget.readLabNote,
-      appendLabNote: widget.appendLabNote,
-    );
+    _helpChatController.configure(widget.aiSettings, manual: '');
     // Defer loading until after the first frame is rendered so the
     // loading indicator is visible and its animation has started ticking
     // before the async I/O and isolate work begin.
@@ -348,14 +328,10 @@ class _HelpWindowState extends State<HelpWindow>
   @override
   void didUpdateWidget(covariant HelpWindow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.aiSettings != widget.aiSettings ||
-        oldWidget.readLabNote != widget.readLabNote ||
-        oldWidget.appendLabNote != widget.appendLabNote) {
+    if (oldWidget.aiSettings != widget.aiSettings) {
       _helpChatController.configure(
         widget.aiSettings,
         manual: _isLoading ? '' : _manualContent,
-        readLabNote: widget.readLabNote,
-        appendLabNote: widget.appendLabNote,
       );
     }
     if (oldWidget.voiceInput != widget.voiceInput) {
@@ -426,12 +402,7 @@ class _HelpWindowState extends State<HelpWindow>
       _linkHistory.clear();
       // The help assistant answers from the manual, so its agent is created
       // once the text is available.
-      _helpChatController.configure(
-        widget.aiSettings,
-        manual: _manualContent,
-        readLabNote: widget.readLabNote,
-        appendLabNote: widget.appendLabNote,
-      );
+      _helpChatController.configure(widget.aiSettings, manual: _manualContent);
       log.log(
         'Manual indexed: ${index.fencedCodeBlockSpans.length} fenced code '
         'blocks, ${index.inlineCodeSpans.length} inline code spans, '

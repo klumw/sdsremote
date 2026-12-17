@@ -246,7 +246,6 @@ Future<void> _runSignalGeneratorWindow() async {
   runApp(
     SignalGeneratorWindowApp(
       client: client,
-      labNoteBridge: const LabNoteBridgeClient(),
       onReady: () => unawaited(showWindow()),
     ),
   );

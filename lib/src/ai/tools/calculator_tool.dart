@@ -33,9 +33,11 @@ Tool<Map<String, dynamic>> createCalculatorTool({
         'electronics, measurement, audio, digital and RF formula ids and '
         'their input names. For assistant use, set strict_inputs=true and '
         'provide every value the user supplied; the tool then rejects '
-        'library defaults and reports missing_inputs. Never invent a result '
-        'when the tool returns an error; report the error or ask for the '
-        'missing input.',
+        'library defaults and reports missing_inputs. Use math_tool for '
+        'simple scalar arithmetic, list statistics or oscilloscope helper '
+        'operations; do not call both tools for the same value. Never invent '
+        'a result when the tool returns an error; report the error or ask for '
+        'the missing input.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {

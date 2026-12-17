@@ -43,7 +43,10 @@ Tool<Map<String, dynamic>> _measureAudioLevel(
         'record: RMS, AC RMS, peak, peak-to-peak, mean/DC offset, crest '
         'factor and levels in dBFS, dBV and dBu. dBFS uses the peak full '
         'scale, so a full-scale sine reads about -3.01 dBFS RMS. Use it for '
-        'level, gain-staging and headroom questions.',
+        'level, gain-staging and headroom questions. This tool already includes '
+        'DC offset, crest factor, RMS, peak and Vpp; do not also call '
+        'measure_dc_offset or measure_crest_factor for the same channel unless '
+        'their extra fields or a focused value are requested.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -101,9 +104,12 @@ Tool<Map<String, dynamic>> _detectClipping(
         'ratios, region count and event times. The flat-top result is a '
         'heuristic and is only conclusive when the actual clipping level is '
         'known; pass fundamentalHz when it is available. Clipping is a scope '
-        'range problem: run Auto Setup (ASET) or adjust the channel V/div and '
-        'offset so the signal fills about 6 to 8 divisions without clipping, '
-        'then acquire again and repeat the measurement instead of aborting.',
+        'range problem: with autonomous permission call fit_vertical_scale when '
+        'the timebase must stay unchanged, otherwise run Auto Setup (ASET) or '
+        'adjust the channel V/div and offset so the signal fills about 6 to 8 '
+        'divisions without clipping; without permission return a requestedAction '
+        'with the exact change. Then acquire again and repeat the measurement '
+        'instead of aborting.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to inspect. Omit it to use the first acquired channel.',
@@ -182,7 +188,10 @@ Tool<Map<String, dynamic>> _measureDcOffset(
         'Measures the DC offset (mean value) of one acquired channel, '
         'including the offset as a percentage of full scale and in dBFS. '
         'Also returns minimum, maximum and RMS for context. Use it before '
-        'AC coupling or when a waveform looks vertically shifted.',
+        'AC coupling or when a waveform looks vertically shifted. '
+        'measure_audio_level already returns mean/DC offset; use this tool when '
+        'the percent-of-full-scale/dBFS detail or a focused offset result is '
+        'needed.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -299,7 +308,9 @@ Tool<Map<String, dynamic>> _measureNoiseFloor(
         'mean noise power per bin in dBFS, the equivalent noise amplitude '
         'per bin and per root-hertz, the FFT size, resolution and full '
         'scale. The value is a per-bin FFT noise floor, not an integrated '
-        'noise measurement; say so when quoting it.',
+        'noise measurement; say so when quoting it. For SNR alone use '
+        'measure_snr; for dynamic range/ENOB use measure_dynamic_range; do not '
+        'call all noise tools for one question.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -361,7 +372,9 @@ Tool<Map<String, dynamic>> _measureSnr(
         'the FFT metrics. Returns SNR in dB, the fundamental RMS, the '
         'derived noise RMS, the fundamental level and the noise floor. '
         'Harmonics are excluded from the noise term, matching the '
-        'application\'s SNR definition.',
+        'application\'s SNR definition. For THD+N use measure_thdn; for '
+        'SINAD/ENOB use measure_sinad; for a combined noise overview use '
+        'measure_dynamic_range.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -423,7 +436,8 @@ Tool<Map<String, dynamic>> _measureCrestFactor(
         'Measures the crest factor of one acquired channel as peak divided '
         'by RMS, in linear form and in dB. The peak is the largest absolute '
         'deviation from the mean. Use it to distinguish a sine (about 1.41) '
-        'from a pulse or a transient-heavy signal.',
+        'from a pulse or a transient-heavy signal. measure_audio_level already '
+        'returns crest factor; use this tool for a focused crest-factor result.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',
@@ -464,7 +478,9 @@ Tool<Map<String, dynamic>> _measureChannelBalance(
         'B), peak balance, individual RMS/peak values, normalized '
         'correlation and relative delay. Use it for stereo balance, '
         'left/right level differences or two-node level comparisons. The '
-        'channels must have the same sample rate.',
+        'channels must have the same sample rate. For phase at a frequency use '
+        'measure_phase_difference, for aperiodic delay use measure_delay and '
+        'for input-to-output gain use measure_gain.',
     properties: {
       'channelA': audioChannelProperty('First channel (default ch1).'),
       'channelB': audioChannelProperty('Second channel (default ch2).'),

@@ -19,12 +19,32 @@ typedef WaveformFaultAnalysisProvider =
       Map<String, dynamic>? specification,
     });
 
-/// Registers `analyze_waveform_faults` for the Waveform Agent.
+/// Registers `analyze_waveform_faults` for an agent.
+///
+/// [excludedTests] lists test ids that must never run on this agent (for
+/// example `clipping` for the DigitalAgent because flat tops and bottoms are
+/// valid digital levels). Excluded ids are removed from the schema, from the
+/// default comprehensive set and from requested test lists.
 Tool<Map<String, dynamic>> createWaveformFaultAnalysisTool({
   WaveformFaultAnalysisProvider? analyze,
   String agentName = 'unknown',
+  Set<String> excludedTests = const <String>{},
 }) {
   final provider = analyze;
+  final excluded = <String>{
+    for (final id in excludedTests) id.trim().toLowerCase(),
+  };
+  final availableTests = <WaveformFaultTest>[
+    for (final test in WaveformFaultTest.values)
+      if (!excluded.contains(test.id)) test,
+  ];
+  final availableIds = <String>[for (final test in availableTests) test.id];
+  final excludedNote = excluded.isEmpty
+      ? ''
+      : ' The following tests are never available to this agent and are '
+            'excluded from the default set and from requested lists: '
+            '${excluded.join(', ')}.'
+            '${excluded.contains('clipping') ? ' The clipping test does not apply to digital signals because flat tops and bottoms are valid logic levels.' : ''}';
   return Tool<Map<String, dynamic>>(
     name: 'analyze_waveform_faults',
     description:
@@ -34,31 +54,31 @@ Tool<Map<String, dynamic>> createWaveformFaultAnalysisTool({
         'troubleshooting of the waveform; do not call it for normal '
         'measurement, classification or comparison questions. Select only the '
         'tests relevant to the symptom and put them in `tests`: '
-        '${WaveformFaultTest.values.map((test) => test.id).join(', ')}. Omit '
+        '${availableIds.join(', ')}.$excludedNote Omit '
         '`tests` only when the user asks for a comprehensive check. Before the '
-        'call, ask the user for the reference value, tolerance or limit each '
-        'selected test needs and pass it in `specification`; without a '
-        'specification a test reports measurements and clear anomalies but '
-        'cannot claim a confirmed violation. For phase_delay and crosstalk '
-        'pass `channelB`; both channels must be acquired. The result contains '
-        'per-test status (pass, fail, warning, informational, inconclusive, '
-        'not_applicable), measured values, expected limits, deviations, '
-        'affected events and measurement limitations. Quote only the returned '
-        'values and event times; never invent thresholds or diagnose a fault '
-        'that the tool did not report. If `missingInputs` is returned, ask the '
-        'user for those values and repeat only the affected tests.',
+        'call, read the fault-analysis profile with manage_fault_analysis_profile '
+        '(action read) and reuse stored values only with the user\'s consent; '
+        'ask the user for any reference value, tolerance or limit each selected '
+        'test needs and pass it in `specification`; without a specification a '
+        'test reports measurements and clear anomalies but cannot claim a '
+        'confirmed violation. For phase_delay and crosstalk pass `channelB`; '
+        'both channels must be acquired. The result contains per-test status '
+        '(pass, fail, warning, informational, inconclusive, not_applicable), '
+        'measured values, expected limits, deviations, affected events and '
+        'measurement limitations. Quote only the returned values and event '
+        'times; never invent thresholds or diagnose a fault that the tool did '
+        'not report. If `missingInputs` is returned, ask the user for those '
+        'values and repeat only the affected tests.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
         'tests': {
           'type': 'array',
-          'items': {
-            'type': 'string',
-            'enum': [for (final test in WaveformFaultTest.values) test.id],
-          },
+          'items': {'type': 'string', 'enum': availableIds},
           'description':
               'Fault tests to run. Select only the tests that match the '
-              'reported symptom. Omit the field to run all twenty tests.',
+              'reported symptom. Omit the field to run all '
+              '${availableIds.length} available tests.',
         },
         'channel': {
           'type': 'string',
@@ -82,21 +102,39 @@ Tool<Map<String, dynamic>> createWaveformFaultAnalysisTool({
         agentName: agentName,
         toolName: 'analyze_waveform_faults',
       );
-      final tests = _stringListArg(args, 'tests') ?? const <String>[];
+      final requested = _stringListArg(args, 'tests') ?? const <String>[];
+      final availableRequested = <String>[
+        for (final id in requested)
+          if (!excluded.contains(id.trim().toLowerCase())) id,
+      ];
+      final excludedRequested = <String>[
+        for (final id in requested)
+          if (excluded.contains(id.trim().toLowerCase())) id,
+      ];
+      final tests = requested.isEmpty ? availableIds : availableRequested;
       final specification = args['specification'];
-      final result = provider == null
-          ? <String, dynamic>{
-              'error':
-                  'Waveform fault analysis is not available in this context.',
-            }
-          : await provider(
-              tests: tests,
-              channel: _stringArg(args, 'channel'),
-              channelB: _stringArg(args, 'channelB'),
-              specification: specification is Map
-                  ? Map<String, dynamic>.from(specification)
-                  : null,
-            );
+      final Map<String, dynamic> result;
+      if (provider == null) {
+        result = <String, dynamic>{
+          'error': 'Waveform fault analysis is not available in this context.',
+        };
+      } else if (requested.isNotEmpty && availableRequested.isEmpty) {
+        result = <String, dynamic>{
+          'error':
+              'The requested fault test(s) are not available on this agent: '
+              '${(excludedRequested.isEmpty ? requested : excludedRequested).join(', ')}. '
+              'Available tests: ${availableIds.join(', ')}.',
+        };
+      } else {
+        result = await provider(
+          tests: tests,
+          channel: _stringArg(args, 'channel'),
+          channelB: _stringArg(args, 'channelB'),
+          specification: specification is Map
+              ? Map<String, dynamic>.from(specification)
+              : null,
+        );
+      }
       logger.logToolCall(input: args, output: result);
       return result;
     },
@@ -108,8 +146,9 @@ Map<String, dynamic> waveformFaultSpecificationSchema() => {
   'description':
       'Per-test reference values and tolerances. The key is the test id; only '
       'the fields required by the selected tests are needed. Values are in '
-      'volts, seconds, hertz, percent, decibels or degrees as named. Ask the '
-      'user for a value before calling when it is not already known.',
+      'volts, seconds, hertz, percent, decibels or degrees as named. Reuse '
+      'stored profile values only with the user\'s consent; ask the user for a '
+      'value before calling when it is not already known.',
   'properties': {
     'amplitude': _object({
       'expectedVppVolts': _number('Expected peak-to-peak voltage in volts.'),

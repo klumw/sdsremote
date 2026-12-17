@@ -14,21 +14,13 @@ import '../app/app_theme.dart';
 import '../instrument/measurement.dart' show formatMeasurementValue;
 import '../signal_generator/models.dart';
 import '../signal_generator/siggen_window_controller.dart';
-import '../waveform/lab_note_bridge.dart';
 import 'animated_sync_icon.dart';
 import 'arbitrary_waveform_dialog.dart';
 
 class SignalGeneratorPanel extends StatefulWidget {
-  const SignalGeneratorPanel({
-    super.key,
-    required this.controller,
-    this.labNoteBridge,
-  });
+  const SignalGeneratorPanel({super.key, required this.controller});
 
   final SignalGeneratorPanelController controller;
-
-  /// Optional bridge to the main window's lab note for the AI assistant.
-  final LabNoteBridgeClient? labNoteBridge;
 
   @override
   State<SignalGeneratorPanel> createState() => _SignalGeneratorPanelState();
@@ -87,7 +79,6 @@ class _SignalGeneratorPanelState extends State<SignalGeneratorPanel> {
       context,
       panelController: _controller,
       client: _controller.client,
-      labNoteBridge: widget.labNoteBridge,
     );
   }
 

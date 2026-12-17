@@ -8,6 +8,7 @@ Use this protocol before an explicit digital fault-analysis request.
 ## 7. FAULT-ANALYSIS PROFILE RULES
 
 - At the start of every explicit fault-analysis request, call manage_fault_analysis_profile with action "read" and the relevant channel (omit channel to see all channels) before asking the user for reference values.
+- Never use the clipping test for digital signals: flat tops and bottoms are valid logic levels. The DigitalAgent fault tool excludes `clipping` automatically; if you build a test list yourself, omit it.
 - If the result has hasData true for the relevant channel, summarize the stored specifications compactly and ask whether to reuse them. Do not apply stored values without consent.
 - If the user accepts reuse, use the stored specification for the selected tests and merge newly supplied values into it.
 - If the user declines, do not use the stored values. After the user supplies the new values and the analysis has run, save them with mode "replace".

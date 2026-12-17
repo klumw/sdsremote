@@ -96,16 +96,25 @@ Tool<Map<String, dynamic>> createAnalyzerMeasureTool({
   return Tool<Map<String, dynamic>>(
     name: 'analyzer_measure',
     description:
-        'Measures timing on the data lines D0-D15 and the analog channels '
-        'CH1-CH4 of the current acquisition. A line can be named by its Dn '
-        'or CHn name or by its user label. All times are in seconds and refer '
-        'to the acquisition start, '
-        'which may be negative; the result reports the effective timing '
-        'resolution, so state it when it limits the answer. Actions: '
-        '"edge_times" — times of the requested edges on one line. When no '
-        'edge is found in a time window, the result reports '
-        'edgesOutsideWindowCount and the acquisition range; retry without the '
-        'window before concluding that the line has no edges. '
+        'Measures timing on the available lines of the current acquisition '
+        '(D0-D15 and the analog channels CH1-CH4 on four-channel instruments, '
+        'CH1-CH2 on two-channel instruments). A line can be named by its Dn '
+        'or CHn name, a protocol role from the current decode (for example '
+        'SCLK, CS, MOSI, BCLK, WS, SD, RX, TX, CAN H) or its user label. All '
+        'times are in seconds and refer to the acquisition start, which may be '
+        'negative; the result reports the effective timing resolution, so '
+        'state it when it limits the answer. Use period and pulse_width only '
+        'when detailed statistics, a selected edge polarity or a time window '
+        'are needed; the analyzer_data summary already reports the per-line '
+        'median frequency, period and duty cycle. Actions: '
+        '"edge_times" — times of the requested edges on one line, with '
+        'diagnostics when no edge matches. Omit start_seconds and end_seconds '
+        'to use the whole record. When no edge is found in a time window, the '
+        'result reports edgesOutsideWindowCount and the acquisition range; '
+        'retry without the window before concluding that the line has no '
+        'edges. Use it for single-line edge timing and missing-edge '
+        'diagnosis; use analyzer_data transitions for a raw multi-line edge '
+        'overview. '
         '"edge_delta" — signed time between one selected edge of line A and '
         'the nearest edge of line B (positive: B later than A, negative: B '
         'earlier); use it to measure the offset of two edges; '
@@ -113,11 +122,17 @@ Tool<Map<String, dynamic>> createAnalyzerMeasureTool({
         'edge of line B, with mean, min, max, standard deviation and the '
         'count of B-before-A / B-after-A pairs; use it for signal delays, '
         'clock-to-data offsets and runtime differences; '
+        'For edge_delta and edge_delay the analysis window limits the edges of '
+        'line A; the nearest edge of line B is searched across the whole '
+        'record. '
         '"pulse_width" — high and low pulse widths with statistics and duty '
         'cycle; '
         '"period" — period and frequency statistics. '
-        'The tool is read-only. It measures the last acquisition; ask the '
-        'user to refresh the Digital Panel when the data is stale.',
+        'The tool is read-only. It measures the last acquisition; if the scope '
+        'changed outside the assistant, ask the user to press Refresh in the '
+        'Digital Panel. Writes made through the assistant schedule a '
+        'background refresh; re-read only when the acquisition metadata shows '
+        'a newer capture.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'properties': <String, dynamic>{
@@ -136,20 +151,23 @@ Tool<Map<String, dynamic>> createAnalyzerMeasureTool({
           'type': 'string',
           'description':
               'Line A or the single line to measure, for example "D1", "1", '
-              '"CH1" or the line label "CS". Required for every action.',
+              '"CH1", a protocol role such as "SCLK" or the line label "CS". '
+              'Required for every action.',
         },
         'channel_b': <String, dynamic>{
           'type': 'string',
           'description':
               'Line B for "edge_delta" and "edge_delay", for example "D2", '
-              '"CH2" or the line label "MOSI".',
+              '"CH2", a protocol role such as "SCLK" or the line label '
+              '"MOSI".',
         },
         'edge': <String, dynamic>{
           'type': 'string',
           'enum': const ['rising', 'falling', 'both'],
           'description':
               'Edge polarity of line A. Defaults to "rising"; "both" is only '
-              'valid for "edge_times".',
+              'valid for "edge_times", other actions treat "both" as '
+              '"rising".',
         },
         'edge_b': <String, dynamic>{
           'type': 'string',
@@ -170,6 +188,8 @@ Tool<Map<String, dynamic>> createAnalyzerMeasureTool({
           'description':
               'Optional start of the analysis window in seconds, relative to '
               'the acquisition start (which may be negative). Omit it to use '
+              'the whole record. For edge_delta and edge_delay it limits line '
+              'A edges only; the nearest edge of line B is searched across '
               'the whole record.',
         },
         'end_seconds': <String, dynamic>{
@@ -177,6 +197,8 @@ Tool<Map<String, dynamic>> createAnalyzerMeasureTool({
           'description':
               'Optional end of the analysis window in seconds, relative to '
               'the acquisition start (which may be negative). Omit it to use '
+              'the whole record. For edge_delta and edge_delay it limits line '
+              'A edges only; the nearest edge of line B is searched across '
               'the whole record.',
         },
         'max_items': <String, dynamic>{

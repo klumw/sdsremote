@@ -88,7 +88,9 @@ Tool<Map<String, dynamic>> _measurePhaseDifference(
         'given or detected fundamental frequency, and reports the normalized '
         'cross-correlation and relative delay for context. Positive delay '
         'means channelB is later than channelA. The channels must share a '
-        'sample rate.',
+        'sample rate. For an aperiodic time delay use measure_delay, for '
+        'input-to-output gain including phase use measure_gain, and for stereo '
+        'level balance including relative delay use measure_channel_balance.',
     properties: {
       'channelA': audioChannelProperty('Reference channel (default ch1).'),
       'channelB': audioChannelProperty('Compared channel (default ch2).'),
@@ -154,7 +156,8 @@ Tool<Map<String, dynamic>> _measureDelay(
         'than channelA. The search is limited to maxDelaySeconds; a result at '
         'the limit is flagged because the true delay may be longer. For '
         'periodic signals the delay is ambiguous modulo one period; use '
-        'measure_phase_difference for the phase at a known frequency.',
+        'measure_phase_difference for the phase at a known frequency. For '
+        'input-to-output gain including phase use measure_gain.',
     properties: {
       'channelA': audioChannelProperty('Reference channel (default ch1).'),
       'channelB': audioChannelProperty('Compared channel (default ch2).'),
@@ -232,7 +235,8 @@ Tool<Map<String, dynamic>> _detectTransients(
         'thresholdFactor times the median window RMS. Returns event count, '
         'start/end times, peak amplitude and the ratio to the median. '
         'The detector is a windowed-RMS heuristic, not an edge-triggered '
-        'oscilloscope trigger.',
+        'oscilloscope trigger. For periodic frequency/amplitude/duty stability '
+        'use measure_signal_stability.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',
@@ -302,7 +306,8 @@ Tool<Map<String, dynamic>> _detectDropout(
         'thresholdFactor times the median window RMS for at least '
         'minDurationMs. Returns event count, start/end times, RMS and the '
         'ratio to the median. A silent record returns a warning instead of '
-        'an invented event.',
+        'an invented event. For periodic frequency/amplitude/duty stability use '
+        'measure_signal_stability.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to analyse. Omit it to use the first acquired channel.',
@@ -372,7 +377,8 @@ Tool<Map<String, dynamic>> _measureSignalStability(
         'periodic signal: frequency variation and ppm stability, period '
         'jitter, duty-cycle variation, per-period amplitude variation and '
         'RMS variation. Needs at least two complete periods; otherwise it '
-        'returns a warning instead of a fabricated value.',
+        'returns a warning instead of a fabricated value. For isolated transient '
+        'or dropout events use detect_transients or detect_dropout.',
     properties: {
       'channel': audioChannelProperty(
         'Channel to measure. Omit it to use the first acquired channel.',

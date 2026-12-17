@@ -8,12 +8,11 @@ allowed-tools:
 
 ## WHEN TO USE macro_agent
 
-- An explicit frequency or amplitude list with one or more digital metrics at every point.
-- An amplitude sequence; the host-managed frequency series only supports frequencies.
-- Several metrics per point (levels plus timing) that would otherwise need many dedicated tool calls.
+- An amplitude sweep (explicit amplitude list at a fixed frequency); the host-managed frequency series only supports frequencies.
 - A sequence that should be repeatable as a macro.
+- A frequency sequence when measure_digital_frequency_series is unavailable or cannot run.
 
-Do not use it for a single-value measurement, a continuous sweep, or a frequency list that only needs the standard level and timing set: measure_digital_frequency_series is the cheaper host-managed path. Never call both for the same sequence.
+Do not use it for a single-value measurement, a continuous sweep, or an explicit frequency list that only needs the standard nine metrics (pkpk, top, base, max, min, rise, fall, freq, duty): measure_digital_frequency_series is the preferred, cheaper host-managed path and returns those metrics at every point. Never call both for the same sequence.
 
 ## ARGUMENTS
 
@@ -22,7 +21,7 @@ Do not use it for a single-value measurement, a continuous sweep, or a frequency
 - `amplitudeSweepFrequencyHz`: the fixed generator frequency of an amplitude sweep.
 - `metrics`: any of `pkpk`, `top`, `base`, `max`, `min`, `rise`, `fall`, `freq`, `duty`.
 - `channel`: the requested scope channel.
-- `generator`: `mode` is `current` or `configure`; `configure` requires `waveform` and `amplitudeVpp`; `channel` is `ch1` or `ch2`.
+- `generator`: `mode` is `current` or `configure`; `configure` requires `waveform` (`sine`, `square`, `triangle`, `ramp` or `pulse`) and `amplitudeVpp`; `channel` is `ch1` or `ch2`.
 - `settleSeconds`: 0.2 to 10, default 1.
 
 Do not guess the channel or the generator settings. If the user did not name them and did not say to keep the current settings, submit needsInput with one specific question instead of calling macro_agent.

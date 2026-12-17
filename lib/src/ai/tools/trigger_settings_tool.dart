@@ -31,23 +31,38 @@ Tool<Map<String, dynamic>> createTriggerSettingsTool({
     name: 'trigger_settings',
     description:
         'Reads and writes the trigger configuration of the Trigger Setup '
-        'window (TRIGGER SETUP) in the Digital Panel. Action "read" returns '
-        'the trigger type, mode, source, slope, coupling, level, hold-off, '
-        'pattern and the settings of the active serial bus as the panel shows '
-        'them. The read is not necessarily the state that is currently active '
-        'on the oscilloscope: the trigger pattern can be read only for the '
-        'analog channels CH1-CH4, not for the digital inputs D0-D15, so the '
-        'pattern object of a read contains only the channels the instrument '
-        'reported, the serial bus is an application-side choice and the SPI '
-        'data pattern cannot be read back. For the trigger settings that are '
-        'actually active on the oscilloscope, query the scope through '
-        'scpi_instrument_agent. Action "write" merges the '
-        'fields you pass into the current configuration, validates them, '
-        'applies them and returns the values read back from the instrument; '
-        'omitted fields keep their value. Use it for every trigger change and '
-        'for questions about the Trigger Setup window. A write changes '
-        'instrument state, so ask the user for a yes/no confirmation with '
-        'request_user_choice first.',
+        'window (TRIGGER SETUP) in the Digital Panel. Start with action "read" '
+        'for every trigger status question. It returns the trigger type, '
+        'mode, source, slope, coupling, level, hold-off, pattern and the '
+        'settings of the selected serial bus as configured in the panel. The '
+        'read is not necessarily the state that is currently active on the '
+        'oscilloscope: the trigger pattern can be read only for the analog '
+        'channels CH1-CH4 (CH1-CH2 on a two-channel instrument), not for the '
+        'digital inputs D0-D15, so the pattern object of a read contains only '
+        'the channels the instrument reported; the instrument does not report '
+        'which serial bus is active, so the serial bus is an application-side '
+        'selection; and the SPI data pattern cannot be read back. Query the '
+        'scope through scpi_instrument_agent with one targeted query only for '
+        'values the read cannot include (digital pattern states D0-D15, SPI '
+        'data pattern) or for other live register settings outside the '
+        'trigger configuration. The Advanced… trigger types (Pulse, Slope, '
+        'Interval, Runt, Dropout, Video and Window) cannot be read or edited '
+        'field by field through this tool: a read of such an active type '
+        'reports editable false. To change their parameters, point the user to '
+        'the Advanced… dialog in the TRIGGER SETUP window. To replace an '
+        'active advanced trigger with Edge, Pattern or Serial, include "type" '
+        'in a confirmed write. The Enable Decode switch is not part of this '
+        'tool either; point the user to the TRIGGER SETUP window. Action '
+        '"write" merges the fields you pass into the current configuration, '
+        'validates them, applies them and returns the values read back from '
+        'the instrument; omitted fields keep their value. Digital pattern '
+        'states that were sent but cannot be verified appear under '
+        'patternDigitalNotVerified; report them as sent but unverified. The '
+        'serial trigger supports I2C, SPI, UART, CAN 2.0 and LIN; CAN FD and '
+        'I2S are decode-only and have no serial trigger. Use it for every '
+        'trigger change and for questions about the Trigger Setup window. A '
+        'write changes instrument state, so ask the user for a yes/no '
+        'confirmation with request_user_choice first.',
     inputSchema: Schema.fromMap(<String, dynamic>{
       'type': 'object',
       'properties': <String, dynamic>{
@@ -64,7 +79,8 @@ Tool<Map<String, dynamic>> createTriggerSettingsTool({
           'description':
               'Trigger type to select. Edge uses one source with a level, '
               'slope and coupling; pattern combines channel states; serial '
-              'configures an I2C, SPI, UART, CAN or LIN trigger.',
+              'configures an I2C, SPI, UART, CAN 2.0 or LIN trigger. CAN FD '
+              'and I2S are decode-only and have no serial trigger.',
         },
         'mode': <String, dynamic>{
           'type': 'string',
@@ -74,8 +90,10 @@ Tool<Map<String, dynamic>> createTriggerSettingsTool({
         'source': <String, dynamic>{
           'type': 'string',
           'description':
-              'Edge trigger source: CH1-CH4, EX, EX5, LINE or D0-D15. Level, '
-              'slope and coupling apply to CH1-CH4, EX and EX5 only.',
+              'Edge trigger source: CH1-CH4, EX, EX5, LINE or D0-D15. On a '
+              'two-channel instrument only CH1-CH2, EX, EX5 and LINE are '
+              'available. Level, slope and coupling apply to CH1-CH4, EX and '
+              'EX5 only.',
         },
         'slope': <String, dynamic>{
           'type': 'string',
@@ -107,12 +125,13 @@ Tool<Map<String, dynamic>> createTriggerSettingsTool({
           'type': 'object',
           'description':
               'Pattern states for the pattern trigger. Keys are CH1-CH4 and '
-              'D0-D15, values are "high", "low" or "dontCare". A read returns '
-              'only CH1-CH4; the digital inputs D0-D15 cannot be read from '
-              'the instrument. Channels that are not named keep the state '
-              'from the read; digital channels the instrument does not report '
-              'are written as dontCare. At least one channel must be high or '
-              'low.',
+              'D0-D15 on four-channel instruments, CH1-CH2 on two-channel '
+              'instruments; values are "high", "low" or "dontCare". A read '
+              'returns only CH1-CH4 (CH1-CH2 on two-channel instruments); the '
+              'digital inputs D0-D15 cannot be read from the instrument. '
+              'Channels that are not named keep the state from the read; '
+              'digital channels the instrument does not report are written as '
+              'dontCare. At least one channel must be high or low.',
         },
         'pattern_logic': <String, dynamic>{
           'type': 'string',
@@ -132,7 +151,8 @@ Tool<Map<String, dynamic>> createTriggerSettingsTool({
           'description':
               'Serial trigger settings of the selected bus. Only the fields '
               'that belong to that bus are used; omitted fields keep their '
-              'value. Sources accept CH1-CH4 or D0-D15.',
+              'value. Sources accept CH1-CH4 or D0-D15 on four-channel '
+              'instruments, CH1-CH2 on two-channel instruments.',
           'properties': <String, dynamic>{
             'scl': <String, dynamic>{
               'type': 'string',

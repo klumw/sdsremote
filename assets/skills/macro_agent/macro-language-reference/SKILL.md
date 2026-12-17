@@ -36,7 +36,7 @@ Use this reference before you write macro code, validate a construct or explain 
 - cmd("C1:TRA ON") sends a command and reads no response.
 - query("C1:VDIV?") sends a query, reads the response, and logs it.
 - value = query("C1:VDIV?") stores the cleaned response in a variable.
-- cmd(SIG, "...") and query(SIG, "...") address the signal generator opened with connect(SIG, usb). Call device_command_reference with the configured generator profile (fy6900 or jds6600) to obtain the authorized commands; only headers that profile defines are accepted. An undefined header stops playback with a SCPI error (for example -113).
+- cmd(SIG, "...") and query(SIG, "...") address the signal generator opened with connect(SIG, usb). Call device_command_reference with the configured generator profile (fy6900 or jds6600) to obtain the authorized commands; only headers that profile defines are accepted. An undefined header stops playback with a SCPI error (for example -113). device_command_reference is the authoritative command source for the scope and generator; the scpi-command-reference skill is only a static fallback overview for SDS1000X-E scope commands.
 - cmd(myscope, "ASET") and query(myscope, "*IDN?") address the device opened by myscope = connect("IP"). A handle is allowed everywhere query() is: as a statement, in assignments, in print(), in conditions, and in assert(..., cmd(myscope, ...)).
 - value = <expression> stores any expression result.
 - Arguments may be string literals, variables, or concatenations such as "C" + ch + ":VDIV?".

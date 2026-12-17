@@ -53,7 +53,7 @@ Use this reference for protocol questions and for protocol troubleshooting.
 ### General protocol troubleshooting
 1. Identify the lines by label and activity. A line with no edges is either idle, not probed correctly or has the wrong threshold.
 2. If a clock or data line is constant while the chip select or another protocol line shows activity, the record may not contain the transfer. Check that the trigger captured the CS active window, that the timebase shows the whole transfer and that the line is switched on. Ask the user to re-acquire with the trigger on the CS edge before concluding that the line or its probe is faulty.
-3. Verify the clock first: frequency, period, duty cycle and jitter through analyzer_measure and the summary.
+3. Verify the clock first: use analyzer_data summary for the overview and analyzer_measure period or pulse_width when detailed statistics, edge polarity or a time window are needed. Use levels for data stability at the clock edge and edge_delay for signed delays.
 4. Compare the decoded values with what the DUT should send. A valid-looking decode with wrong values points to wiring, mode or bit order.
 5. For a suspected timing fault, measure the edge delays between the clock and the data lines with edge_delay, and check data stability at the sample edge with levels.
 6. For a suspected wiring fault, compare which lines carry activity with the expected protocol roles.

@@ -32,7 +32,9 @@ Tool<Map<String, dynamic>> createRunMeasurementMacroTool({
     name: 'run_measurement_macro',
     description:
         'Lint and execute one COMPLETE measurement macro. Pass the whole script '
-        'as "content", one statement per line. Do not add any baseline setup: '
+        'as "content", one statement per line. The tool lints the script '
+        'before the single execution; validate_macro is only an optional '
+        'preflight. Do not add any baseline setup: '
         'the host injects the configured scope transport, the channel trace '
         'commands, the trigger source, TRMD AUTO (scope running), the '
         'signal-generator connect and OUTP<n> ON. The script must append '

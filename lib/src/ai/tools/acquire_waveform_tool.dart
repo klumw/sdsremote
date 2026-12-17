@@ -26,8 +26,12 @@ Tool<Map<String, dynamic>> createAcquireWaveformTool({
         'Acquire Waveform view. Pass `delaySeconds` to wait before the '
         'acquisition starts: 0 (default) acquires immediately, n waits n '
         'seconds first. Use it when the user asks for a fresh capture, a '
-        'delayed capture, or a measurement after a capture (for example '
-        '"acquire in 10 seconds and then measure Vpp on CH2"). The call '
+        'delayed capture, a measurement after a capture (for example '
+        '"acquire in 10 seconds and then measure Vpp on CH2"), or after a '
+        'generator-only change. Do not call it after a scope write through '
+        'scpi_instrument_agent that returned `waveformUpdate` or after '
+        'fit_vertical_scale: those already refreshed the acquisition and '
+        'returned the fresh measurements. The call '
         'blocks until the acquisition has completed and returns `acquired` '
         'and the new measurement summary in `measurements`; '
         '`measurements.channels.<ch>` contains vppVolts, rmsVolts, meanVolts, '
@@ -35,7 +39,9 @@ Tool<Map<String, dynamic>> createAcquireWaveformTool({
         'measurement from that result. It is a measurement action: '
         'it temporarily stops the trigger and restores the previous trigger '
         'mode, but it does not change persistent instrument settings, so it '
-        'does not need confirmation. Call it at most once per user request.',
+        'does not need confirmation. Call it at most once per user request; a '
+        'second capture is allowed only when the delegation explicitly '
+        'requires a before/after comparison.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
