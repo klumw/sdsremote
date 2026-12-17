@@ -404,9 +404,6 @@ extension _HomeWaveformView on _OsciHomePageState {
                                   zoom: _zoomState,
                                   gaussianFit:
                                       _histogramController.settings.gaussianFit,
-                                  rightInset: _zoomState.zoomFactor > 1
-                                      ? 24
-                                      : 0,
                                 ),
                                 child: const SizedBox.expand(),
                               ),
@@ -427,22 +424,6 @@ extension _HomeWaveformView on _OsciHomePageState {
                             left: 12,
                             top: 12,
                             child: _buildRefMoveHint(),
-                          ),
-                        if (_zoomState.zoomFactor > 1.0)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: 24,
-                            child: _buildHorizontalPanSlider(),
-                          ),
-                        if (_zoomState.zoomFactor > 1.0)
-                          Positioned(
-                            top: 0,
-                            bottom: 24,
-                            right: 0,
-                            width: 24,
-                            child: _buildVerticalPanSlider(),
                           ),
                       ],
                     ),

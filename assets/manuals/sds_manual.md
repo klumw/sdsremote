@@ -1886,12 +1886,10 @@ The zoom and pan controls allow detailed inspection of specific waveform regions
 #### Zoom
 
 The **Zoom** section of the Wave Tools panel always shows the controls of the active view: in the time-domain view **−** (Zoom out) halves the factor, **+** (Zoom in) doubles it, the middle label shows the current factor, and **Reset zoom** returns to 1.0×; the range is 1.0× to 4.0×. With the Spectrum view active, the same buttons zoom the frequency axis instead. You can also turn the mouse wheel over the time-domain chart to zoom in (scroll up) and out (scroll down); the time under the pointer stays fixed.
-When zoom is greater than 1.0×, horizontal and vertical pan sliders appear at the bottom and right edges of the waveform display. While zoomed, the chart also uses the full width of the waveform area; at 1.0× it returns to its centered frame.
+While zoomed, the chart uses the full width of the waveform area; at 1.0× it returns to its centered frame.
 
 #### Pan
 
-* **Horizontal pan** — Slider at the bottom of the waveform display (cyan). Adjusts the horizontal viewport.
-* **Vertical pan** — Slider at the right side of the waveform display (orange). Adjusts the vertical viewport.
 * **Grab and drag** — While zoomed, grab the chart with the mouse and drag it; the view follows the pointer in both directions. Grabbing a cursor line moves that cursor instead, and with Move Reference armed the drag aligns the reference.
 
 When zoom is returned to 1.0×, the pan position resets to center.

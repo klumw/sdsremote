@@ -15,7 +15,6 @@ class HistogramPainter extends CustomPainter {
     required this.params,
     required this.zoom,
     required this.gaussianFit,
-    this.rightInset = 0,
   });
 
   final HistogramResult? result;
@@ -23,9 +22,6 @@ class HistogramPainter extends CustomPainter {
   final DeviceParams params;
   final ZoomState zoom;
   final bool gaussianFit;
-
-  /// Space kept free on the right, e.g. for the vertical pan slider.
-  final double rightInset;
 
   static const double _panelWidth = 150;
   static const double _margin = 8;
@@ -56,7 +52,7 @@ class HistogramPainter extends CustomPainter {
     if (!(vMax > vMin)) return;
 
     final panelWidth = math.min(_panelWidth, size.width * 0.3);
-    final right = size.width - rightInset - _margin;
+    final right = size.width - _margin;
     final left = right - panelWidth;
     final top = _margin;
     final bottom = size.height - _margin;
@@ -187,6 +183,5 @@ class HistogramPainter extends CustomPainter {
       oldDelegate.channel != channel ||
       oldDelegate.params != params ||
       oldDelegate.zoom != zoom ||
-      oldDelegate.gaussianFit != gaussianFit ||
-      oldDelegate.rightInset != rightInset;
+      oldDelegate.gaussianFit != gaussianFit;
 }
