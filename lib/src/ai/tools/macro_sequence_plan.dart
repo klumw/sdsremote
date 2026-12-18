@@ -6,7 +6,20 @@
 /// metric enum and result rows in its own plan file.
 library;
 
+import 'dart:math' as math;
+
 import '../../macro/macro_print_formatter.dart';
+
+/// Generator waveforms accepted by the macro measurement plans.
+///
+/// They match the waveforms the host sweep and series tools accept.
+const List<String> macroPlanGeneratorWaveforms = <String>[
+  'sine',
+  'square',
+  'triangle',
+  'ramp',
+  'pulse',
+];
 
 /// Generator settings for a macro sequence.
 ///
@@ -63,11 +76,15 @@ class MacroMeasurementPlanException implements Exception {
 List<double> parseMacroPlanValues(
   Object? value, {
   required String fieldName,
+  int minValues = 2,
+  int maxValues = 50,
+  bool requireAscending = true,
 }) {
-  if (value is! List || value.length < 2 || value.length > 50) {
+  if (value is! List || value.length < minValues || value.length > maxValues) {
     throw MacroMeasurementPlanException(
       'INVALID_VALUES',
-      '$fieldName must contain between 2 and 50 explicit values.',
+      '$fieldName must contain between $minValues and $maxValues explicit '
+          'values.',
     );
   }
   final result = <double>[];
@@ -80,12 +97,14 @@ List<double> parseMacroPlanValues(
     }
     result.add(element.toDouble());
   }
-  for (var i = 1; i < result.length; i++) {
-    if (result[i] <= result[i - 1]) {
-      throw MacroMeasurementPlanException(
-        'INVALID_VALUES',
-        '$fieldName must be strictly ascending.',
-      );
+  if (requireAscending) {
+    for (var i = 1; i < result.length; i++) {
+      if (result[i] <= result[i - 1]) {
+        throw MacroMeasurementPlanException(
+          'INVALID_VALUES',
+          '$fieldName must be strictly ascending.',
+        );
+      }
     }
   }
   for (final value in result) {
@@ -98,6 +117,65 @@ List<double> parseMacroPlanValues(
     }
   }
   return result;
+}
+
+/// Expands a start/stop range with [pointCount] values into an explicit list.
+///
+/// Linear spacing is the default for measurement plans. Logarithmic spacing
+/// keeps both endpoints exact and distributes the remaining points evenly on
+/// a logarithmic axis.
+List<double> expandMacroPlanRange({
+  required double start,
+  required double stop,
+  required int pointCount,
+  required bool logarithmic,
+  required String fieldName,
+}) {
+  if (!start.isFinite || start <= 0 || !stop.isFinite || stop <= 0) {
+    throw MacroMeasurementPlanException(
+      'INVALID_VALUES',
+      'The start and stop values of $fieldName must be finite and positive.',
+    );
+  }
+  if (stop <= start) {
+    throw MacroMeasurementPlanException(
+      'INVALID_VALUES',
+      'The stop value of $fieldName must be above the start value.',
+    );
+  }
+  if (pointCount < 2 || pointCount > 50) {
+    throw MacroMeasurementPlanException(
+      'INVALID_VALUES',
+      '$fieldName pointCount must be between 2 and 50.',
+    );
+  }
+  final values = <double>[];
+  for (var index = 0; index < pointCount; index++) {
+    if (index == 0) {
+      values.add(start);
+      continue;
+    }
+    if (index == pointCount - 1) {
+      values.add(stop);
+      continue;
+    }
+    final fraction = index / (pointCount - 1);
+    values.add(
+      logarithmic
+          ? start * math.pow(stop / start, fraction).toDouble()
+          : start + (stop - start) * fraction,
+    );
+  }
+  for (final value in values) {
+    final literal = formatMacroScpiNumber(value);
+    if (literal.contains('e') || literal.contains('E')) {
+      throw MacroMeasurementPlanException(
+        'INVALID_VALUES',
+        'The value $value cannot be written without exponent notation.',
+      );
+    }
+  }
+  return values;
 }
 
 /// Parses a positive finite number.
@@ -194,6 +272,13 @@ MacroGeneratorSettings parseMacroPlanGenerator(Object? value) {
     throw const MacroMeasurementPlanException(
       'INVALID_GENERATOR',
       'Configuring the generator needs a waveform.',
+    );
+  }
+  if (!macroPlanGeneratorWaveforms.contains(waveform)) {
+    throw MacroMeasurementPlanException(
+      'INVALID_GENERATOR',
+      'The generator waveform must be one of '
+          '${macroPlanGeneratorWaveforms.join(', ')}.',
     );
   }
   final amplitudeVpp = map['amplitudeVpp'];

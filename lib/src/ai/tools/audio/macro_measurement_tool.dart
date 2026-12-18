@@ -36,28 +36,31 @@ Tool<Map<String, dynamic>> createMacroMeasurementAgentTool({
     name: 'macro_agent',
     description:
         'Delegates an explicit multi-point measurement sequence to the Macro '
-        'Agent. Use it for an explicit frequency or amplitude list (or a range '
-        'with a point count) when at least one non-level metric is requested, '
-        'more than one distinct metric (for example gain and THD) must be '
+        'Agent. Use it for an explicit frequency or amplitude list (1-50 '
+        'values) or a start/stop range with a point count when at least one '
+        'non-level metric is requested, more than one distinct metric (for '
+        'example gain and THD, gain and phase, or a THD-only list) must be '
         'measured at every point, or the sequence should be repeatable as a '
-        'macro. Do not use it for a level-only frequency list (use '
-        'measure_frequency_series), a single-value measurement, a continuous '
-        'frequency response or Bode response that needs phase, group delay, '
-        '-3 dB bandwidth or Q (use analyze_frequency_sweep), or a fixed-frequency '
-        'amplitude sweep asking for compression, gain variation or '
-        'THD-versus-level (use measure_amplitude_sweep). '
-        'Pass the COMPLETE explicit value list (2-50 values) that you computed '
-        'from the request; never let the macro choose the spacing. Default to '
-        'linear spacing; use logarithmic only when the user asks for it. '
-        'Gain requires distinct outputChannel and inputChannel. If the user did '
-        'not name the gain input channel, or did not name the generator '
-        'waveform/amplitude/offset and did not say to keep the current '
-        'settings, do not guess: submit needsInput instead of calling this '
-        'tool. The result contains `points` (one row per planned point with '
-        'frequencyHz or amplitudeVpp, gainDb, gainRatio, thdPercent, '
-        'thdPlusNoisePercent, sinadDb, snrDb, level values, valid and note), '
-        '`summary`, `missingMetrics` and `warnings`. Call it at most twice per '
-        'analysis and never together with a sweep tool for the same sequence.',
+        'macro. The tool returns the complete point rows and host-side sweep '
+        'analysis (gain peak/-3 dB/bandwidth/Q/unity crossover, phase range '
+        'and group delay, amplitude gain variation/1 dB compression/THD versus '
+        'level and level min/max/mean), and the host restores the scope and '
+        'generator state after the run. Prefer measure_frequency_series for a '
+        'plain level-only list, analyze_frequency_sweep for a standard Bode '
+        'response and measure_amplitude_sweep for a standard amplitude sweep; '
+        'never combine macro_agent with one of them for the same sequence. '
+        'Pass either the COMPLETE explicit value list in measurement order or '
+        'a start/stop range with pointCount and spacing; default spacing is '
+        'linear, use logarithmic only when the user asks for it. Gain, phase, '
+        'delay, input_thd and input_dc require distinct outputChannel and '
+        'inputChannel. If the user did not name the input channel for a '
+        'reference metric, or did not name the generator waveform/amplitude/'
+        'offset and did not say to keep the current settings, do not guess: '
+        'submit needsInput instead of calling this tool. The result contains '
+        '`points` (one row per planned point with frequencyHz or amplitudeVpp, '
+        'the requested metrics, derived gainRatio/gainLinear, delaySeconds, '
+        'voutVppRmsRatio, valid and note), `analysis`, `summary`, '
+        '`missingMetrics` and `warnings`. Call it at most twice per analysis.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
@@ -72,21 +75,61 @@ Tool<Map<String, dynamic>> createMacroMeasurementAgentTool({
         'frequenciesHz': {
           'type': 'array',
           'items': {'type': 'number'},
-          'minItems': 2,
+          'minItems': 1,
           'maxItems': 50,
           'description':
               'The complete explicit frequency list for a frequency sweep, '
-              'strictly ascending. Compute it from the user request; default '
-              'to linear spacing and include both endpoints.',
+              'in measurement order (values may be in any order). Compute it '
+              'from the user request or use startFrequencyHz/stopFrequencyHz '
+              'with pointCount and spacing.',
+        },
+        'startFrequencyHz': {
+          'type': 'number',
+          'description':
+              'Start frequency of a range-derived frequency sweep; use with '
+              'stopFrequencyHz, pointCount and optional spacing.',
+        },
+        'stopFrequencyHz': {
+          'type': 'number',
+          'description':
+              'Stop frequency of a range-derived frequency sweep; use with '
+              'startFrequencyHz and pointCount.',
         },
         'amplitudesVpp': {
           'type': 'array',
           'items': {'type': 'number'},
-          'minItems': 2,
+          'minItems': 1,
           'maxItems': 50,
           'description':
               'The complete explicit generator amplitude list in Vpp for an '
-              'amplitude sweep, strictly ascending.',
+              'amplitude sweep, in measurement order.',
+        },
+        'startAmplitudeVpp': {
+          'type': 'number',
+          'description':
+              'Start amplitude of a range-derived amplitude sweep; use with '
+              'stopAmplitudeVpp, amplitudeSweepFrequencyHz and pointCount.',
+        },
+        'stopAmplitudeVpp': {
+          'type': 'number',
+          'description':
+              'Stop amplitude of a range-derived amplitude sweep; use with '
+              'startAmplitudeVpp and pointCount.',
+        },
+        'pointCount': {
+          'type': 'integer',
+          'minimum': 2,
+          'maximum': 50,
+          'description':
+              'Number of points of a range-derived sweep (both endpoints '
+              'included). Not used with an explicit value list.',
+        },
+        'spacing': {
+          'type': 'string',
+          'enum': ['linear', 'logarithmic'],
+          'description':
+              'Spacing of a range-derived sweep. Default linear; use '
+              'logarithmic only when the user asks for it.',
         },
         'amplitudeSweepFrequencyHz': {
           'type': 'number',
@@ -98,12 +141,19 @@ Tool<Map<String, dynamic>> createMacroMeasurementAgentTool({
             'type': 'string',
             'enum': [
               'gain',
+              'phase',
+              'delay',
               'thd',
+              'input_thd',
               'thd_n',
               'sinad',
               'snr',
               'level_vpp',
               'level_rms',
+              'crest_factor',
+              'fundamental',
+              'output_dc',
+              'input_dc',
             ],
           },
           'minItems': 1,
@@ -121,12 +171,14 @@ Tool<Map<String, dynamic>> createMacroMeasurementAgentTool({
           'enum': ['ch1', 'ch2', 'ch3', 'ch4'],
           'description':
               'The channel that carries the DUT input/generator signal. '
-              'Required for gain and must differ from outputChannel.',
+              'Required for gain, phase, delay, input_thd and input_dc and '
+              'must differ from outputChannel.',
         },
         'includeLevels': {
           'type': 'boolean',
           'description':
-              'Also append vinVpp, vinRms, voutVpp and voutRms per point.',
+              'Also append vinVpp, vinRms, voutVpp, voutRms, vinDcV and '
+              'voutDcV per point.',
         },
         'generator': {
           'type': 'object',
@@ -139,10 +191,7 @@ Tool<Map<String, dynamic>> createMacroMeasurementAgentTool({
                   'and changes only the frequency or amplitude. configure '
                   'requires waveform and amplitudeVpp.',
             },
-            'waveform': {
-              'type': 'string',
-              'enum': ['sine', 'square', 'triangle', 'sawtooth'],
-            },
+            'waveform': {'type': 'string', 'enum': macroPlanGeneratorWaveforms},
             'amplitudeVpp': {'type': 'number'},
             'offsetV': {'type': 'number'},
             'channel': {

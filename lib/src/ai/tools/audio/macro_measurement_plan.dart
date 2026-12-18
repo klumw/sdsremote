@@ -1,29 +1,45 @@
 /// Normalization and result rows for the Audio Agent's macro sequences.
 ///
-/// The Audio Agent passes an explicit measurement plan to the Macro Agent. This
-/// file validates that plan deterministically and converts the typed macro
-/// arrays back into the point rows the Waveform Agent presents as
-/// `sweepPoints`.
+/// The Audio Agent passes an explicit measurement plan to the Macro Agent.
+/// This file validates that plan deterministically, expands start/stop ranges
+/// and converts the typed macro arrays back into the point rows the Waveform
+/// Agent presents as `sweepPoints`. It also derives the host-side sweep
+/// analysis (gain, phase, group delay, amplitude compression and level
+/// statistics) from those rows.
 library;
 
 import 'dart:math' as math;
 
+import '../../../bode/bode_math.dart' show wrapPhaseDeg;
 import '../../../macro/macro_measurement_runner.dart';
 import '../../../macro/macro_print_formatter.dart';
 import '../macro_sequence_plan.dart';
+import 'audio_analysis_context.dart';
+import 'audio_sweep_analysis.dart';
 
 export '../macro_sequence_plan.dart'
-    show MacroGeneratorSettings, MacroMeasurementPlanException;
+    show
+        MacroGeneratorSettings,
+        MacroMeasurementPlanException,
+        expandMacroPlanRange,
+        macroPlanGeneratorWaveforms;
 
 /// A per-point metric the Audio Agent can request from a macro sequence.
 enum AudioMacroMetric {
   gain('gain', 'gainDb', requiresInputChannel: true),
+  phase('phase', 'phaseDeg', requiresInputChannel: true),
+  delay('delay', 'delaySeconds', requiresInputChannel: true),
   thd('thd', 'thdPercent'),
+  inputThd('input_thd', 'vinThdPercent', requiresInputChannel: true),
   thdN('thd_n', 'thdPlusNoisePercent'),
   sinad('sinad', 'sinadDb'),
   snr('snr', 'snrDb'),
   levelVpp('level_vpp', 'voutVpp'),
-  levelRms('level_rms', 'voutRms');
+  levelRms('level_rms', 'voutRms'),
+  crestFactor('crest_factor', 'crestFactor'),
+  fundamental('fundamental', 'fundamentalHz'),
+  outputDc('output_dc', 'voutDcV'),
+  inputDc('input_dc', 'vinDcV', requiresInputChannel: true);
 
   const AudioMacroMetric(
     this.wireName,
@@ -98,9 +114,16 @@ class MacroMeasurementPlan {
   }
 
   List<String> get optionalArrays {
-    final names = <String>[];
-    if (metrics.contains(AudioMacroMetric.gain) || includeLevels) {
-      names.addAll(<String>['vinVpp', 'vinRms', 'voutVpp', 'voutRms']);
+    final names = <String>{};
+    if (metrics.any((metric) => metric.requiresInputChannel) || includeLevels) {
+      names.addAll(<String>[
+        'vinVpp',
+        'vinRms',
+        'voutVpp',
+        'voutRms',
+        'vinDcV',
+        'voutDcV',
+      ]);
     }
     names.addAll(<String>['valid', 'notes']);
     final required = requiredArrays;
@@ -136,12 +159,14 @@ class MacroMeasurementPlan {
     inputChannel: inputChannel,
     generatorChannel: generator.channel,
     usesGenerator: true,
+    autoSetup: true,
+    restoreDeviceState: true,
   );
 }
 
 /// Validates tool arguments into a [MacroMeasurementPlan].
 ///
-/// Missing gain channels or generator settings throw a
+/// Missing input channels or generator settings throw a
 /// [MacroMeasurementPlanException] with a `needsInput` question instead of
 /// applying a silent default.
 MacroMeasurementPlan normalizeMacroMeasurementPlan(Map<String, dynamic> args) {
@@ -176,10 +201,15 @@ MacroMeasurementPlan normalizeMacroMeasurementPlan(Map<String, dynamic> args) {
       'The gain output and input channels must differ.',
     );
   }
-  if (metrics.contains(AudioMacroMetric.gain) && inputChannel == null) {
-    throw const MacroMeasurementPlanException(
+  final referenceMetrics = metrics
+      .where((metric) => metric.requiresInputChannel)
+      .map((metric) => metric.wireName)
+      .toList();
+  if (referenceMetrics.isNotEmpty && inputChannel == null) {
+    throw MacroMeasurementPlanException(
       'NEEDS_REFERENCE_CHANNEL',
-      'The gain measurement needs the input/reference channel.',
+      'The ${referenceMetrics.join(', ')} measurement needs the '
+          'input/reference channel.',
       needsInput: 'Which channel carries the DUT input signal (ch1-ch4)?',
     );
   }
@@ -191,13 +221,25 @@ MacroMeasurementPlan normalizeMacroMeasurementPlan(Map<String, dynamic> args) {
   final List<double> xValues;
   double? fixedFrequencyHz;
   if (mode == MacroMeasurementMode.frequencySweep) {
-    xValues = _parseValues(args['frequenciesHz'], fieldName: 'frequenciesHz');
+    xValues = _parseAxisValues(
+      args,
+      listKey: 'frequenciesHz',
+      startKey: 'startFrequencyHz',
+      stopKey: 'stopFrequencyHz',
+      fieldName: 'frequenciesHz',
+    );
   } else {
     fixedFrequencyHz = _positiveNumber(
       args['amplitudeSweepFrequencyHz'],
       fieldName: 'amplitudeSweepFrequencyHz',
     );
-    xValues = _parseValues(args['amplitudesVpp'], fieldName: 'amplitudesVpp');
+    xValues = _parseAxisValues(
+      args,
+      listKey: 'amplitudesVpp',
+      startKey: 'startAmplitudeVpp',
+      stopKey: 'stopAmplitudeVpp',
+      fieldName: 'amplitudesVpp',
+    );
   }
 
   return MacroMeasurementPlan(
@@ -210,6 +252,61 @@ MacroMeasurementPlan normalizeMacroMeasurementPlan(Map<String, dynamic> args) {
     settleSeconds: settleSeconds,
     includeLevels: includeLevels,
     fixedFrequencyHz: fixedFrequencyHz,
+  );
+}
+
+List<double> _parseAxisValues(
+  Map<String, dynamic> args, {
+  required String listKey,
+  required String startKey,
+  required String stopKey,
+  required String fieldName,
+}) {
+  if (args[listKey] != null) {
+    return parseMacroPlanValues(
+      args[listKey],
+      fieldName: fieldName,
+      minValues: 1,
+      requireAscending: false,
+    );
+  }
+  final startValue = args[startKey];
+  final stopValue = args[stopKey];
+  if (startValue == null && stopValue == null) {
+    throw MacroMeasurementPlanException(
+      'INVALID_VALUES',
+      '$fieldName or $startKey/$stopKey with pointCount is required.',
+    );
+  }
+  final start = _positiveNumber(startValue, fieldName: startKey);
+  final stop = _positiveNumber(stopValue, fieldName: stopKey);
+  final rawPointCount = args['pointCount'];
+  final int? pointCount = switch (rawPointCount) {
+    int value => value,
+    num value when value.isFinite && value == value.roundToDouble() =>
+      value.toInt(),
+    _ => null,
+  };
+  if (pointCount == null) {
+    throw const MacroMeasurementPlanException(
+      'INVALID_VALUES',
+      'pointCount must be an integer between 2 and 50.',
+    );
+  }
+  final spacingText =
+      (args['spacing'] as String?)?.trim().toLowerCase() ?? 'linear';
+  if (spacingText != 'linear' && spacingText != 'logarithmic') {
+    throw const MacroMeasurementPlanException(
+      'INVALID_VALUES',
+      'spacing must be linear or logarithmic.',
+    );
+  }
+  return expandMacroPlanRange(
+    start: start,
+    stop: stop,
+    pointCount: pointCount,
+    logarithmic: spacingText == 'logarithmic',
+    fieldName: fieldName,
   );
 }
 
@@ -237,23 +334,31 @@ List<AudioMacroMetric> _parseMetrics(Object? value) {
 
 int? _parseChannel(Object? value) => parseMacroPlanChannel(value);
 
-List<double> _parseValues(Object? value, {required String fieldName}) =>
-    parseMacroPlanValues(value, fieldName: fieldName);
-
 double _positiveNumber(Object? value, {required String fieldName}) =>
     parseMacroPlanPositiveNumber(value, fieldName: fieldName);
 
 MacroGeneratorSettings _parseGenerator(Object? value) =>
     parseMacroPlanGenerator(value);
 
-double _parseSettleSeconds(Object? value) =>
-    parseMacroPlanSettleSeconds(value);
+double _parseSettleSeconds(Object? value) => parseMacroPlanSettleSeconds(value);
 
-/// Converts a macro run into point rows for the Audio Agent.
+const List<String> _levelArrayNames = <String>[
+  'vinVpp',
+  'vinRms',
+  'voutVpp',
+  'voutRms',
+  'vinDcV',
+  'voutDcV',
+];
+
+/// Converts a macro run into point rows and host-side analysis for the Audio
+/// Agent.
 ///
 /// Every planned point produces one row. Points the macro did not reach stay
 /// in the list with `valid: false` and a note; missing metric arrays are named
-/// in `missingMetrics` and in the row note.
+/// in `missingMetrics` and in the row note. Derived values (gain ratio,
+/// delay, Vpp/RMS ratio) and the sweep analysis are added from the available
+/// arrays.
 Map<String, dynamic> buildMacroMeasurementToolResult({
   required MacroMeasurementPlan plan,
   required MacroMeasurementRunResult run,
@@ -267,8 +372,7 @@ Map<String, dynamic> buildMacroMeasurementToolResult({
     if (array == null) missingMetrics.add(metric.arrayName);
   }
   final optionalLevels = <String, List<double>?>{
-    for (final name in <String>['vinVpp', 'vinRms', 'voutVpp', 'voutRms'])
-      name: run.numericArray(name),
+    for (final name in _levelArrayNames) name: run.numericArray(name),
   };
   final validArray = run.boolArray('valid');
   final notes = run.stringArray('notes');
@@ -303,7 +407,9 @@ Map<String, dynamic> buildMacroMeasurementToolResult({
       if (metric == AudioMacroMetric.gain) {
         final ratio = math.pow(10, value / 20).toDouble();
         row['gainRatio'] = ratio;
+        row['gainLinear'] = ratio;
         measurements['gainRatio'] = ratio;
+        measurements['gainLinear'] = ratio;
       }
     }
     for (final entry in optionalLevels.entries) {
@@ -312,6 +418,7 @@ Map<String, dynamic> buildMacroMeasurementToolResult({
       row[entry.key] = array[i];
       measurements[entry.key] = array[i];
     }
+    _addDerivedRowValues(row, measurements);
     if (validArray != null && i < validArray.length) {
       valid = valid && validArray[i];
     }
@@ -343,6 +450,8 @@ Map<String, dynamic> buildMacroMeasurementToolResult({
       : 'The macro sequence measured $measuredPoints of '
             '${plan.xValues.length} planned points ($metricNames).';
 
+  final analysis = _buildAnalysis(plan: plan, rows: rows);
+
   return <String, dynamic>{
     'ok': ok,
     'mode': plan.mode.wireName,
@@ -368,5 +477,157 @@ Map<String, dynamic> buildMacroMeasurementToolResult({
     'xValuesMatch': run.xValuesMatch,
     'missingArrays': run.missingArrays,
     'lengthMismatches': run.lengthMismatches,
+    if (analysis.isNotEmpty) 'analysis': analysis,
   };
+}
+
+void _addDerivedRowValues(
+  Map<String, dynamic> row,
+  Map<String, double> measurements,
+) {
+  final frequency = (row['frequencyHz'] as num?)?.toDouble();
+  final phase = (row['phaseDeg'] as num?)?.toDouble();
+  final delay = (row['delaySeconds'] as num?)?.toDouble();
+  if (phase != null && phase.isFinite) {
+    measurements['phaseDeg'] = phase;
+    if (delay == null && frequency != null && frequency > 0) {
+      final derived = -phase / (360.0 * frequency);
+      row['delaySeconds'] = derived;
+      measurements['delaySeconds'] = derived;
+    }
+  } else if (delay != null && delay.isFinite) {
+    measurements['delaySeconds'] = delay;
+    if (frequency != null && frequency > 0) {
+      final derivedPhase = wrapPhaseDeg(-360.0 * frequency * delay);
+      row['phaseDeg'] = derivedPhase;
+      measurements['phaseDeg'] = derivedPhase;
+    }
+  }
+  final voutVpp = (row['voutVpp'] as num?)?.toDouble();
+  final voutRms = (row['voutRms'] as num?)?.toDouble();
+  if (voutVpp != null && voutRms != null && voutRms > 0) {
+    final ratio = voutVpp / voutRms;
+    row['voutVppRmsRatio'] = ratio;
+    measurements['voutVppRmsRatio'] = ratio;
+  }
+}
+
+Map<String, dynamic> _buildAnalysis({
+  required MacroMeasurementPlan plan,
+  required List<Map<String, dynamic>> rows,
+}) {
+  final analysis = <String, dynamic>{};
+  final levels = _buildLevelAnalysis(rows);
+  if (levels.isNotEmpty) analysis['levels'] = levels;
+
+  final sweepData = AudioSweepData(
+    mode: plan.mode == MacroMeasurementMode.amplitudeSweep
+        ? AudioSweepMode.amplitude
+        : AudioSweepMode.frequency,
+    points: [for (final row in rows) _audioSweepPointFromRow(row)],
+  );
+
+  if (plan.mode == MacroMeasurementMode.frequencySweep) {
+    if (_hasNumericColumn(rows, 'gainDb')) {
+      final gain = analyzeAudioSweepGain(sweepData);
+      analysis['gain'] = <String, dynamic>{
+        'peakGainDb': gain.peakGainDb,
+        'peakFrequencyHz': gain.peakFrequencyHz,
+        'minus3DbFrequencyHz': gain.minus3DbFrequencyHz,
+        'lowerMinus3DbFrequencyHz': gain.lowerMinus3DbFrequencyHz,
+        'bandwidthHz': audioSweepBandwidth(sweepData),
+        'qFactor': gain.qFactor,
+        'unityCrossoverHz': gain.unityCrossoverHz,
+        'notes': gain.notes,
+      };
+    }
+    if (_hasNumericColumn(rows, 'phaseDeg')) {
+      final phase = measureAudioPhaseResponse(sweepData);
+      final groupDelay = measureAudioGroupDelay(sweepData);
+      analysis['phase'] = <String, dynamic>{
+        'startPhaseDeg': phase.startPhaseDeg,
+        'stopPhaseDeg': phase.stopPhaseDeg,
+        'phaseRangeDeg': phase.phaseRangeDeg,
+        'notes': phase.notes,
+      };
+      analysis['groupDelay'] = <String, dynamic>{
+        'meanDelaySeconds': groupDelay.meanDelaySeconds,
+        'minDelaySeconds': groupDelay.minDelaySeconds,
+        'maxDelaySeconds': groupDelay.maxDelaySeconds,
+        'notes': groupDelay.notes,
+      };
+    }
+  } else if (_hasNumericColumn(rows, 'gainDb') ||
+      _hasNumericColumn(rows, 'thdPercent')) {
+    final amplitude = analyzeAudioAmplitudeSweep(sweepData);
+    analysis['amplitude'] = <String, dynamic>{
+      'gainAtStartDb': amplitude.gainAtStartDb,
+      'gainAtStopDb': amplitude.gainAtStopDb,
+      'maxGainDb': amplitude.maxGainDb,
+      'minGainDb': amplitude.minGainDb,
+      'gainVariationDb': amplitude.gainVariationDb,
+      'minus1DbCompressionAmplitudeVpp': amplitude.compressionAmplitudeVpp,
+      'thdPercentAtStart': amplitude.thdAtStart,
+      'thdPercentAtStop': amplitude.thdAtStop,
+      'maxThdPercent': amplitude.maxThd,
+      'notes': amplitude.notes,
+    };
+  }
+  return analysis;
+}
+
+bool _hasNumericColumn(List<Map<String, dynamic>> rows, String name) {
+  for (final row in rows) {
+    if (row['valid'] == false) continue;
+    final value = row[name];
+    if (value is num && value.isFinite) return true;
+  }
+  return false;
+}
+
+Map<String, dynamic> _buildLevelAnalysis(List<Map<String, dynamic>> rows) {
+  final result = <String, dynamic>{};
+  for (final name in _levelArrayNames) {
+    final values = <double>[];
+    for (final row in rows) {
+      if (row['valid'] == false) continue;
+      final value = row[name];
+      if (value is num && value.isFinite) values.add(value.toDouble());
+    }
+    if (values.isEmpty) continue;
+    final min = values.reduce(math.min);
+    final max = values.reduce(math.max);
+    final mean = values.reduce((a, b) => a + b) / values.length;
+    result[name] = <String, dynamic>{
+      'min': min,
+      'max': max,
+      'mean': mean,
+      'count': values.length,
+    };
+  }
+  return result;
+}
+
+AudioSweepPoint _audioSweepPointFromRow(Map<String, dynamic> row) {
+  final rawMeasurements =
+      (row['measurements'] as Map?) ?? const <String, dynamic>{};
+  final measurements = <String, double?>{
+    for (final entry in rawMeasurements.entries)
+      if (entry.value is num)
+        entry.key.toString(): (entry.value as num).toDouble(),
+  };
+  return AudioSweepPoint(
+    frequencyHz: (row['frequencyHz'] as num?)?.toDouble() ?? 0,
+    amplitudeVpp: (row['amplitudeVpp'] as num?)?.toDouble(),
+    gainDb: (row['gainDb'] as num?)?.toDouble(),
+    phaseDeg: (row['phaseDeg'] as num?)?.toDouble(),
+    thdPercent: (row['thdPercent'] as num?)?.toDouble(),
+    vinRms: (row['vinRms'] as num?)?.toDouble(),
+    voutRms: (row['voutRms'] as num?)?.toDouble(),
+    vinVpp: (row['vinVpp'] as num?)?.toDouble(),
+    voutVpp: (row['voutVpp'] as num?)?.toDouble(),
+    measurements: measurements,
+    valid: row['valid'] != false,
+    note: row['note'] as String?,
+  );
 }

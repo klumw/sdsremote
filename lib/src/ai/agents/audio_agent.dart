@@ -276,10 +276,11 @@ class AudioAgent {
       'permission is granted, you may change the oscilloscope or signal '
       'generator through scpi_instrument_agent and run a Bode sweep when '
       'the measurement requires it. For an explicit multi-point sequence, '
-      'call macro_agent once with the complete explicit value list instead '
-      'of a sweep tool. Call acquire_waveform once after a change. Call '
-      'submit_audio_analysis exactly once with the structured result. Write '
-      'the summary in the language of the request.',
+      'call macro_agent once with the complete explicit value list or a '
+      'start/stop range with a point count and the requested metrics; the '
+      'host returns the point rows and sweep analysis. Call acquire_waveform '
+      'once after a change. Call submit_audio_analysis exactly once with the '
+      'structured result. Write the summary in the language of the request.',
     );
 
     _lastSubmission = null;
@@ -489,6 +490,7 @@ class AudioAgent {
         'requestedMetrics': macro['requestedMetrics'],
       },
       'sweepPoints': points,
+      if (macro['analysis'] is Map) 'sweepAnalysis': macro['analysis'],
       'macroSummary': macro['summary'],
       'macroWarnings': macro['warnings'],
     };

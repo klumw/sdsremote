@@ -57,7 +57,7 @@ origFreq = query(SIG, "SOUR1:FREQ?")
 
 cmd(SIG, "SOUR1:FUNC SQU")
 cmd(SIG, "SOUR1:VOLT 3.3V")
-cmd(SIG, "SOUR1:OFFS 1.65V")
+cmd(SIG, "SOUR1:VOLT:OFFS 1.65V")
 
 frequenciesHz = [1000, 2000, 5000]
 pkpkV = []

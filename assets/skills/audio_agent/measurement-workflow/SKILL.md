@@ -7,10 +7,10 @@ Use this skill before a frequency-response sweep, an amplitude sweep, an explici
 
 ## EXPLICIT MULTI-METRIC SEQUENCE
 
-- For an explicit frequency or amplitude list (or a range with a point count) with at least one non-level metric or more than one distinct metric at every point (for example gain and THD, or a THD-only list), call macro_agent ONCE instead of a sweep tool. Load the `macro-sequences` skill first. Do not use this route for a level-only frequency list (use measure_frequency_series), a continuous frequency response or Bode response (use analyze_frequency_sweep), or a fixed-frequency amplitude sweep for compression, gain variation or THD-versus-level (use measure_amplitude_sweep).
-- Compute the complete explicit value list yourself: linear spacing by default, logarithmic only when the user asks, both endpoints included, 2 to 50 points. "N steps" means N points.
-- Pass the exact metrics, the output channel, the input channel for gain and explicit generator settings. If the gain input channel or the generator settings are missing, submit needsInput instead of guessing.
-- Do not combine the macro sequence with measure_frequency_series, analyze_frequency_sweep, measure_amplitude_sweep or measure_frequency_response for the same sequence. After a successful run, submit aggregate values and rely on the host-attached `sweepPoints`.
+- For an explicit frequency or amplitude list (or a start/stop range with a point count) with at least one non-level metric or more than one distinct metric at every point (for example gain and THD, gain and phase, or a THD-only list), call macro_agent ONCE. Load the `macro-sequences` skill first. Do not use this route for a level-only frequency list (use measure_frequency_series) or a single-value measurement; prefer analyze_frequency_sweep for a standard continuous frequency response and measure_amplitude_sweep for a standard fixed-frequency amplitude/compression sweep.
+- Compute the complete explicit value list yourself: linear spacing by default, logarithmic only when the user asks, both endpoints included, 1 to 50 values; or pass start/stop with pointCount and spacing so the host expands the range deterministically. "N steps" means N points.
+- Pass the exact metrics (including phase, delay, input_thd, crest_factor, fundamental, output_dc and input_dc when requested), the output channel, the input channel for gain/phase/delay/input metrics and explicit generator settings. If a reference input channel or the generator settings are missing, submit needsInput instead of guessing.
+- Do not combine the macro sequence with measure_frequency_series, analyze_frequency_sweep, measure_amplitude_sweep or measure_frequency_response for the same sequence. After a successful run, submit aggregate values and rely on the host-attached `sweepAnalysis` and `sweepPoints`.
 
 ## FREQUENCY-RESPONSE SWEEP
 
@@ -24,7 +24,7 @@ Use this skill before a frequency-response sweep, an amplitude sweep, an explici
 
 ## AMPLITUDE SWEEP
 
-- For a fixed-frequency amplitude sweep asking for gain versus level, gain variation, compression or THD-versus-level, call measure_amplitude_sweep ONCE: it runs one Bode amplitude sweep and returns gain versus generator amplitude, gain variation, the 1 dB compression point and, when requested, THD versus level. Do not use macro_agent or the frequency-sweep tools for the same sequence.
+- For a fixed-frequency amplitude sweep asking for gain versus level, gain variation, compression or THD-versus-level, call measure_amplitude_sweep ONCE: it runs one Bode amplitude sweep and returns gain versus generator amplitude, gain variation, the 1 dB compression point and, when requested, THD versus level. Do not combine it with macro_agent or the frequency-sweep tools for the same sequence.
 - Use the fixed frequency, the start and stop amplitude in Vpp and the point count from the request; never reduce the stated range to one amplitude and never widen it. Pass the waveform and offset from the request or the approved plan.
 - When the request asks for additional per-point values, pass `measurements` with every requested key from the tool enum and set `measureThd: true` when THD is requested; each point then returns a `measurements` map.
 - The application configures the generator, switches its output on, runs Auto Setup (ASET) on the scope and restores the previous state afterwards. The sweep measures the input on CH1 and the DUT output on CH2.

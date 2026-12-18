@@ -42,6 +42,8 @@ class MacroMeasurementRunSpec {
     this.inputChannel,
     this.generatorChannel,
     this.usesGenerator = true,
+    this.autoSetup = false,
+    this.restoreDeviceState = false,
     this.maxMeasurements = 300,
     this.maxStatements = 5000,
     this.maxDuration = const Duration(minutes: 10),
@@ -62,6 +64,22 @@ class MacroMeasurementRunSpec {
   final int? inputChannel;
   final int? generatorChannel;
   final bool usesGenerator;
+
+  /// Whether the runner runs Auto Setup (ASET) before the script.
+  ///
+  /// The prelude has already enabled the traces and switched the generator
+  /// output on, so ASET scales the scope for the actual signal. The script's
+  /// own `setTimebaseFor` and `fitVerticalScale` calls still refine the
+  /// settings per point.
+  final bool autoSetup;
+
+  /// Whether the runner snapshots and restores the scope and generator state.
+  ///
+  /// The scope snapshot covers `TDIV` and the `VDIV`/`OFST` values of the
+  /// trace channels. The generator snapshot covers waveform, frequency,
+  /// amplitude and offset of the generator channel. Restoring runs in the
+  /// cleanup path even when the script fails.
+  final bool restoreDeviceState;
 
   final int maxMeasurements;
   final int maxStatements;

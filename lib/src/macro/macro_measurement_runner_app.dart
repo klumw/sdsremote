@@ -8,12 +8,14 @@ library;
 
 import '../core/logger.dart';
 import '../instrument/dart_vxi11.dart';
+import '../waveform/clock_detection.dart' show formatScpiTimebase;
 import 'macro_ast.dart';
 import 'macro_evaluator.dart';
 import 'macro_linter.dart';
 import 'macro_measurement.dart';
 import 'macro_measurement_app.dart';
 import 'macro_measurement_runner.dart';
+import 'macro_print_formatter.dart' show formatMacroScpiNumber;
 import 'macro_siggen.dart';
 
 /// Executes measurement macros for the Macro Agent.
@@ -30,6 +32,7 @@ class AppMacroMeasurementRunner {
     this.onLog,
     this.allowCommand,
     this.turnOffGeneratorOutput = true,
+    this.asetSettle = const Duration(seconds: 10),
   });
 
   /// The configured oscilloscope address (network mode).
@@ -52,6 +55,9 @@ class AppMacroMeasurementRunner {
 
   /// Whether the generator output is switched off after the run.
   final bool turnOffGeneratorOutput;
+
+  /// Settle time after Auto Setup (ASET) in the prelude.
+  final Duration asetSettle;
 
   /// Runs [request] and verifies its result arrays.
   Future<MacroMeasurementRunResult> run(
@@ -91,6 +97,7 @@ class AppMacroMeasurementRunner {
     String? error;
     var cancelled = false;
     var complete = false;
+    var rawValues = const <String, Object>{};
 
     bool cancelledNow() {
       if (request.isCancelled?.call() != true) return false;
@@ -166,21 +173,32 @@ class AppMacroMeasurementRunner {
     } on Object catch (e) {
       error ??= '$e';
     } finally {
+      rawValues = Map<String, Object>.of(evaluator.rawVariables);
+      if (spec.restoreDeviceState) {
+        await _restoreScopeState(evaluator, spec, rawValues, warnings);
+      }
       await evaluator.close();
       Vxi11Instrument.isUsbMode = previousUsbMode;
-      if (spec.usesGenerator && turnOffGeneratorOutput) {
+      if (spec.usesGenerator &&
+          (turnOffGeneratorOutput || spec.restoreDeviceState)) {
         final channel = spec.generatorChannel ?? 1;
         try {
           final session = await siggenConnector();
-          await session.execute('OUTP$channel OFF');
+          if (spec.restoreDeviceState) {
+            await _restoreGeneratorState(session, channel, rawValues, warnings);
+          }
+          if (turnOffGeneratorOutput) {
+            await session.execute('OUTP$channel OFF');
+          }
           await session.close();
         } on Object catch (e) {
-          warnings.add('Could not switch the generator output off: $e');
+          warnings.add('Could not restore the generator state: $e');
         }
       }
     }
 
-    final values = Map<String, Object>.of(evaluator.rawVariables);
+    final values = Map<String, Object>.of(rawValues)
+      ..removeWhere((key, _) => key.startsWith('macroSaved'));
     final verification = verifyMacroMeasurementValues(
       values: values,
       mode: spec.mode,
@@ -232,26 +250,49 @@ class AppMacroMeasurementRunner {
   ) {
     final triggerChannel = spec.inputChannel ?? spec.outputChannel;
     final generatorChannel = spec.generatorChannel ?? 1;
+    final asetWaitSeconds = asetSettle.inMilliseconds / 1000.0;
     return <Statement>[
       ConnectStmt(usb ? null : host),
+      if (spec.restoreDeviceState) ...<Statement>[
+        const AssignStmt('macroSavedTdiv', QueryExpr('TDIV?')),
+        for (final channel in spec.traceChannels) ...<Statement>[
+          AssignStmt('macroSavedVdiv$channel', QueryExpr('C$channel:VDIV?')),
+          AssignStmt('macroSavedOfst$channel', QueryExpr('C$channel:OFST?')),
+        ],
+      ],
       for (final channel in spec.traceChannels) ScpiStmt('C$channel:TRA ON'),
-      ScpiStmt('TRSE EDGE,SR,C$triggerChannel,HT,OFF'),
-      const ScpiStmt('TRMD AUTO'),
-      const AssignStmt('macroTriggerMode', QueryExpr('TRMD?')),
-      AssertStmt(
-        'Oscilloscope is running',
-        BinaryExpr(
-          BinaryExpr(Variable('macroTriggerMode'), '!=', StringLiteral('STOP')),
-          '&&',
-          BinaryExpr(
-            Variable('macroTriggerMode'),
-            '!=',
-            StringLiteral('SINGLE'),
-          ),
-        ),
-      ),
       if (spec.usesGenerator) ...<Statement>[
         const ConnectStmt(null, device: macroSignalGeneratorDevice),
+        if (spec.restoreDeviceState) ...<Statement>[
+          AssignStmt(
+            'macroSavedGenFreq',
+            QueryExpr(
+              'SOUR$generatorChannel:FREQ?',
+              device: macroSignalGeneratorDevice,
+            ),
+          ),
+          AssignStmt(
+            'macroSavedGenVolt',
+            QueryExpr(
+              'SOUR$generatorChannel:VOLT?',
+              device: macroSignalGeneratorDevice,
+            ),
+          ),
+          AssignStmt(
+            'macroSavedGenOffs',
+            QueryExpr(
+              'SOUR$generatorChannel:VOLT:OFFS?',
+              device: macroSignalGeneratorDevice,
+            ),
+          ),
+          AssignStmt(
+            'macroSavedGenFunc',
+            QueryExpr(
+              'SOUR$generatorChannel:FUNC?',
+              device: macroSignalGeneratorDevice,
+            ),
+          ),
+        ],
         ScpiStmt(
           'OUTP$generatorChannel ON',
           device: macroSignalGeneratorDevice,
@@ -268,6 +309,25 @@ class AppMacroMeasurementRunner {
           BinaryExpr(Variable('macroOutpState'), '==', StringLiteral('1')),
         ),
       ],
+      if (spec.autoSetup) ...<Statement>[
+        const ScpiStmt('ASET'),
+        if (asetWaitSeconds > 0) WaitStmt(asetWaitSeconds),
+      ],
+      ScpiStmt('TRSE EDGE,SR,C$triggerChannel,HT,OFF'),
+      const ScpiStmt('TRMD AUTO'),
+      const AssignStmt('macroTriggerMode', QueryExpr('TRMD?')),
+      AssertStmt(
+        'Oscilloscope is running',
+        BinaryExpr(
+          BinaryExpr(Variable('macroTriggerMode'), '!=', StringLiteral('STOP')),
+          '&&',
+          BinaryExpr(
+            Variable('macroTriggerMode'),
+            '!=',
+            StringLiteral('SINGLE'),
+          ),
+        ),
+      ),
       const WaitStmt(0.2),
     ];
   }
@@ -277,8 +337,47 @@ class AppMacroMeasurementRunner {
     final generatorChannel = spec.generatorChannel ?? 1;
     final buffer = StringBuffer()
       ..writeln(usb ? 'connect(usb)' : 'connect("$host")');
+    if (spec.restoreDeviceState) {
+      buffer.writeln('macroSavedTdiv = query("TDIV?")');
+      for (final channel in spec.traceChannels) {
+        buffer
+          ..writeln('macroSavedVdiv$channel = query("C$channel:VDIV?")')
+          ..writeln('macroSavedOfst$channel = query("C$channel:OFST?")');
+      }
+    }
     for (final channel in spec.traceChannels) {
       buffer.writeln('cmd("C$channel:TRA ON")');
+    }
+    if (spec.usesGenerator) {
+      buffer.writeln('connect(SIG, usb)');
+      if (spec.restoreDeviceState) {
+        buffer
+          ..writeln(
+            'macroSavedGenFreq = query(SIG, '
+            '"SOUR$generatorChannel:FREQ?")',
+          )
+          ..writeln(
+            'macroSavedGenVolt = query(SIG, '
+            '"SOUR$generatorChannel:VOLT?")',
+          )
+          ..writeln(
+            'macroSavedGenOffs = query(SIG, '
+            '"SOUR$generatorChannel:VOLT:OFFS?")',
+          )
+          ..writeln(
+            'macroSavedGenFunc = query(SIG, '
+            '"SOUR$generatorChannel:FUNC?")',
+          );
+      }
+      buffer
+        ..writeln('cmd(SIG, "OUTP$generatorChannel ON")')
+        ..writeln('macroOutpState = query(SIG, "OUTP$generatorChannel?")')
+        ..writeln('assert("Generator output is on", macroOutpState == "1")');
+    }
+    if (spec.autoSetup) {
+      buffer.writeln('cmd("ASET")');
+      final seconds = asetSettle.inMilliseconds / 1000.0;
+      if (seconds > 0) buffer.writeln('wait($seconds)');
     }
     buffer
       ..writeln('cmd("TRSE EDGE,SR,C$triggerChannel,HT,OFF")')
@@ -288,15 +387,98 @@ class AppMacroMeasurementRunner {
         'assert("Oscilloscope is running", macroTriggerMode != "STOP" && '
         'macroTriggerMode != "SINGLE")',
       );
-    if (spec.usesGenerator) {
-      buffer
-        ..writeln('connect(SIG, usb)')
-        ..writeln('cmd(SIG, "OUTP$generatorChannel ON")')
-        ..writeln('macroOutpState = query(SIG, "OUTP$generatorChannel?")')
-        ..writeln('assert("Generator output is on", macroOutpState == "1")');
-    }
     buffer.write('wait(0.2)');
     return buffer.toString();
+  }
+
+  /// Restores the scope settings captured in the prelude.
+  Future<void> _restoreScopeState(
+    MacroEvaluator evaluator,
+    MacroMeasurementRunSpec spec,
+    Map<String, Object> values,
+    List<String> warnings,
+  ) async {
+    final instrument = evaluator.instrument;
+    if (instrument == null) return;
+    Future<void> write(String command) async {
+      try {
+        await instrument.writeString(command);
+      } on Object catch (error) {
+        warnings.add('Could not restore "$command": $error');
+      }
+    }
+
+    final tdiv = _savedNumber(values['macroSavedTdiv']);
+    if (tdiv != null && tdiv > 0) {
+      await write('TDIV ${formatScpiTimebase(tdiv)}');
+    }
+    for (final channel in spec.traceChannels) {
+      final vdiv = _savedNumber(values['macroSavedVdiv$channel']);
+      if (vdiv != null && vdiv > 0) {
+        await write('C$channel:VDIV ${formatMacroScpiNumber(vdiv)}V');
+      }
+      final offset = _savedNumber(values['macroSavedOfst$channel']);
+      if (offset != null) {
+        await write('C$channel:OFST ${formatMacroScpiNumber(offset)}V');
+      }
+    }
+  }
+
+  /// Restores waveform, frequency, amplitude and offset of the generator.
+  Future<void> _restoreGeneratorState(
+    MacroSiggenSession session,
+    int channel,
+    Map<String, Object> values,
+    List<String> warnings,
+  ) async {
+    Future<void> run(String label, String command) async {
+      try {
+        await session.execute(command);
+      } on Object catch (error) {
+        warnings.add('Could not restore the generator $label: $error');
+      }
+    }
+
+    final waveform = _savedText(values['macroSavedGenFunc']);
+    if (waveform != null) {
+      await run('waveform', 'SOUR$channel:FUNC $waveform');
+    }
+    final frequency = _savedNumber(values['macroSavedGenFreq']);
+    if (frequency != null && frequency > 0) {
+      await run(
+        'frequency',
+        'SOUR$channel:FREQ ${formatMacroScpiNumber(frequency)}HZ',
+      );
+    }
+    final amplitude = _savedNumber(values['macroSavedGenVolt']);
+    if (amplitude != null && amplitude > 0) {
+      await run(
+        'amplitude',
+        'SOUR$channel:VOLT ${formatMacroScpiNumber(amplitude)}V',
+      );
+    }
+    final offset = _savedNumber(values['macroSavedGenOffs']);
+    if (offset != null) {
+      await run(
+        'offset',
+        'SOUR$channel:VOLT:OFFS ${formatMacroScpiNumber(offset)}V',
+      );
+    }
+  }
+
+  static double? _savedNumber(Object? value) {
+    if (value is num) return value.isFinite ? value.toDouble() : null;
+    if (value is String) {
+      final parsed = double.tryParse(value.trim());
+      return parsed != null && parsed.isFinite ? parsed : null;
+    }
+    return null;
+  }
+
+  static String? _savedText(Object? value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    return text.isEmpty ? null : text;
   }
 
   /// Rejects constructs that are not allowed in a headless measurement run.

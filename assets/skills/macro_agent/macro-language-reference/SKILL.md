@@ -127,16 +127,20 @@ Use this reference before you write macro code, validate a construct or explain 
 
 ### measure
 - measure(channel, metric, expectedFrequencyHz[, referenceChannel]) acquires the channel waveform once and returns an app-computed measurement.
-- Metrics (case-insensitive): "THD" and "THD+N" in percent, "SINAD" and "SNR" in dB, "VPP" in volts, "VRMS" as AC RMS in volts, and "GAIN" in dB.
+- Metrics (case-insensitive): "THD" and "THD+N" in percent, "SINAD" and "SNR" in dB, "VPP" in volts, "VRMS" as AC RMS in volts, "CREST" as peak-to-RMS ratio, "FUNDAMENTAL" in Hz, "DC" as the mean voltage, "GAIN" in dB, "PHASE" in degrees and "DELAY" in seconds.
 - channel is "C1" to "C4" (or "CH1" to "CH4"); the default oscilloscope connection is used.
 - expectedFrequencyHz is the generator frequency at this point and must be positive.
-- GAIN requires the fourth argument, the input/reference channel: measure("C2", "GAIN", f, "C1") measures output C2 against input C1. The gain is 20*log10(vout AC RMS / vin AC RMS) and needs at least 1 mV RMS on the reference channel. The reference channel is mandatory and must differ from the output channel; every other metric rejects a fourth argument.
-- THD, SINAD, VPP, VRMS and GAIN for the same channel and frequency share one acquisition. A GAIN acquisition also caches the reference channel. Any cmd(), query(), scope setting or generator change discards the cached values, so call GAIN first and then the output-channel metrics without an intervening command.
+- GAIN, PHASE and DELAY require the fourth argument, the input/reference channel: measure("C2", "PHASE", f, "C1") measures output C2 against input C1. The gain is 20*log10(vout AC RMS / vin AC RMS) and needs at least 1 mV RMS on the reference channel; PHASE is the output relative to the input in degrees (positive = lead) and DELAY is -PHASE/(360*f) in seconds. The reference channel is mandatory for all three and must differ from the output channel; every other metric rejects a fourth argument.
+- THD, SINAD, VPP, VRMS, CREST, FUNDAMENTAL, DC, GAIN, PHASE and DELAY for the same channel and frequency share one acquisition. A GAIN, PHASE or DELAY acquisition also caches the reference channel. Any cmd(), query(), scope setting or generator change discards the cached values, so call GAIN/PHASE/DELAY first and then the output-channel metrics without an intervening command.
 - Examples:
   thd = measure("C1", "THD", f)
   sinad = measure("C1", "SINAD", f)
   vpp = measure("C1", "VPP", f)
   gain = measure("C2", "GAIN", f, "C1")
+  phase = measure("C2", "PHASE", f, "C1")
+  delay = measure("C2", "DELAY", f, "C1")
+  crest = measure("C2", "CREST", f)
+  dc = measure("C1", "DC", f)
 - The scope has no native THD/SINAD SCPI parameter; do not query it with query("...").
 
 ### fitVerticalScale

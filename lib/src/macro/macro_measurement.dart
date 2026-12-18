@@ -29,18 +29,24 @@ typedef MacroMeasurementConnector =
 /// [gainDb] is the AC-RMS gain `20*log10(output.acRms / reference.acRms)`.
 /// It is null when the reference level is below the app's minimum usable
 /// input (1 mV RMS, see `bodeGainDb`).
+///
+/// [phaseDeg] is the phase of the output relative to the reference in
+/// degrees, estimated from the same acquisition; positive means the output
+/// leads.
 class MacroGainMetrics {
   const MacroGainMetrics({
     required this.output,
     required this.reference,
     required this.gainDb,
     required this.gainRatio,
+    this.phaseDeg,
   });
 
   final SweepWaveformMetrics output;
   final SweepWaveformMetrics reference;
   final double? gainDb;
   final double? gainRatio;
+  final double? phaseDeg;
 }
 
 /// Acquires both channels once and computes the gain between them.

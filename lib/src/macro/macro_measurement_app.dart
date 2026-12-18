@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../bode/bode_math.dart';
+import '../bode/waveform_phase.dart';
 import '../instrument/dart_vxi11.dart';
 import '../waveform/analysis/sweep_point_measurements.dart';
 import '../waveform/waveform_acquisition.dart';
@@ -38,10 +39,12 @@ Future<SweepWaveformMetrics?> measureMacroWaveform({
 }
 
 /// Acquires the output and reference channels in one acquisition and computes
-/// the AC-RMS gain between them.
+/// the AC-RMS gain and phase between them.
 ///
 /// The gain is `20*log10(output.acRms / reference.acRms)`, the same value the
-/// Bode sweep reports. Both traces must be enabled before the acquisition.
+/// Bode sweep reports. The phase uses the same sign convention as the Bode
+/// sweep (positive = output leads). Both traces must be enabled before the
+/// acquisition.
 Future<MacroGainMetrics?> measureMacroGain({
   required Vxi11Instrument instrument,
   required int outputChannel,
@@ -80,10 +83,17 @@ Future<MacroGainMetrics?> measureMacroGain({
   final gainRatio = gainDb == null
       ? null
       : math.pow(10, gainDb / 20).toDouble();
+  final phaseDeg = estimatePhaseFromRaw(
+    raw: raw,
+    frequencyHz: expectedFundamentalHz,
+    vinChannel: referenceChannel,
+    voutChannel: outputChannel,
+  );
   return MacroGainMetrics(
     output: output,
     reference: reference,
     gainDb: gainDb,
     gainRatio: gainRatio,
+    phaseDeg: phaseDeg,
   );
 }

@@ -99,9 +99,13 @@ double? estimatePhaseFromSamples({
 }
 
 List<(double, double)> _channelPoints(WaveformRawData raw, int channel) {
-  final bytes = channel == 1 ? raw.ch1Raw : raw.ch2Raw;
-  final vdiv = channel == 1 ? raw.vdivCh1 : raw.vdivCh2;
-  final voffset = channel == 1 ? raw.voffsetCh1 : raw.voffsetCh2;
+  final (bytes, vdiv, voffset) = switch (channel) {
+    1 => (raw.ch1Raw, raw.vdivCh1, raw.voffsetCh1),
+    2 => (raw.ch2Raw, raw.vdivCh2, raw.voffsetCh2),
+    3 => (raw.ch3Raw, raw.vdivCh3, raw.voffsetCh3),
+    4 => (raw.ch4Raw, raw.vdivCh4, raw.voffsetCh4),
+    _ => (null, null, null),
+  };
   if (bytes == null || vdiv == null || voffset == null || bytes.length < 3) {
     return const [];
   }

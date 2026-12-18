@@ -510,18 +510,22 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
             'measure',
           );
         }
-        final isGain = metric.trim().toUpperCase() == 'GAIN';
-        if (isGain && referenceChannel == null) {
+        final metricName = metric.trim().toUpperCase();
+        final requiresReference =
+            metricName == 'GAIN' ||
+            metricName == 'PHASE' ||
+            metricName == 'DELAY';
+        if (requiresReference && referenceChannel == null) {
           reportErrorAt(
-            'GAIN requires a reference channel as the fourth argument, '
-                'for example measure("C2", "GAIN", 1000, "C1")',
+            '$metricName requires a reference channel as the fourth argument, '
+                'for example measure("C2", "$metricName", 1000, "C1")',
             'measure',
           );
         }
-        if (!isGain && referenceChannel != null) {
+        if (!requiresReference && referenceChannel != null) {
           reportErrorAt(
-            'Only GAIN accepts a reference channel; remove the fourth '
-                'argument from measure(..., "$metric", ...)',
+            'Only GAIN, PHASE and DELAY accept a reference channel; remove '
+                'the fourth argument from measure(..., "$metric", ...)',
             'measure',
           );
         }
@@ -531,7 +535,7 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
               caseSensitive: false,
             ).hasMatch(referenceChannel.trim())) {
           reportErrorAt(
-            'The GAIN reference channel "$referenceChannel" is not '
+            'The $metricName reference channel "$referenceChannel" is not '
                 'C1..C4 or CH1..CH4',
             'measure',
           );

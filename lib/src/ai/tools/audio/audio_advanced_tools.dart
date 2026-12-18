@@ -817,7 +817,7 @@ Tool<Map<String, dynamic>> _measureAmplitudeSweep(
         ),
       );
       if (data == null) return audioSweepError();
-      final analysis = _analyzeAmplitudeSweep(data);
+      final analysis = analyzeAudioAmplitudeSweep(data);
       return {
         'source': data.source,
         'configSummary': data.configSummary,
@@ -855,93 +855,6 @@ Tool<Map<String, dynamic>> _measureAmplitudeSweep(
         'method': 'bode_amplitude_sweep',
       };
     },
-  );
-}
-
-class _AmplitudeSweepAnalysis {
-  const _AmplitudeSweepAnalysis({
-    this.gainAtStartDb,
-    this.gainAtStopDb,
-    this.maxGainDb,
-    this.minGainDb,
-    this.gainVariationDb,
-    this.compressionAmplitudeVpp,
-    this.thdAtStart,
-    this.thdAtStop,
-    this.maxThd,
-    required this.notes,
-  });
-
-  final double? gainAtStartDb;
-  final double? gainAtStopDb;
-  final double? maxGainDb;
-  final double? minGainDb;
-  final double? gainVariationDb;
-  final double? compressionAmplitudeVpp;
-  final double? thdAtStart;
-  final double? thdAtStop;
-  final double? maxThd;
-  final List<String> notes;
-}
-
-_AmplitudeSweepAnalysis _analyzeAmplitudeSweep(AudioSweepData data) {
-  final notes = <String>[];
-  final gains = <(double, double)>[
-    for (final point in data.points)
-      if (point.amplitudeVpp != null && point.gainDb != null)
-        (point.amplitudeVpp!, point.gainDb!),
-  ]..sort((a, b) => a.$1.compareTo(b.$1));
-
-  double? gainAtStart;
-  double? gainAtStop;
-  double? maxGain;
-  double? minGain;
-  double? compression;
-  if (gains.isNotEmpty) {
-    gainAtStart = gains.first.$2;
-    gainAtStop = gains.last.$2;
-    maxGain = gains.map((entry) => entry.$2).reduce(math.max);
-    minGain = gains.map((entry) => entry.$2).reduce(math.min);
-    for (final (amplitude, gain) in gains) {
-      if (amplitude <= gains.first.$1) continue;
-      if (gain <= gains.first.$2 - 1.0) {
-        compression = amplitude;
-        break;
-      }
-    }
-    if (compression == null) {
-      notes.add('the gain did not drop by 1 dB within the sweep range');
-    }
-  } else {
-    notes.add(
-      'no valid gain points; the gain needs a measured input above 1 Vpp',
-    );
-  }
-
-  final thds = <(double, double)>[
-    for (final point in data.points)
-      if (point.amplitudeVpp != null && point.thdPercent != null)
-        (point.amplitudeVpp!, point.thdPercent!),
-  ]..sort((a, b) => a.$1.compareTo(b.$1));
-  final thdAtStart = thds.isEmpty ? null : thds.first.$2;
-  final thdAtStop = thds.isEmpty ? null : thds.last.$2;
-  final maxThd = thds.isEmpty
-      ? null
-      : thds.map((entry) => entry.$2).reduce(math.max);
-
-  return _AmplitudeSweepAnalysis(
-    gainAtStartDb: gainAtStart,
-    gainAtStopDb: gainAtStop,
-    maxGainDb: maxGain,
-    minGainDb: minGain,
-    gainVariationDb: maxGain != null && minGain != null
-        ? maxGain - minGain
-        : null,
-    compressionAmplitudeVpp: compression,
-    thdAtStart: thdAtStart,
-    thdAtStop: thdAtStop,
-    maxThd: maxThd,
-    notes: notes,
   );
 }
 

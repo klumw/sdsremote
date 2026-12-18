@@ -1,7 +1,13 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sdsremote/src/bode/waveform_phase.dart';
+import 'package:sdsremote/src/waveform/waveform_models.dart';
+
+Uint8List _encodeBytes(List<double> volts, double vdiv) => Uint8List.fromList([
+  for (final value in volts) ((value * 25 / vdiv).round()) & 0xFF,
+]);
 
 void main() {
   const frequency = 1000.0;
@@ -27,6 +33,35 @@ void main() {
 
     expect(phase, isNotNull);
     expect(phase!, closeTo(-45, 1.5));
+  });
+
+  test('estimatePhaseFromRaw supports CH3 and CH4', () {
+    const sampleRate = 1e6;
+    const count = 4000;
+    final times = List<double>.generate(count, (index) => index / sampleRate);
+    final vin = sine(times, 0);
+    final vout = sine(times, math.pi / 4);
+    final raw = WaveformRawData(
+      ch3Raw: _encodeBytes(vin, 0.5),
+      ch4Raw: _encodeBytes(vout, 0.5),
+      vdivCh3: 0.5,
+      voffsetCh3: 0,
+      vdivCh4: 0.5,
+      voffsetCh4: 0,
+      timebase: 1e-4,
+      trdl: 0,
+      sampleRate: sampleRate,
+    );
+
+    final phase = estimatePhaseFromRaw(
+      raw: raw,
+      frequencyHz: frequency,
+      vinChannel: 3,
+      voutChannel: 4,
+    );
+
+    expect(phase, isNotNull);
+    expect(phase!, closeTo(45, 3));
   });
 
   test('detects a leading output', () {

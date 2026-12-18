@@ -8,7 +8,10 @@ import 'sweep_measurement_detection.dart';
 const Set<String> macroSequenceSupportedMetrics = <String>{
   'gainDb',
   'gainLinear',
+  'phaseDeg',
+  'delaySeconds',
   'thdPercent',
+  'vinThdPercent',
   'thdPlusNoisePercent',
   'sinadDb',
   'snrDb',
@@ -16,21 +19,16 @@ const Set<String> macroSequenceSupportedMetrics = <String>{
   'voutVpp',
   'vinVrms',
   'voutVrms',
+  'vinDcV',
+  'voutDcV',
+  'crestFactor',
   'fundamentalHz',
 };
 
 /// Metrics that are only handled by the Bode sweep or a dedicated tool.
 ///
 /// A request that also names one of these is not forced onto the macro path.
-const Set<String> macroSequenceUnsupportedMetrics = <String>{
-  'phaseDeg',
-  'delaySeconds',
-  'crestFactor',
-  'vinDcV',
-  'voutDcV',
-  'vinThdPercent',
-  'voutVppRmsRatio',
-};
+const Set<String> macroSequenceUnsupportedMetrics = <String>{'voutVppRmsRatio'};
 
 /// Wording that identifies a host-managed sweep or a focused Bode question.
 ///
@@ -130,9 +128,12 @@ Set<String> _logicalMetrics(String text, Set<String> detected) {
   if (detected.contains('gainDb') || detected.contains('gainLinear')) {
     metrics.add('gain');
   }
+  if (detected.contains('phaseDeg')) metrics.add('phase');
+  if (detected.contains('delaySeconds')) metrics.add('delay');
   if (detected.contains('thdPlusNoisePercent')) {
     metrics.add('thd_n');
   }
+  if (detected.contains('vinThdPercent')) metrics.add('input_thd');
   if (_plainThdHint.hasMatch(text)) {
     metrics.add('thd');
   }
@@ -143,6 +144,10 @@ Set<String> _logicalMetrics(String text, Set<String> detected) {
   }
   if (detected.contains('vinVrms') || detected.contains('voutVrms')) {
     metrics.add('level_rms');
+  }
+  if (detected.contains('crestFactor')) metrics.add('crest');
+  if (detected.contains('vinDcV') || detected.contains('voutDcV')) {
+    metrics.add('dc');
   }
   if (detected.contains('fundamentalHz')) metrics.add('fundamental');
   return metrics;

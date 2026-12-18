@@ -1424,36 +1424,63 @@ class MacroEvaluator {
       );
     }
 
-    if (metric == _MeasureMetric.gainDb) {
+    final requiresReference =
+        metric == _MeasureMetric.gainDb ||
+        metric == _MeasureMetric.phaseDeg ||
+        metric == _MeasureMetric.delaySeconds;
+
+    if (requiresReference) {
       if (referenceChannelName == null) {
         _error(
-          'measure(..., "GAIN", ...) requires the reference/input channel as '
-          'the fourth argument, for example '
-          'measure("C2", "GAIN", 1000, "C1")',
+          'measure(..., "$metricName", ...) requires the reference/input '
+          'channel as the fourth argument, for example '
+          'measure("C2", "$metricName", 1000, "C1")',
         );
       }
       final reference = _normalizeMeasureChannel(referenceChannelName);
       if (reference == channel) {
-        _error('measure(): the GAIN output and reference channels must differ');
-      }
-      final gain = await _gainFor(channel, reference, frequency);
-      final value = gain.gainDb;
-      if (value == null || !value.isFinite) {
         _error(
-          'measure("$channelName", "GAIN", $frequency Hz, '
-          '"$referenceChannelName") could not determine the gain; check the '
-          'input level (at least 1 mV RMS), the signal amplitude and the '
-          'timebase',
+          'measure(): the $metricName output and reference channels must '
+          'differ',
         );
       }
-      onLog('Macro measure: CH$channel/CH$reference GAIN = $value dB');
+      final gain = await _gainFor(channel, reference, frequency);
+      final double? value;
+      final String label;
+      final String unit;
+      switch (metric) {
+        case _MeasureMetric.gainDb:
+          value = gain.gainDb;
+          label = 'GAIN';
+          unit = ' dB';
+        case _MeasureMetric.phaseDeg:
+          value = gain.phaseDeg;
+          label = 'PHASE';
+          unit = ' deg';
+        case _MeasureMetric.delaySeconds:
+          final phase = gain.phaseDeg;
+          value = phase == null ? null : -phase / (360.0 * frequency);
+          label = 'DELAY';
+          unit = ' s';
+        default:
+          throw StateError('measure(): $metric is not a reference metric');
+      }
+      if (value == null || !value.isFinite) {
+        _error(
+          'measure("$channelName", "$metricName", $frequency Hz, '
+          '"$referenceChannelName") could not determine the '
+          '${label.toLowerCase()}; check the signal amplitude, the input '
+          'level, the timebase and the expected frequency',
+        );
+      }
+      onLog('Macro measure: CH$channel/CH$reference $label = $value$unit');
       return value;
     }
 
     if (referenceChannelName != null) {
       _error(
-        'measure(): only GAIN accepts a reference channel; remove the '
-        'fourth argument',
+        'measure(): only GAIN, PHASE and DELAY accept a reference channel; '
+        'remove the fourth argument',
       );
     }
 
@@ -1465,7 +1492,12 @@ class MacroEvaluator {
       _MeasureMetric.snr => metrics.snrDb,
       _MeasureMetric.vpp => metrics.vpp,
       _MeasureMetric.vrms => metrics.acRms,
-      _MeasureMetric.gainDb => null,
+      _MeasureMetric.crestFactor => metrics.crestFactor,
+      _MeasureMetric.fundamentalHz => metrics.fundamentalHz,
+      _MeasureMetric.dcVolt => metrics.dcV,
+      _MeasureMetric.gainDb ||
+      _MeasureMetric.phaseDeg ||
+      _MeasureMetric.delaySeconds => null,
     };
     if (value == null || !value.isFinite) {
       _error(
@@ -1671,14 +1703,27 @@ class MacroEvaluator {
         return _MeasureMetric.snr;
       case 'GAIN':
         return _MeasureMetric.gainDb;
+      case 'PHASE':
+        return _MeasureMetric.phaseDeg;
+      case 'DELAY':
+        return _MeasureMetric.delaySeconds;
       case 'VPP':
         return _MeasureMetric.vpp;
       case 'VRMS':
         return _MeasureMetric.vrms;
+      case 'CREST':
+      case 'CREST_FACTOR':
+        return _MeasureMetric.crestFactor;
+      case 'FUNDAMENTAL':
+        return _MeasureMetric.fundamentalHz;
+      case 'DC':
+      case 'DC_OFFSET':
+        return _MeasureMetric.dcVolt;
       default:
         _error(
           'measure(): unsupported metric "$metric"; '
-          'use THD, THD+N, SINAD, SNR, GAIN, VPP or VRMS',
+          'use THD, THD+N, SINAD, SNR, GAIN, PHASE, DELAY, VPP, VRMS, '
+          'CREST, FUNDAMENTAL or DC',
         );
     }
   }
@@ -1834,7 +1879,20 @@ class MacroEvaluator {
 class _MacroStopException implements Exception {}
 
 /// Metrics exposed by the `measure(channel, metric, expectedHz)` builtin.
-enum _MeasureMetric { thd, thdPlusNoise, sinad, snr, gainDb, vpp, vrms }
+enum _MeasureMetric {
+  thd,
+  thdPlusNoise,
+  sinad,
+  snr,
+  gainDb,
+  vpp,
+  vrms,
+  phaseDeg,
+  delaySeconds,
+  crestFactor,
+  fundamentalHz,
+  dcVolt,
+}
 
 /// A VXI-11 target resolved from a `cmd()` / `query()` device selector.
 ///
