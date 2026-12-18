@@ -33,6 +33,7 @@ class AppMacroMeasurementRunner {
     this.allowCommand,
     this.turnOffGeneratorOutput = true,
     this.asetSettle = const Duration(seconds: 10),
+    this.audioAnalysisConnector = measureMacroAudioAnalysis,
   });
 
   /// The configured oscilloscope address (network mode).
@@ -58,6 +59,9 @@ class AppMacroMeasurementRunner {
 
   /// Settle time after Auto Setup (ASET) in the prelude.
   final Duration asetSettle;
+
+  /// Opens the read-only session used by the `analyze(...)` builtin.
+  final MacroAudioAnalysisConnector audioAnalysisConnector;
 
   /// Runs [request] and verifies its result arrays.
   Future<MacroMeasurementRunResult> run(
@@ -137,9 +141,12 @@ class AppMacroMeasurementRunner {
       siggenConnector: siggenConnector,
       measurementConnector: measurementConnector,
       gainMeasurementConnector: gainConnector,
+      audioAnalysisConnector: audioAnalysisConnector,
       verticalScaleFit: verticalScaleFit,
       instrumentFactory: instrumentFactory,
-      allowCommand: allowCommand ?? _defaultCommandAllowed,
+      allowCommand: spec.nonInvasive
+          ? (command, device) => false
+          : (allowCommand ?? _defaultCommandAllowed),
       maxStatements: spec.maxStatements,
       maxMeasurements: spec.maxMeasurements,
       deadline: started.add(spec.maxDuration),
@@ -156,7 +163,10 @@ class AppMacroMeasurementRunner {
           script: script,
         );
       }
-      final validationError = _validateProgram(program);
+      final validationError = _validateProgram(
+        program,
+        nonInvasive: spec.nonInvasive,
+      );
       if (validationError != null) {
         return MacroMeasurementRunResult.failure(
           error: validationError,
@@ -199,39 +209,57 @@ class AppMacroMeasurementRunner {
 
     final values = Map<String, Object>.of(rawValues)
       ..removeWhere((key, _) => key.startsWith('macroSaved'));
-    final verification = verifyMacroMeasurementValues(
-      values: values,
-      mode: spec.mode,
-      expectedX: spec.xValues,
-      requiredArrays: spec.requiredArrays,
-      optionalArrays: spec.optionalArrays,
-    );
-    warnings.addAll(verification.warnings);
+    final analyses = evaluator.analysisResults;
+    final isAnalysis =
+        spec.mode == MacroMeasurementMode.audioAnalysis || spec.nonInvasive;
+    MacroMeasurementVerification? verification;
+    MacroAnalysisVerification? analysisVerification;
+    if (isAnalysis) {
+      analysisVerification = verifyMacroAnalysisResults(
+        analyses: analyses,
+        requiredTools: spec.requiredAnalyses,
+      );
+      warnings.addAll(analysisVerification.warnings);
+    } else {
+      verification = verifyMacroMeasurementValues(
+        values: values,
+        mode: spec.mode,
+        expectedX: spec.xValues,
+        requiredArrays: spec.requiredArrays,
+        optionalArrays: spec.optionalArrays,
+      );
+      warnings.addAll(verification.warnings);
+    }
+    final verified = analysisVerification?.verified ?? verification!.verified;
     final timedOut = evaluator.timedOut;
-    final ok =
-        complete &&
-        verification.verified &&
-        !cancelled &&
-        !timedOut &&
-        error == null;
+    final ok = complete && verified && !cancelled && !timedOut && error == null;
+    final resolvedError =
+        error ??
+        (isAnalysis && !verified
+            ? 'The macro did not run the required analyses.'
+            : null);
     return MacroMeasurementRunResult(
       ok: ok,
-      verified: verification.verified,
+      verified: verified,
       complete: complete,
       cancelled: cancelled,
       timedOut: timedOut,
-      error: error,
+      error: resolvedError,
       lintErrors: const <String>[],
       warnings: warnings,
       expectedPoints: spec.expectedPoints,
-      measuredPoints: verification.measuredPoints,
-      missingArrays: verification.missingArrays,
-      lengthMismatches: verification.lengthMismatches,
-      xValuesMatch: verification.xValuesMatch,
+      measuredPoints: verification?.measuredPoints ?? analyses.length,
+      missingArrays: verification?.missingArrays ?? const <String>[],
+      lengthMismatches: verification?.lengthMismatches ?? const <String, int>{},
+      xValuesMatch: isAnalysis ? verified : verification!.xValuesMatch,
       values: values,
       printOutput: printOutput,
       durationMs: DateTime.now().difference(started).inMilliseconds,
       script: executedScript,
+      analyses: analyses,
+      missingAnalyses:
+          analysisVerification?.missingAnalyses ?? const <String>[],
+      failedAnalyses: analysisVerification?.failedAnalyses ?? const <String>[],
     );
   }
 
@@ -248,6 +276,9 @@ class AppMacroMeasurementRunner {
     String host,
     bool usb,
   ) {
+    if (spec.nonInvasive) {
+      return <Statement>[ConnectStmt(usb ? null : host)];
+    }
     final triggerChannel = spec.inputChannel ?? spec.outputChannel;
     final generatorChannel = spec.generatorChannel ?? 1;
     final asetWaitSeconds = asetSettle.inMilliseconds / 1000.0;
@@ -333,6 +364,9 @@ class AppMacroMeasurementRunner {
   }
 
   String _preludeText(MacroMeasurementRunSpec spec, String host, bool usb) {
+    if (spec.nonInvasive) {
+      return usb ? 'connect(usb)' : 'connect("$host")';
+    }
     final triggerChannel = spec.inputChannel ?? spec.outputChannel;
     final generatorChannel = spec.generatorChannel ?? 1;
     final buffer = StringBuffer()
@@ -482,15 +516,37 @@ class AppMacroMeasurementRunner {
   }
 
   /// Rejects constructs that are not allowed in a headless measurement run.
-  String? _validateProgram(Program program) {
+  String? _validateProgram(Program program, {required bool nonInvasive}) {
     for (final statement in program.statements) {
-      final error = _validateStatement(statement, topLevel: true);
+      final error = _validateStatement(
+        statement,
+        topLevel: true,
+        nonInvasive: nonInvasive,
+      );
       if (error != null) return error;
     }
     return null;
   }
 
-  String? _validateStatement(Statement statement, {required bool topLevel}) {
+  String? _validateStatement(
+    Statement statement, {
+    required bool topLevel,
+    required bool nonInvasive,
+  }) {
+    if (nonInvasive) {
+      switch (statement) {
+        case ConnectStmt():
+          return 'connect(...) is not allowed in a read-only analysis run.';
+        case ScpiStmt():
+        case QueryStmt():
+          return 'SCPI commands are not allowed in a read-only analysis run.';
+        case FitVerticalScaleStmt():
+        case SetTimebaseForStmt():
+          return 'Scope changes are not allowed in a read-only analysis run.';
+        default:
+          break;
+      }
+    }
     if (statement is ConnectStmt) {
       if (statement.device == macroSignalGeneratorDevice) return null;
       if (!topLevel) {
@@ -510,13 +566,21 @@ class AppMacroMeasurementRunner {
     }
     if (statement is IfStmt) {
       for (final child in statement.thenBody) {
-        final error = _validateStatement(child, topLevel: false);
+        final error = _validateStatement(
+          child,
+          topLevel: false,
+          nonInvasive: nonInvasive,
+        );
         if (error != null) return error;
       }
       final elseBody = statement.elseBody;
       if (elseBody != null) {
         for (final child in elseBody) {
-          final error = _validateStatement(child, topLevel: false);
+          final error = _validateStatement(
+            child,
+            topLevel: false,
+            nonInvasive: nonInvasive,
+          );
           if (error != null) return error;
         }
       }
@@ -524,7 +588,11 @@ class AppMacroMeasurementRunner {
     }
     if (statement is ForStmt) {
       for (final child in statement.body) {
-        final error = _validateStatement(child, topLevel: false);
+        final error = _validateStatement(
+          child,
+          topLevel: false,
+          nonInvasive: nonInvasive,
+        );
         if (error != null) return error;
       }
       return null;

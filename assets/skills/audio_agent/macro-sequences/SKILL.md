@@ -13,6 +13,7 @@ Load this skill before a request that asks for measurements at every point of a 
 - Do NOT use it for a single-value measurement. Keep the deterministic audio tools for those.
 - Prefer analyze_frequency_sweep for a standard continuous frequency response or Bode response and measure_amplitude_sweep for a standard fixed-frequency amplitude sweep; an explicit sequence with phase, delay or additional metrics can also use macro_agent, and it returns the same gain/phase/group-delay/amplitude analysis.
 - Never call macro_agent together with measure_frequency_series, analyze_frequency_sweep, measure_amplitude_sweep or measure_frequency_response for the same sequence.
+- For read-only single-acquisition analysis, `macro_agent` with `mode: audio_analysis` runs one or more of the deterministic audio tools listed in its `analyses` argument on one fresh acquisition snapshot. It changes no scope or generator setting, needs no autonomous permission, and returns each structured tool result in `analyses`.
 
 ## BUILD THE PLAN
 

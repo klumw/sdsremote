@@ -873,6 +873,7 @@ class _OsciHomePageState extends State<OsciHomePage>
       connectSignalGenerator: _connectMacroSignalGenerator,
       measureWaveform: measureMacroWaveform,
       isMacroPlaying: () => _isMacroPlaying,
+      audioAnalysisConnector: measureMacroAudioAnalysis,
     );
     _macroDebugController.addListener(_onMacroDebugChanged);
     _sigGenWindowCoordinator = SigGenWindowCoordinator(

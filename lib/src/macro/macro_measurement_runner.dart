@@ -8,7 +8,8 @@ library;
 /// The measurement sequence represented by a macro script.
 enum MacroMeasurementMode {
   frequencySweep('frequency_sweep'),
-  amplitudeSweep('amplitude_sweep');
+  amplitudeSweep('amplitude_sweep'),
+  audioAnalysis('audio_analysis');
 
   const MacroMeasurementMode(this.wireName);
 
@@ -26,10 +27,11 @@ enum MacroMeasurementMode {
 }
 
 /// The x-axis array name of [mode].
-String macroMeasurementAxisName(MacroMeasurementMode mode) =>
-    mode == MacroMeasurementMode.frequencySweep
-    ? 'frequenciesHz'
-    : 'amplitudesVpp';
+String macroMeasurementAxisName(MacroMeasurementMode mode) => switch (mode) {
+  MacroMeasurementMode.frequencySweep => 'frequenciesHz',
+  MacroMeasurementMode.amplitudeSweep => 'amplitudesVpp',
+  MacroMeasurementMode.audioAnalysis => 'analysisResults',
+};
 
 /// Everything the host needs to verify a measurement macro run.
 class MacroMeasurementRunSpec {
@@ -44,6 +46,8 @@ class MacroMeasurementRunSpec {
     this.usesGenerator = true,
     this.autoSetup = false,
     this.restoreDeviceState = false,
+    this.nonInvasive = false,
+    this.requiredAnalyses = const <String>[],
     this.maxMeasurements = 300,
     this.maxStatements = 5000,
     this.maxDuration = const Duration(minutes: 10),
@@ -80,6 +84,15 @@ class MacroMeasurementRunSpec {
   /// amplitude and offset of the generator channel. Restoring runs in the
   /// cleanup path even when the script fails.
   final bool restoreDeviceState;
+
+  /// Whether the run is read-only and must not change the scope or generator.
+  ///
+  /// The prelude then only connects the oscilloscope, and the script may not
+  /// use SCPI commands or scope-changing builtins.
+  final bool nonInvasive;
+
+  /// Tool names that must appear in the recorded `analyze(...)` results.
+  final List<String> requiredAnalyses;
 
   final int maxMeasurements;
   final int maxStatements;
@@ -135,6 +148,9 @@ class MacroMeasurementRunResult {
     required this.printOutput,
     required this.durationMs,
     required this.script,
+    this.analyses = const <Map<String, dynamic>>[],
+    this.missingAnalyses = const <String>[],
+    this.failedAnalyses = const <String>[],
   });
 
   /// A failed run that never produced a result.
@@ -212,6 +228,15 @@ class MacroMeasurementRunResult {
 
   /// The script that was executed (including the host prelude).
   final String script;
+
+  /// Structured results of the `analyze(...)` statements in script order.
+  final List<Map<String, dynamic>> analyses;
+
+  /// Required analysis tool names that were not executed.
+  final List<String> missingAnalyses;
+
+  /// Required analysis tool names whose result reported an error.
+  final List<String> failedAnalyses;
 
   /// Returns a numeric array, or null when the name is absent or any element
   /// is not a finite number.
@@ -315,6 +340,21 @@ class MacroMeasurementRunResult {
       'arrays': arrays,
       'variables': scalars,
       'printTail': tail,
+      if (analyses.isNotEmpty)
+        'analyses': <Map<String, dynamic>>[
+          for (final entry in analyses)
+            <String, dynamic>{
+              'tool': entry['tool'],
+              if (entry['arguments'] is Map) 'arguments': entry['arguments'],
+              if (entry['result'] is Map &&
+                  macroAnalysisResultHasError(
+                    Map<String, dynamic>.from(entry['result'] as Map),
+                  ))
+                'error': (entry['result'] as Map)['error'],
+            },
+        ],
+      if (missingAnalyses.isNotEmpty) 'missingAnalyses': missingAnalyses,
+      if (failedAnalyses.isNotEmpty) 'failedAnalyses': failedAnalyses,
       // Only a failed run needs the script for correction; a successful run
       // would only add tokens.
       if (!ok)
@@ -457,6 +497,74 @@ MacroMeasurementVerification verifyMacroMeasurementValues({
     measuredPoints: measuredPoints,
     missingArrays: missingArrays,
     lengthMismatches: lengthMismatches,
+    warnings: warnings,
+  );
+}
+
+/// Whether a structured analysis result reports an error.
+bool macroAnalysisResultHasError(Map<String, dynamic> result) {
+  final error = result['error'];
+  if (error == null) return false;
+  if (error is String) return error.trim().isNotEmpty;
+  return true;
+}
+
+/// Outcome of verifying the recorded `analyze(...)` results against a plan.
+class MacroAnalysisVerification {
+  const MacroAnalysisVerification({
+    required this.verified,
+    required this.missingAnalyses,
+    required this.failedAnalyses,
+    required this.warnings,
+  });
+
+  final bool verified;
+  final List<String> missingAnalyses;
+  final List<String> failedAnalyses;
+  final List<String> warnings;
+}
+
+/// Verifies that every required analysis tool ran successfully.
+MacroAnalysisVerification verifyMacroAnalysisResults({
+  required List<Map<String, dynamic>> analyses,
+  required List<String> requiredTools,
+}) {
+  final remaining = List<Map<String, dynamic>>.of(analyses);
+  final missing = <String>[];
+  final failed = <String>[];
+  final warnings = <String>[];
+  for (final tool in requiredTools) {
+    final index = remaining.indexWhere((entry) => entry['tool'] == tool);
+    if (index < 0) {
+      missing.add(tool);
+      continue;
+    }
+    final entry = remaining.removeAt(index);
+    final result = entry['result'];
+    if (result is! Map ||
+        macroAnalysisResultHasError(Map<String, dynamic>.from(result))) {
+      failed.add(tool);
+    }
+  }
+  if (remaining.isNotEmpty) {
+    warnings.add(
+      'The script ran ${remaining.length} additional analysis tool(s) not '
+      'required by the plan.',
+    );
+  }
+  for (final tool in failed) {
+    warnings.add('The analysis "$tool" reported an error.');
+  }
+  if (missing.isNotEmpty) {
+    warnings.add('Missing required analyses: ${missing.join(', ')}.');
+  }
+  if (requiredTools.isEmpty) {
+    warnings.add('No analyses were required by the plan.');
+  }
+  return MacroAnalysisVerification(
+    verified: requiredTools.isNotEmpty && missing.isEmpty && failed.isEmpty,
+    missingAnalyses: missing,
+    failedAnalyses: failed,
     warnings: warnings,
   );
 }

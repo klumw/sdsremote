@@ -35,6 +35,7 @@ class HomePageTopBar extends StatelessWidget {
     required this.canSave,
     required this.canExportWaveform,
     required this.labNoteHasText,
+    this.labNoteUnsaved = false,
     required this.loggerIcon,
     required this.onAcquireScreenshot,
     required this.onAcquireWaveform,
@@ -74,6 +75,9 @@ class HomePageTopBar extends StatelessWidget {
 
   /// Whether the active lab note has text; turns the note icon blue.
   final bool labNoteHasText;
+
+  /// Whether the active lab note has content that is not saved to a file.
+  final bool labNoteUnsaved;
 
   final Widget loggerIcon;
   final VoidCallback onAcquireScreenshot;
@@ -132,6 +136,7 @@ class HomePageTopBar extends StatelessWidget {
           // icon and the dictation icon.
           _LabNotesToolbarButton(
             hasText: labNoteHasText,
+            isUnsaved: labNoteUnsaved,
             voiceStatus: voiceStatus,
             enabled: !isMacroPlaying,
             onOpenNotes: onOpenLabNotes,
@@ -355,12 +360,14 @@ class HomePageTopBar extends StatelessWidget {
 
 /// Editor and dictation actions of the lab note in a shared top-bar frame.
 ///
-/// The note icon opens the Markdown editor and turns blue while the note has
-/// text. The microphone icon collects dictated text; the collected text is
-/// inserted into the note after the microphone is switched off.
+/// The note icon opens the Markdown editor, turns blue while the note has
+/// text and carries an orange dot while the content is unsaved. The
+/// microphone icon collects dictated text; the collected text is inserted
+/// into the note after the microphone is switched off.
 class _LabNotesToolbarButton extends StatelessWidget {
   const _LabNotesToolbarButton({
     required this.hasText,
+    required this.isUnsaved,
     required this.voiceStatus,
     required this.enabled,
     required this.onOpenNotes,
@@ -368,6 +375,7 @@ class _LabNotesToolbarButton extends StatelessWidget {
   });
 
   final bool hasText;
+  final bool isUnsaved;
   final ValueListenable<VoiceInputStatus> voiceStatus;
   final bool enabled;
   final VoidCallback onOpenNotes;
@@ -394,7 +402,9 @@ class _LabNotesToolbarButton extends StatelessWidget {
             : listening
             ? Colors.cyanAccent
             : Colors.white;
-        final noteTooltip = hasText
+        final noteTooltip = isUnsaved
+            ? 'Open the active lab note (unsaved changes).'
+            : hasText
             ? 'Open the active lab note.'
             : 'Open Lab Notes.';
         final micTooltip = !listening
@@ -431,7 +441,30 @@ class _LabNotesToolbarButton extends StatelessWidget {
                 key: const ValueKey('top-bar-lab-note'),
                 tooltip: noteTooltip,
                 onTap: enabled ? onOpenNotes : null,
-                icon: Icon(Icons.note_alt_outlined, size: 25, color: noteColor),
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(Icons.note_alt_outlined, size: 25, color: noteColor),
+                    if (isUnsaved)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        child: Container(
+                          key: const ValueKey('top-bar-lab-note-unsaved'),
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: Colors.orangeAccent,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFF172A45),
+                              width: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
               Container(
                 width: 1,

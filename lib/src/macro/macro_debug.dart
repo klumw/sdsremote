@@ -88,6 +88,7 @@ String describeMacroStatement(Statement statement) {
     AppendStmt(:final name) => 'append($name, ...)',
     FitVerticalScaleStmt(:final channel) => 'fitVerticalScale("$channel")',
     SetTimebaseForStmt() => 'setTimebaseFor(...)',
+    AnalyzeStmt(:final tool) => 'analyze("$tool", ...)',
     BreakStmt() => 'break',
     ContinueStmt() => 'continue',
     FailStmt(:final message, :final concatMessage) =>

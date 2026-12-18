@@ -149,7 +149,7 @@ All user data (screenshots, waveforms, profiles, macros, reports) is stored unde
   * The button shows only its icon and names the panel in its tooltip
 
 * **Lab Notes** (note and microphone icons in one frame)
-  * The note icon opens the Markdown editor; it turns blue while a note with content is loaded
+  * The note icon opens the Markdown editor; it turns blue while a note with content is loaded and shows an orange dot while the content is unsaved
   * The microphone icon dictates text into the active note; see [Lab notes](#lab-notes) below
 
 * **Help**
@@ -1516,7 +1516,7 @@ assert("C1 frequency must be > 990 Hz and < 1010 but was " + freq, !(freq <= 990
 
 Detailed macro playback messages are available in your log file.
 
-#### 7.5.12 Signal measurements: THD and SINAD
+#### 7.5.12 Signal measurements
 
 ```
 thd = measure("C1", "THD", 1000)
@@ -1535,23 +1535,67 @@ Available metrics:
 * `SNR` — signal-to-noise ratio in dB.
 * `VPP` — peak-to-peak voltage in volts.
 * `VRMS` — AC RMS voltage in volts, with the DC component removed.
+* `CREST` or `CREST_FACTOR` — crest factor, the AC peak divided by the AC RMS value.
+* `FUNDAMENTAL` — measured fundamental frequency in Hz near the expected frequency.
+* `DC` or `DC_OFFSET` — mean (DC) voltage in volts.
 * `GAIN` — gain from the reference channel to the measured channel in dB.
+* `PHASE` — phase of the measured channel relative to the reference channel in degrees; positive means it leads the reference.
+* `DELAY` — signal delay in seconds, calculated from the phase as `-phase / (360 · frequency)`.
 
 The channel is `"C1"` to `"C4"` (or `"CH1"` to `"CH4"`). The third argument is the expected fundamental frequency in Hz,  
 normally the generator frequency for this sweep point. It improves the harmonic analysis and must be positive.
 
-A gain measurement needs a fourth argument, the input/reference channel:  
-`gain = measure("C2", "GAIN", 1000, "C1")` measures the output on C2 against the input on C1.  
-The gain is calculated as `20 · log10(Vout RMS / Vin RMS)`. The reference channel is required,  
-must differ from the measured channel and should carry at least 1 mV RMS.
+`GAIN`, `PHASE` and `DELAY` need a fourth argument, the input/reference channel. For example,
+`gain = measure("C2", "GAIN", 1000, "C1")` measures the output on C2 against the input on C1.
+The reference channel is required, must differ from the measured channel and should carry at least 1 mV RMS.
+Gain is calculated as `20 · log10(Vout RMS / Vin RMS)`; phase uses the same sign convention as the Bode plot.
+All other metrics reject a fourth argument.
 
-THD, SINAD, VPP, VRMS and GAIN for the same channel and frequency share one acquisition;  
-a gain measurement also caches the reference channel.  
-Any `cmd()`, `query()`, scope setting or generator change discards the cached values,  
-so call `GAIN` first and then the other output measurements without a command in between.  
+```
+phase = measure("C2", "PHASE", 1000, "C1")
+delay = measure("C2", "DELAY", 1000, "C1")
+crest = measure("C2", "CREST", 1000)
+dc = measure("C1", "DC", 1000)
+```
+
+THD, THD+N, SINAD, SNR, VPP, VRMS, CREST, FUNDAMENTAL and DC for the same channel and frequency share one acquisition.
+A `GAIN`, `PHASE` or `DELAY` measurement acquires the output and reference channel together and caches both channels.
+Any `cmd()`, `query()`, scope setting or generator change discards the cached values,
+so call `GAIN`, `PHASE` or `DELAY` first and then the other output-channel measurements without a command in between.
 A measurement stops playback when the waveform cannot be analysed, for example because the signal is too small or the timebase shows too few periods.
 
-#### 7.5.13 Vertical scale and timebase helpers
+#### 7.5.13 Read-only audio analysis
+
+```
+analyze("measure_thd", "channel", "C1", "harmonicCount", 10)
+analyze("analyze_distortion", "channel", "C1")
+```
+
+`analyze("tool", "key", value, ...)` runs one read-only audio analysis of the application on a fresh acquisition and records its structured result.
+The first argument is the analysis tool name. The remaining arguments are `"key", value` pairs with the arguments of that tool;
+each key may appear only once, and the values must be text, numbers, booleans or variables containing those values.
+Channel arguments accept `"C1"` to `"C4"`, `"CH1"` to `"CH4"`, `"ch1"` to `"ch4"` or the number 1 to 4.
+
+The first `analyze` call captures all channels once; further `analyze` calls in the same macro reuse that snapshot,
+so all results describe the same signal. A `cmd()` or `query()` discards the snapshot for the next `analyze` call.
+The needed channels must already be switched on with a suitable timebase and vertical scale, because the analysis does not configure the oscilloscope.
+The call is a statement and does not return a value to a variable; an unknown tool name or a malformed argument list stops playback with an error.
+
+Available tools:
+
+* Level and amplitude — `measure_audio_level`, `detect_clipping`, `measure_dc_offset`, `measure_frequency`, `measure_noise_floor`, `measure_snr`,
+  `measure_crest_factor`, `measure_channel_balance`.
+* Distortion — `measure_thd`, `measure_thdn`, `measure_sinad`, `analyze_harmonics`, `detect_intermodulation`, `analyze_distortion`.
+* Frequency — `detect_hum`, `detect_interference`, `analyze_spectral_peaks`, `measure_bandwidth`.
+* Time domain — `measure_rise_fall_time`, `measure_phase_difference`, `measure_delay`, `detect_transients`, `detect_dropout`,
+  `measure_signal_stability`.
+* Advanced — `measure_crosstalk`, `measure_dynamic_range`, `measure_gain`, `measure_coherence`.
+
+The Audio Signal Agent uses this read-only path when one or more single-acquisition analyses are requested together; all results then refer to the
+same capture and no oscilloscope or generator setting is changed. A read-only analysis run rejects `cmd()`, `query()`, `connect()`, `fitVerticalScale()`
+and `setTimebaseFor()`, and the host only connects the oscilloscope. See [Audio Measurements](#audio-measurements) for the assistant behaviour.
+
+#### 7.5.14 Vertical scale and timebase helpers
 
 ```
 setTimebaseFor(1000)
@@ -1573,7 +1617,7 @@ If the scale grid cannot reach 50 %, the lower height is reported as a warning i
 It replaces the manual "too big / too small" adjustment loop and never changes the timebase.  
 Warnings such as a very small signal are written to the log. Use `"C1"` to `"C4"` or `"CH1"` to `"CH4"`.
 
-#### 7.5.14 Frequency sweep example
+#### 7.5.15 Frequency sweep example
 
 ```
 connect(usb)
@@ -1630,6 +1674,8 @@ The **AI Agent** button in the Macro Editor header opens a chat panel to the rig
 The assistant works directly on the macro that is open in the editor:
 
 * It answers questions about the macro language and reads the current macro.
+* It knows all [signal measurement](#7512-signal-measurements) metrics, including reference-channel gain, phase and delay, and the
+  [read-only audio analysis](#7513-read-only-audio-analysis) statement.
 * It creates or changes the complete macro content and validates the result against the macro syntax. Changes are applied immediately and marked as unsaved; `Ctrl` + `Z` in the editor restores the previous state.
 * It can inspect the connected oscilloscope, the configured signal generator, the variables and `print()` output of the current run, and the application log to explain errors.
 * It can list available profile files, add `loadProfile(...)` statements, and perform calculations and unit conversions for constant values.
@@ -1819,6 +1865,8 @@ measurement. It shows a note icon and a microphone icon in one frame.
 * **Save and load** — Enter a file name and click **Save** to write the note to `waveform/notes/` as a `.md` file.  
   **Load...** lets you pick and edit a saved note. Saving under an existing name replaces that file. Each entry in the
   load dialog has a delete icon; confirm with **Delete** to remove the file, or **Cancel** to keep it.
+* **Unsaved marker** — While the note content differs from the last saved or loaded file, the editor header shows **Unsaved changes** and
+  the top-bar note icon carries an orange dot. Saving or loading a note removes the marker.
 * **Clear and close** — **Clear** empties the editor; **Close** applies the current text to the measurement.
 * **Unsaved note on exit** — If the app is closed while the note contains text that was not saved to a file, the  
   unsaved-changes dialog lists it together with an unsaved macro. **Save** writes the note before closing,  
@@ -2299,43 +2347,56 @@ Example questions:
 
 #### Audio Measurements
 
-Audio-specific requests are delegated to an Audio Signal Agent sub-agent. This covers level, RMS/peak, clipping, DC offset, THD,
-THD+N, SINAD, harmonics, intermodulation, distortion, SNR, noise floor, crest factor, hum, interference, spectral peaks, bandwidth,
-rise/fall time, phase, delay, transients, dropout, stability, crosstalk, dynamic range, gain, frequency response, phase response,
-group delay, frequency and amplitude sweeps and coherence.
+Audio-specific requests are delegated to an Audio Signal Agent sub-agent. This covers level, RMS/peak, clipping, DC offset, THD, THD+N, SINAD, harmonics,
+intermodulation, distortion, SNR, noise floor, crest factor, hum, interference, spectral peaks, bandwidth, rise/fall time, phase, delay, transients,
+dropout, stability, crosstalk, dynamic range, gain, frequency response, phase response, group delay, frequency and amplitude sweeps and coherence.
 
-A request that names a frequency or amplitude list and asks for two or more values at every point (for example “100 Hz to 10 kHz in 10 steps,
-gain and THD for each frequency”) is handled by the extended Macro Agent. The Audio Signal Agent computes the complete list of frequencies or amplitudes,
-asks for missing gain channels or generator settings, and the Macro Agent composes and runs a macro script for the sequence. The result contains one row
-per measured point with the requested values. Before the sequence the application connects the oscilloscope, enables the needed channels, sets the trigger
-source to the measured channel, switches the oscilloscope to its running mode and turns the selected generator output on; the output is switched off afterwards.
+A request that names an explicit frequency or amplitude list (1 to 50 values) or a start/stop range with a point count and asks for a non-level value or
+more than one value per point is handled by the extended Macro Agent. Linear spacing is the default; logarithmic spacing is used only when requested.
+The Audio Signal Agent computes or expands the complete list, asks for a missing input channel or generator settings, and the Macro Agent composes and
+runs a macro script for the sequence. Each point can report gain, phase, delay, THD, input THD, THD+N, SINAD, SNR, Vpp, AC RMS, crest factor, fundamental
+frequency, output DC or input DC. Gain, phase, delay, input THD and input DC need a separate input channel. The generator either keeps its current waveform,
+amplitude and offset or uses an explicitly configured sine, square, triangle, ramp or pulse waveform. The result contains one row per measured point with the
+requested values, derived gain ratio, delay or phase counterpart, Vpp/RMS ratio, validity and notes. From the rows the assistant also reports gain peak,
+−3 dB frequencies, bandwidth, Q factor and 0 dB crossover, phase start/stop/range and mean/min/max group delay for frequency sequences, gain
+start/stop/min/max/variation, the 1 dB compression amplitude and THD start/stop/max for amplitude sequences, and min/max/mean of level values.
+
+Before the sequence the application connects the oscilloscope, enables the needed channels, sets the trigger source to the measured channel, switches the
+oscilloscope to its running mode, runs Auto Setup and turns the selected generator output on. It saves the timebase, channel vertical scales and offsets
+and the generator waveform, frequency, amplitude and offset, restores them afterwards even if the sequence fails, and switches the generator output off.
 Single-value measurements keep the direct audio tools.
 
-A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects
-the sweep bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at
-every point: THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, phase, delay, gain and the fundamental frequency. The assistant reports every
-requested value for every frequency together with the gain values. THD, THD+N, SNR and SINAD are measured in frequency-analysis mode; a pure gain or
-phase sweep uses the time domain.
+For one or more single-acquisition audio analyses, the Audio Signal Agent can route them through the Macro Agent's read-only analysis mode. The application
+captures all channels once and runs each requested analysis on that same capture, so all values describe the same signal. This path changes no oscilloscope
+or generator setting and needs no separate permission question. It covers the single-acquisition level, distortion, frequency, time-domain and advanced
+analyses; sweep and series requests keep their own tools. The needed channels must already be enabled with suitable timebase and vertical scale. See
+[7.5.13 Read-only audio analysis](#7513-read-only-audio-analysis) for the macro statement.
+
+A request that states a frequency range (for example “100 Hz to 25 kHz in 10 steps”) is planned as a frequency sweep; the planner form collects the sweep
+bounds and the number of points instead of asking for a fixed frequency. A frequency sweep can measure a fixed set of additional values at every point:
+THD, THD+N, SNR, SINAD, Vpp, RMS, DC offset, crest factor, phase, delay, gain and the fundamental frequency. The assistant reports every requested value
+for every frequency together with the gain values. THD, THD+N, SNR and SINAD are measured in frequency-analysis mode; a pure gain or phase sweep uses the
+time domain.
 
 A request that states an amplitude range at a fixed frequency (for example “0.1 Vpp to 10 Vpp at 1 kHz in 10 steps”) is planned as an amplitude sweep.
 The planner form collects the fixed frequency, the start and stop generator amplitude and the number of points. The assistant reports the gain and, when
-requested, THD for every amplitude, together with the gain variation, the 1 dB compression point and the overall trend. The input is measured on CH1 and the
-device output on CH2.
+requested, THD for every amplitude, together with the gain variation, the 1 dB compression point and the overall trend. The input is measured on CH1 and
+the device output on CH2.
 
-A request with several individual measurements, for example “THD at 22 kHz for 0.1, 0.2 and 0.3 V” or “THD at 10, 12, 15 and 20 kHz”, is planned as a
-sequence: the plan lists one step per amplitude or frequency before you approve it. Every plan that uses the signal generator starts with a step that
-switches the selected output on and verifies the state before the first measurement. During execution an execution monitor checks that every step
-actually returned its measured value. The assistant then merges the individual results into one formatted table and names any value that could not be measured.
+A request with several individual measurements, for example “THD at 22 kHz for 0.1, 0.2 and 0.3 V” or “THD at 10, 12, 15 and 20 kHz”, is planned as a sequence:
+the plan lists one step per amplitude or frequency before you approve it. Every plan that uses the signal generator starts with a step that switches the
+selected output on and verifies the state before the first measurement. During execution an execution monitor checks that every step actually returned its
+measured value. The assistant then merges the individual results into one formatted table and names any value that could not be measured.
 
 Before a measurement the assistant checks the input and output signals for overdrive. If a signal is clipped or uses the full ADC range, it runs Auto Setup
 or adjusts the vertical scale so the signal fills about 6 to 8 divisions without clipping, then repeats the measurement.
 
-The Audio Signal Agent runs the measurements the user requested and the necessary oscilloscope/generator setup without a separate permission
-question; the measurement request authorizes them. For a planned measurement, the user approves the plan once and the assistant then runs every
-step and the follow-up measurements needed to reach the result without asking again. Signal-generator changes still use the consent panel
-described under [Signal Generator Commands](#signal-generator-commands). The structured result is returned to the Waveform AI, which presents
-the summary and measurement values in the user's language. Canceling the assistant request stops the audio analysis and a running Bode sweep
-immediately. Several sweep-based measurements within one request share a single Bode sweep.
+The Audio Signal Agent runs the measurements the user requested and the necessary oscilloscope/generator setup without a separate permission question; the
+measurement request authorizes them. For a planned measurement, the user approves the plan once and the assistant then runs every step and the follow-up
+measurements needed to reach the result without asking again. Signal-generator changes still use the consent panel described under
+[Signal Generator Commands](#signal-generator-commands). The structured result is returned to the Waveform AI, which presents the summary and measurement
+values in the user's language. Canceling the assistant request stops the audio analysis and a running Bode sweep immediately. Several sweep-based measurements
+within one request share a single Bode sweep.
 
 #### Acquisition
 

@@ -659,6 +659,11 @@ List<MacroLintError> _checkSemantics(String source, Program program) {
         walkExpr(frequencyHz, allowTruthy: true);
         if (periods != null) walkExpr(periods, allowTruthy: true);
 
+      case AnalyzeStmt(:final arguments):
+        for (final argument in arguments) {
+          walkExpr(argument.value, allowTruthy: true);
+        }
+
       case FailStmt(:final concatMessage):
         if (concatMessage != null) walkConcat(concatMessage);
 

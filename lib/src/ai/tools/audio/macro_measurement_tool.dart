@@ -10,6 +10,8 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../../core/logger.dart';
 import '../../../macro/macro_measurement_runner.dart';
 import '../../cancellation.dart';
+import 'audio_tools.dart' show macroAudioAnalysisToolNames;
+import 'macro_audio_analysis_plan.dart';
 import 'macro_measurement_plan.dart';
 
 /// Runs one normalized plan through the Macro Agent.
@@ -60,17 +62,46 @@ Tool<Map<String, dynamic>> createMacroMeasurementAgentTool({
         '`points` (one row per planned point with frequencyHz or amplitudeVpp, '
         'the requested metrics, derived gainRatio/gainLinear, delaySeconds, '
         'voutVppRmsRatio, valid and note), `analysis`, `summary`, '
-        '`missingMetrics` and `warnings`. Call it at most twice per analysis.',
+        '`missingMetrics` and `warnings`. For a read-only single-acquisition '
+        'analysis use mode audio_analysis with an analyses list of '
+        '{tool, arguments} entries; it runs the chosen single-acquisition '
+        'audio tools on one fresh acquisition snapshot, changes no scope or '
+        'generator setting, needs no autonomous permission, and returns the '
+        'structured results in analyses. Call it at most twice per analysis.',
     inputSchema: Schema.fromMap({
       'type': 'object',
       'properties': {
         'mode': {
           'type': 'string',
-          'enum': ['frequency_sweep', 'amplitude_sweep'],
+          'enum': ['frequency_sweep', 'amplitude_sweep', 'audio_analysis'],
           'description':
               'frequency_sweep measures the metrics at each frequency; '
               'amplitude_sweep measures them at each generator amplitude at a '
-              'fixed frequency.',
+              'fixed frequency; audio_analysis runs read-only single-'
+              'acquisition analyses from the analyses list on one snapshot.',
+        },
+        'analyses': {
+          'type': 'array',
+          'minItems': 1,
+          'maxItems': 50,
+          'description':
+              'Read-only single-acquisition analyses for mode audio_analysis. '
+              'Each entry names an audio analysis tool and its arguments; all '
+              'entries run on one fresh acquisition snapshot without changing '
+              'scope or generator settings.',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'tool': {'type': 'string', 'enum': macroAudioAnalysisToolNames},
+              'arguments': {
+                'type': 'object',
+                'description':
+                    'Tool arguments as key/value pairs with string, number or '
+                    'boolean values, for example {"channel": "ch1"}.',
+              },
+            },
+            'required': ['tool'],
+          },
         },
         'frequenciesHz': {
           'type': 'array',
@@ -209,10 +240,71 @@ Tool<Map<String, dynamic>> createMacroMeasurementAgentTool({
               'Settling time after each generator/timebase change. Default 1.',
         },
       },
-      'required': ['mode', 'metrics', 'outputChannel', 'generator'],
+      'required': ['mode'],
     }),
     onCall: (args) async {
       final logger = AppLogger(agentName: agentName, toolName: 'macro_agent');
+      final modeText = (args['mode'] as String?)?.trim().toLowerCase();
+      if (modeText == MacroMeasurementMode.audioAnalysis.wireName) {
+        final AudioMacroAnalysisPlan plan;
+        try {
+          plan = normalizeAudioMacroAnalysisPlan(args);
+        } on MacroMeasurementPlanException catch (error) {
+          logger.logToolCall(
+            input: {'mode': args['mode'], 'analyses': args['analyses']},
+            output: {'ok': false, 'error_code': error.code},
+          );
+          return <String, dynamic>{
+            'ok': false,
+            'error_code': error.code,
+            'error': error.message,
+            if (error.needsInput != null) 'needsInput': error.needsInput,
+          };
+        }
+        if (canCall?.call() == false) {
+          return <String, dynamic>{
+            'ok': false,
+            'error_code': 'TOOL_LIMIT',
+            'error':
+                'macro_agent can be called at most twice per audio analysis.',
+          };
+        }
+        if (isCancelled()) {
+          return <String, dynamic>{
+            'ok': false,
+            'error': 'The audio analysis sequence was cancelled.',
+          };
+        }
+        countCall?.call();
+        try {
+          final run = await runPlan(
+            envelope: plan.toEnvelope(),
+            spec: plan.toRunSpec(),
+            autonomous: autonomous(),
+            cancelToken: cancelToken(),
+          );
+          final result = buildAudioAnalysisToolResult(plan: plan, run: run);
+          onResult(result);
+          logger.logToolCall(
+            input: {
+              'mode': MacroMeasurementMode.audioAnalysis.wireName,
+              'analysis_count': plan.analyses.length,
+            },
+            output: {
+              'ok': result['ok'],
+              'executed_count': result['executedCount'],
+            },
+          );
+          return result;
+        } on Object catch (error) {
+          logger.error('Audio analysis sequence failed: $error');
+          return <String, dynamic>{
+            'ok': false,
+            'error_code': 'MACRO_RUN_FAILED',
+            'error': 'The audio analysis sequence failed: $error',
+          };
+        }
+      }
       if (!autonomous()) {
         return <String, dynamic>{
           'ok': false,

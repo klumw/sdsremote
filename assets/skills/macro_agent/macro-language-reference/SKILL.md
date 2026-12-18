@@ -143,6 +143,14 @@ Use this reference before you write macro code, validate a construct or explain 
   dc = measure("C1", "DC", f)
 - The scope has no native THD/SINAD SCPI parameter; do not query it with query("...").
 
+### analyze
+- analyze("tool", "key", value, ...) runs one read-only single-acquisition audio analysis tool on a fresh acquisition snapshot and records its structured result.
+- The first argument is the audio analysis tool name, for example measure_thd or analyze_distortion. Remaining arguments are positional "key", value pairs matching the tool arguments; values are string, number or boolean literals or variables.
+- Channel values may be written as "C1" to "C4", "CH1" to "CH4" or "ch1" to "ch4".
+- Multiple analyze calls in one macro share the same acquisition snapshot, so all analyses describe the same signal capture. A cmd(), query(), scope setting or generator change discards the snapshot for the next analyze call.
+- Example: analyze("measure_thd", "channel", "C1", "harmonicCount", 10)
+- In a read-only analysis run, do not use cmd(), query(), connect(), fitVerticalScale() or setTimebaseFor().
+
 ### fitVerticalScale
 - fitVerticalScale("C1") reads vertical scale, offset and several peak values, then fits V/div (and offset when needed) in a coarse 1-2-5 step and a verified fine step until the signal uses 50–90 % of the vertical display range. It targets 90 % and leaves headroom to the ADC range. If the 1-2-5 grid cannot reach 50 %, the lower usage is reported as a warning instead of overdriving the input.
 - It replaces a manual loop that increases or decreases the vertical scale and re-checks the signal.

@@ -60,6 +60,48 @@ const List<String> audioToolNames = [
   'measure_coherence',
 ];
 
+/// Audio tools that run on one read-only acquisition snapshot through the
+/// macro `analyze(...)` builtin.
+///
+/// The six host-managed sweep and series tools are excluded because they
+/// configure the generator and scope; `measure_bandwidth` stays available
+/// through its spectrum fallback.
+const List<String> macroAudioAnalysisToolNames = [
+  // A. Level and amplitude
+  'measure_audio_level',
+  'detect_clipping',
+  'measure_dc_offset',
+  'measure_frequency',
+  'measure_noise_floor',
+  'measure_snr',
+  'measure_crest_factor',
+  'measure_channel_balance',
+  // B. Distortion
+  'measure_thd',
+  'measure_thdn',
+  'measure_sinad',
+  'analyze_harmonics',
+  'detect_intermodulation',
+  'analyze_distortion',
+  // C. Frequency
+  'detect_hum',
+  'detect_interference',
+  'analyze_spectral_peaks',
+  'measure_bandwidth',
+  // D. Time domain
+  'measure_rise_fall_time',
+  'measure_phase_difference',
+  'measure_delay',
+  'detect_transients',
+  'detect_dropout',
+  'measure_signal_stability',
+  // E. Advanced
+  'measure_crosstalk',
+  'measure_dynamic_range',
+  'measure_gain',
+  'measure_coherence',
+];
+
 /// Creates the complete Milestone 1 audio tool set.
 List<Tool<Map<String, dynamic>>> createAudioTools({
   AudioAnalysisContextProvider? context,

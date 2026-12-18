@@ -24,6 +24,7 @@ class MacroDebugController extends ChangeNotifier {
     required this.connectSignalGenerator,
     required this.measureWaveform,
     required this.isMacroPlaying,
+    this.audioAnalysisConnector,
   });
 
   /// Returns the macro source currently shown in the editor.
@@ -52,6 +53,9 @@ class MacroDebugController extends ChangeNotifier {
 
   /// Whether a macro playback is currently running.
   final bool Function() isMacroPlaying;
+
+  /// Opens the read-only session used by `analyze(...)`, when available.
+  final MacroAudioAnalysisConnector? audioAnalysisConnector;
 
   _MacroDebugSession? _session;
   String? _status;
@@ -302,6 +306,7 @@ class MacroDebugController extends ChangeNotifier {
       onBeforeStatement: (statement) => _onBeforeStatement(session, statement),
       siggenConnector: connectSignalGenerator,
       measurementConnector: measureWaveform,
+      audioAnalysisConnector: audioAnalysisConnector,
     );
     session = _MacroDebugSession(evaluator);
 

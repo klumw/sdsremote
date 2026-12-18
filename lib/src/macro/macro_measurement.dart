@@ -89,3 +89,29 @@ Future<SweepWaveformMetrics?> unavailableMacroMeasurementConnector({
 }) => throw const MacroMeasurementException(
   'Waveform measurements are not available in this context.',
 );
+
+/// One read-only audio analysis session bound to a single acquisition
+/// snapshot.
+abstract class MacroAudioAnalysisSession {
+  /// Runs one single-acquisition audio tool on the shared snapshot.
+  Future<Map<String, dynamic>> analyze(
+    String tool,
+    Map<String, dynamic> arguments,
+  );
+
+  /// Releases any resources held by the session.
+  Future<void> close();
+}
+
+/// Opens a read-only audio analysis session for `analyze(...)`.
+typedef MacroAudioAnalysisConnector =
+    Future<MacroAudioAnalysisSession> Function({
+      required Vxi11Instrument instrument,
+    });
+
+/// Connector used when the host did not provide one.
+Future<MacroAudioAnalysisSession> unavailableMacroAudioAnalysisConnector({
+  required Vxi11Instrument instrument,
+}) => throw const MacroMeasurementException(
+  'Audio analysis is not available in this context.',
+);

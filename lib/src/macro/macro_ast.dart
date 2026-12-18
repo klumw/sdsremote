@@ -321,6 +321,23 @@ class AppendStmt extends Statement {
   const AppendStmt(this.name, this.value);
 }
 
+/// One `"key", value` pair of an `analyze(...)` statement.
+class AnalyzeArgument {
+  final String key;
+  final Expr value;
+
+  const AnalyzeArgument(this.key, this.value);
+}
+
+/// `analyze("tool", "key", value, ...)` — run one read-only single-acquisition
+/// audio analysis on the fresh acquisition snapshot.
+class AnalyzeStmt extends Statement {
+  final String tool;
+  final List<AnalyzeArgument> arguments;
+
+  const AnalyzeStmt(this.tool, this.arguments);
+}
+
 /// `fitVerticalScale("C1")` — fit a channel to the ADC range using the
 /// existing vertical-scale fitting routine.
 class FitVerticalScaleStmt extends Statement {

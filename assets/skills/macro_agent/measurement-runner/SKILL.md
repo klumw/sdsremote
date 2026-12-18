@@ -132,6 +132,22 @@ For an amplitude sweep keep the generator frequency fixed; the plan provides `fi
 
 Append one element per point in the same order as the axis. Append the optional level arrays (`vinVpp`, `vinRms`, `voutVpp`, `voutRms`, `vinDcV`, `voutDcV`) when `includeLevels` is true or the plan asks for them. The host derives `gainLinear`, `gainRatio`, `delaySeconds` (from phase when not requested) and `voutVppRmsRatio` from the measured arrays. A missing or shorter metric array makes the host mark the affected points invalid.
 
+## AUDIO ANALYSIS MODE
+
+For a plan with `mode: "audio_analysis"` the envelope contains `analyses`: a list of `{"tool": "...", "arguments": {...}}` entries. Compose one statement per entry:
+
+```none
+analyze("measure_thd", "channel", "C1", "harmonicCount", 10)
+analyze("analyze_distortion", "channel", "C1")
+```
+
+Rules:
+
+- Copy the tool name and every argument verbatim from the plan. String values become quoted literals, numbers and booleans stay bare (`"channel", "C1"`, `"harmonicCount", 10`, `"enable", true`).
+- All analyze calls share one fresh acquisition snapshot. Do not add analyses that are not in the plan.
+- The audio_analysis run is read-only: do not use `cmd()`, `query()`, `connect()`, `fitVerticalScale()` or `setTimebaseFor()`. The host prelude only connects the oscilloscope.
+- The host returns the structured result of every analyze call; the Macro Agent only needs to confirm the executed count.
+
 ## FORBIDDEN IN THIS MODE
 
 - No `read_macro`, `write_macro`, `read_macro_variables` or `read_print_output`.

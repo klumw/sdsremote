@@ -96,6 +96,7 @@ class MacroGrammarDefinition extends GrammarDefinition {
       ref0(appendStmt),
       ref0(fitVerticalScaleStmt),
       ref0(setTimebaseForStmt),
+      ref0(analyzeStmt),
       ref0(assignStmt),
       ref0(printStmt),
       ref0(assertStmt),
@@ -496,6 +497,26 @@ class MacroGrammarDefinition extends GrammarDefinition {
               r[1] as Expr,
               periods == null ? null : periods[1] as Expr,
             );
+          });
+
+  // ── analyze("tool", "key", value, ...) ─────────────────────────────
+
+  Parser<AnalyzeStmt> analyzeStmt() =>
+      (string('analyze(').trim() &
+              ref0(stringLiteral) &
+              (char(',').trim() &
+                      ref0(stringLiteral) &
+                      char(',').trim() &
+                      ref0(expression))
+                  .star() &
+              char(')').trim())
+          .map((r) {
+            final tool = r[1] as String;
+            final pairs = (r[2] as List).cast<List>();
+            return AnalyzeStmt(tool, <AnalyzeArgument>[
+              for (final pair in pairs)
+                AnalyzeArgument(pair[1] as String, pair[3] as Expr),
+            ]);
           });
 
   // ── break / continue ───────────────────────────────────────────────

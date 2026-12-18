@@ -71,6 +71,15 @@ class MacroEvaluator {
   /// Acquires both channels once for a `measure(..., "GAIN", ..., ...)` call.
   final MacroGainMeasurementConnector _gainMeasurementConnector;
 
+  /// Opens a read-only single-acquisition session for `analyze(...)`.
+  final MacroAudioAnalysisConnector _audioAnalysisConnector;
+
+  /// Active read-only audio analysis session (one snapshot per session).
+  MacroAudioAnalysisSession? _audioAnalysisSession;
+
+  /// Structured results of the `analyze(...)` statements in the current run.
+  final List<Map<String, dynamic>> _analysisResults = <Map<String, dynamic>>[];
+
   /// Runs the vertical-scale fitting routine for `fitVerticalScale(...)`.
   final MacroVerticalScaleFit _verticalScaleFit;
 
@@ -177,6 +186,19 @@ class MacroEvaluator {
   /// Whether the last run stopped because its wall-clock deadline was reached.
   bool get timedOut => _timedOut;
 
+  /// The structured results of the `analyze(...)` statements in the run.
+  List<Map<String, dynamic>> get analysisResults =>
+      List<Map<String, dynamic>>.unmodifiable(<Map<String, dynamic>>[
+        for (final entry in _analysisResults)
+          <String, dynamic>{
+            ...entry,
+            if (entry['arguments'] is Map)
+              'arguments': Map<String, dynamic>.from(entry['arguments'] as Map),
+            if (entry['result'] is Map)
+              'result': Map<String, dynamic>.from(entry['result'] as Map),
+          },
+      ]);
+
   /// The 1-based source line of [statement], or null when it is unknown.
   int? lineForStatement(Statement statement) => _statementLines[statement];
 
@@ -195,6 +217,7 @@ class MacroEvaluator {
     MacroSiggenConnector? siggenConnector,
     MacroMeasurementConnector? measurementConnector,
     MacroGainMeasurementConnector? gainMeasurementConnector,
+    MacroAudioAnalysisConnector? audioAnalysisConnector,
     MacroVerticalScaleFit? verticalScaleFit,
     MacroInstrumentFactory? instrumentFactory,
     bool Function(String command, String? device)? allowCommand,
@@ -206,6 +229,8 @@ class MacroEvaluator {
            measurementConnector ?? unavailableMacroMeasurementConnector,
        _gainMeasurementConnector =
            gainMeasurementConnector ?? unavailableMacroGainMeasurementConnector,
+       _audioAnalysisConnector =
+           audioAnalysisConnector ?? unavailableMacroAudioAnalysisConnector,
        _verticalScaleFit = verticalScaleFit ?? _defaultVerticalScaleFit,
        _createInstrument = instrumentFactory ?? _defaultInstrumentFactory,
        _allowCommand = allowCommand,
@@ -279,6 +304,8 @@ class MacroEvaluator {
   /// Evaluate a previously parsed [Program].
   Future<bool> evaluate(Program program) async {
     await _closeHandles();
+    await _closeAudioAnalysisSession();
+    _analysisResults.clear();
     _vars.clear();
     _arrays.clear();
     _varNumeric.clear();
@@ -311,6 +338,7 @@ class MacroEvaluator {
     await instrument?.close();
     instrument = null;
     await _closeSiggen();
+    await _closeAudioAnalysisSession();
     await _closeHandles();
   }
 
@@ -341,6 +369,18 @@ class MacroEvaluator {
       await session.close();
     } catch (e) {
       onLog('Macro playback: closing the signal generator failed: $e');
+    }
+  }
+
+  /// Closes the read-only audio analysis session without failing the macro.
+  Future<void> _closeAudioAnalysisSession() async {
+    final session = _audioAnalysisSession;
+    _audioAnalysisSession = null;
+    if (session == null) return;
+    try {
+      await session.close();
+    } catch (e) {
+      onLog('Macro playback: closing the audio analysis session failed: $e');
     }
   }
 
@@ -509,6 +549,9 @@ class MacroEvaluator {
         await _evalFitVerticalScale(stmt);
       case SetTimebaseForStmt():
         await _evalSetTimebaseFor(stmt);
+      case AnalyzeStmt():
+        await _evalAnalyze(stmt);
+        await _doDelay();
     }
   }
 
@@ -1406,6 +1449,73 @@ class MacroEvaluator {
     _clearMeasurementCaches();
   }
 
+  Future<void> _evalAnalyze(AnalyzeStmt stmt) async {
+    final tool = stmt.tool.trim();
+    if (tool.isEmpty) {
+      _error('analyze() requires a tool name');
+    }
+    final arguments = <String, dynamic>{};
+    for (final argument in stmt.arguments) {
+      final name = argument.key.trim();
+      if (name.isEmpty) {
+        _error('analyze(): argument names must not be empty');
+      }
+      if (arguments.containsKey(name)) {
+        _error('analyze(): duplicate argument "$name"');
+      }
+      arguments[name] = _analysisArgumentValue(
+        await _evalExpr(argument.value),
+        name,
+      );
+    }
+    final target = _requireVxiDevice(null);
+    await _ensureEchoesDrained(target);
+    _measurementCount++;
+    MacroAudioAnalysisSession? session = _audioAnalysisSession;
+    if (session == null) {
+      try {
+        session = await _audioAnalysisConnector(instrument: target.instrument);
+      } catch (e) {
+        _error('analyze("$tool") could not open an audio analysis session: $e');
+      }
+      _audioAnalysisSession = session;
+    }
+    try {
+      final result = await session.analyze(tool, arguments);
+      _analysisResults.add(<String, dynamic>{
+        'tool': tool,
+        'arguments': arguments,
+        'result': result,
+      });
+      final error = result['error'];
+      onLog(
+        error is String && error.isNotEmpty
+            ? 'Macro analyze: $tool failed: $error'
+            : 'Macro analyze: $tool completed',
+      );
+    } on _MacroStopException {
+      rethrow;
+    } on MacroMeasurementException {
+      rethrow;
+    } catch (e) {
+      _error('analyze("$tool") failed: $e');
+    } finally {
+      // An acquisition ends with a trigger-mode write without a read.
+      _echoesDrained = false;
+    }
+  }
+
+  Object _analysisArgumentValue(Object value, String name) {
+    if (value is num) {
+      if (!value.isFinite) {
+        _error('analyze(): argument "$name" must be finite');
+      }
+      return value;
+    }
+    if (value is bool || value is String) return value;
+    _error('analyze(): argument "$name" must be a string, number or boolean');
+  }
+
   Future<double> _evalMeasure(
     String channelName,
     String metricName,
@@ -1733,6 +1843,8 @@ class MacroEvaluator {
   /// timebase written by `setTimebaseFor()`.
   void _invalidateAfterInstrumentCommand(String? device) {
     _clearMeasurementCaches();
+    // The next analyze() call needs a fresh acquisition snapshot.
+    _audioAnalysisSession = null;
     if (device == null) _lastTimebaseSeconds = null;
   }
 

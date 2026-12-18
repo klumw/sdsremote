@@ -205,6 +205,7 @@ extension _HomeChrome on _OsciHomePageState {
           _canSaveDigitalReport,
       canExportWaveform: _canExportWaveform,
       labNoteHasText: _labNoteText.trim().isNotEmpty,
+      labNoteUnsaved: _hasUnsavedLabNote,
       loggerIcon: _buildDlButtonIcon(),
       onAcquireScreenshot: _acquireScreenshot,
       onAcquireWaveform: _acquireWaveform,

@@ -264,7 +264,7 @@ class MacroAgent {
     bool autonomous = false,
     CancellationToken? cancelToken,
   }) async {
-    if (!autonomous) {
+    if (!autonomous && !spec.nonInvasive) {
       return MacroMeasurementRunResult.failure(
         error:
             'The measurement macro runner requires autonomous permission. '

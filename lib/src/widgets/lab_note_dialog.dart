@@ -12,11 +12,13 @@ typedef LabNoteDraft = ({String name, String text});
 /// The dialog is not dismissible by tapping outside; [Close] applies the
 /// current text and returns it. [onChanged] reports every edit, load and
 /// clear while the dialog is open; [onSaved] reports the content after a
-/// successful save or load.
+/// successful save or load. [initialSavedText] is the content last saved to
+/// or loaded from a file; when omitted, [initialText] is treated as saved.
 Future<({String name, String text})?> showLabNoteDialog(
   BuildContext context, {
   required String initialName,
   required String initialText,
+  String? initialSavedText,
   LabNoteStore? store,
   ValueChanged<LabNoteDraft>? onChanged,
   ValueChanged<LabNoteDraft>? onSaved,
@@ -27,6 +29,7 @@ Future<({String name, String text})?> showLabNoteDialog(
     builder: (_) => LabNoteDialog(
       initialName: initialName,
       initialText: initialText,
+      initialSavedText: initialSavedText,
       store: store ?? LabNoteStore(),
       onChanged: onChanged,
       onSaved: onSaved,
@@ -41,12 +44,14 @@ class LabNoteDialog extends StatefulWidget {
     required this.initialName,
     required this.initialText,
     required this.store,
+    this.initialSavedText,
     this.onChanged,
     this.onSaved,
   });
 
   final String initialName;
   final String initialText;
+  final String? initialSavedText;
   final LabNoteStore store;
 
   /// Reports the current editor state after every change.
@@ -62,6 +67,7 @@ class LabNoteDialog extends StatefulWidget {
 class _LabNoteDialogState extends State<LabNoteDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _textController;
+  late String _savedText;
   bool _preview = false;
   bool _busy = false;
   String? _status;
@@ -72,7 +78,14 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
     super.initState();
     _nameController = TextEditingController(text: widget.initialName);
     _textController = TextEditingController(text: widget.initialText);
+    _savedText = widget.initialSavedText ?? widget.initialText;
   }
+
+  /// Whether the editor contains non-empty text that differs from the last
+  /// saved or loaded content.
+  bool get _hasUnsavedChanges =>
+      _textController.text.trim().isNotEmpty &&
+      _textController.text != _savedText;
 
   @override
   void dispose() {
@@ -96,6 +109,15 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
     ));
   }
 
+  /// Handles an edit of the name or text fields.
+  void _handleEdited() {
+    setState(() {
+      _status = null;
+      _statusIsError = false;
+    });
+    _notifyChanged();
+  }
+
   Future<void> _save() async {
     final text = _textController.text;
     if (text.trim().isEmpty) {
@@ -115,6 +137,7 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
         name: name,
         modified: DateTime.now(),
       ).displayName;
+      _savedText = text;
       _notifyChanged();
       widget.onSaved?.call((name: _nameController.text, text: text));
       _setStatus('Saved $name');
@@ -145,6 +168,7 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
       if (!mounted) return;
       _nameController.text = selected.displayName;
       _textController.text = text;
+      _savedText = text;
       _notifyChanged();
       widget.onSaved?.call((name: _nameController.text, text: text));
       _setStatus('Loaded ${selected.name}');
@@ -159,7 +183,10 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
   void _clear() {
     _nameController.clear();
     _textController.clear();
-    setState(() => _status = null);
+    setState(() {
+      _status = null;
+      _statusIsError = false;
+    });
     _notifyChanged();
   }
 
@@ -180,14 +207,30 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
       ),
       title: Row(
         children: [
-          const Expanded(
-            child: Text(
-              'Lab Notes',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+          Expanded(
+            child: Row(
+              children: [
+                const Text(
+                  'Lab Notes',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (_hasUnsavedChanges) ...[
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Unsaved changes',
+                    key: ValueKey('lab-note-unsaved'),
+                    style: TextStyle(
+                      color: Colors.orangeAccent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           const Text(
@@ -223,10 +266,7 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
                     controller: _nameController,
                     key: const ValueKey('lab-note-name'),
                     hint: LabNoteStore.defaultBaseName,
-                    onChanged: (_) {
-                      setState(() {});
-                      _notifyChanged();
-                    },
+                    onChanged: (_) => _handleEdited(),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -248,10 +288,7 @@ class _LabNoteDialogState extends State<LabNoteDialog> {
                           'Describe the setup, the signal and what you observed.',
                       expands: true,
                       maxLines: null,
-                      onChanged: (_) {
-                        setState(() {});
-                        _notifyChanged();
-                      },
+                      onChanged: (_) => _handleEdited(),
                     ),
             ),
             if (_status != null) ...[

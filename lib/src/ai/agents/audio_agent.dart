@@ -478,6 +478,15 @@ class AudioAgent {
   Map<String, dynamic> _macroResultFields() {
     final macro = _lastMacroMeasurement;
     if (macro == null) return const <String, dynamic>{};
+    final analyses = macro['analyses'];
+    if (analyses is List) {
+      return <String, dynamic>{
+        'macroMode': 'audio_analysis',
+        'audioAnalyses': analyses,
+        'macroSummary': macro['summary'],
+        'macroWarnings': macro['warnings'],
+      };
+    }
     final points = macro['points'];
     if (points is! List) return const <String, dynamic>{};
     return <String, dynamic>{

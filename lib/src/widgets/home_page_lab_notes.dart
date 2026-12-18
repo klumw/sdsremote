@@ -41,6 +41,7 @@ extension _HomeLabNotes on _OsciHomePageState {
       context,
       initialName: _labNoteName,
       initialText: _labNoteText,
+      initialSavedText: _labNoteSavedText,
       onChanged: (note) {
         if (!mounted) return;
         _setState(() {
@@ -50,7 +51,7 @@ extension _HomeLabNotes on _OsciHomePageState {
       },
       onSaved: (note) {
         if (!mounted) return;
-        _labNoteSavedText = note.text;
+        _setState(() => _labNoteSavedText = note.text);
       },
     );
     if (!mounted || result == null) return;
