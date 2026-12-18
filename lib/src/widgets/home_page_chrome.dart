@@ -230,6 +230,15 @@ extension _HomeChrome on _OsciHomePageState {
       tokenCount: widget.debugMode
           ? TokenUsageTracker.instance.totalTokens.value
           : null,
+      promptTokens: widget.debugMode
+          ? TokenUsageTracker.instance.promptTokens.value
+          : null,
+      cachedTokens: widget.debugMode
+          ? TokenUsageTracker.instance.cachedPromptTokens.value
+          : null,
+      cacheWriteTokens: widget.debugMode
+          ? TokenUsageTracker.instance.cacheWritePromptTokens.value
+          : null,
       queueStatus: _scopeWorkerQueue.status,
       onCancelQueuedWork: _cancelQueuedAcquisitions,
     );

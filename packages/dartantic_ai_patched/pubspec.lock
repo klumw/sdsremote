@@ -140,10 +140,9 @@ packages:
   dartantic_interface:
     dependency: "direct main"
     description:
-      name: dartantic_interface
-      sha256: dceb490d410d2880906bf298ba649075a9d1d97e3ef832d932adeb6bd09538a6
-      url: "https://pub.dev"
-    source: hosted
+      path: "../dartantic_interface_patched"
+      relative: true
+    source: path
     version: "4.0.1"
   decimal:
     dependency: transitive

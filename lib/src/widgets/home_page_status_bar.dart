@@ -15,6 +15,9 @@ class HomePageStatusBar extends StatelessWidget {
     required this.signalGeneratorDetected,
     required this.signalGeneratorModel,
     this.tokenCount,
+    this.promptTokens,
+    this.cachedTokens,
+    this.cacheWriteTokens,
     this.queueStatus,
     this.onCancelQueuedWork,
   });
@@ -40,12 +43,42 @@ class HomePageStatusBar extends StatelessWidget {
   /// hidden.
   final int? tokenCount;
 
+  /// Total prompt tokens used since the last chat-session clear.
+  ///
+  /// Used to calculate the cache hit rate; only supplied in debug mode.
+  final int? promptTokens;
+
+  /// Prompt tokens served from the provider prompt cache since the last
+  /// chat-session clear.
+  ///
+  /// Only supplied in debug mode; when null the cache indicator is hidden.
+  final int? cachedTokens;
+
+  /// Prompt tokens written to the provider prompt cache since the last
+  /// chat-session clear.
+  ///
+  /// Only supplied in debug mode.
+  final int? cacheWriteTokens;
+
   /// State of the acquisition worker queue. When null or idle, no queue
   /// indicator is shown.
   final ScopeWorkerQueueStatus? queueStatus;
 
   /// Cancels acquisitions that are still waiting for the instrument.
   final VoidCallback? onCancelQueuedWork;
+
+  /// Formats the prompt-cache counters for the status bar.
+  String _cacheLabel(int cached, int? prompt, int? writes) {
+    final buffer = StringBuffer('$cached');
+    if (prompt != null && prompt > 0) {
+      final percent = (cached * 100 / prompt).round();
+      buffer.write(' ($percent %)');
+    }
+    if (writes != null && writes > 0) {
+      buffer.write(' · write $writes');
+    }
+    return buffer.toString();
+  }
 
   /// Short description of the queued work for the status bar.
   String _queueLabel(ScopeWorkerQueueStatus status) {
@@ -189,6 +222,25 @@ class HomePageStatusBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   '$tokenCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(width: 24),
+              ],
+              if (cachedTokens != null) ...[
+                const Icon(Icons.cached, color: Colors.white70, size: 20),
+                const SizedBox(width: 8),
+                const Text(
+                  "Cache:",
+                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _cacheLabel(cachedTokens!, promptTokens, cacheWriteTokens),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16,

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:anthropic_sdk_dart/anthropic_sdk_dart.dart' as a;
-import 'package:collection/collection.dart' show IterableExtension;
 import 'package:dartantic_interface/dartantic_interface.dart';
 import 'package:logging/logging.dart';
 import 'package:rxdart/rxdart.dart' show WhereNotNullExtension;
@@ -20,6 +19,18 @@ final Logger _logger = Logger('dartantic.chat.mappers.anthropic');
 const _defaultMaxTokens = 4096;
 const _defaultThinkingBudgetTokens = 4096;
 const _defaultMaxTokensWithThinking = 8192; // Room for thinking + response
+
+/// Cache control marker for the Anthropic prompt cache breakpoints.
+///
+/// Anthropic caches the request prefix up to every marked block, in the
+/// order tools, system, messages. The default TTL is five minutes.
+const a.CacheControlEphemeral _ephemeralCacheControl =
+    a.CacheControlEphemeral();
+
+/// Estimated minimum prompt size in characters (about four characters per
+/// token) before cache breakpoints are added. Shorter prefixes cannot be
+/// cached; Anthropic silently ignores their markers.
+const int _cacheableMinCharacters = 512 * 4;
 
 /// Calculates the appropriate maxTokens value.
 ///
@@ -112,6 +123,46 @@ class _ServerTool extends a.Tool {
   Map<String, dynamic> toJson() => {'type': type, 'name': name};
 }
 
+/// Adds a cache breakpoint to the last content block of the last message.
+///
+/// The breakpoint moves with the conversation: Anthropic can read the prefix
+/// cached by the previous turn and only writes the new messages.
+List<a.InputMessage> _cacheLastMessage(List<a.InputMessage> messages) {
+  if (messages.isEmpty) return messages;
+  final index = messages.length - 1;
+  final last = messages[index];
+  final blocks = last.blocks;
+  if (blocks.isEmpty) return messages;
+  final updatedBlocks = List<a.InputContentBlock>.from(blocks);
+  updatedBlocks[updatedBlocks.length - 1] = _withCacheControl(
+    updatedBlocks.last,
+  );
+  return [
+    ...messages.sublist(0, index),
+    last.copyWith(content: a.MessageContent.blocks(updatedBlocks)),
+  ];
+}
+
+a.InputContentBlock _withCacheControl(a.InputContentBlock block) {
+  if (block is a.TextInputBlock) {
+    if (block.text.isEmpty) return block;
+    return block.copyWith(cacheControl: _ephemeralCacheControl);
+  }
+  if (block is a.ImageInputBlock) {
+    return block.copyWith(cacheControl: _ephemeralCacheControl);
+  }
+  if (block is a.DocumentInputBlock) {
+    return block.copyWith(cacheControl: _ephemeralCacheControl);
+  }
+  if (block is a.ToolUseInputBlock) {
+    return block.copyWith(cacheControl: _ephemeralCacheControl);
+  }
+  if (block is a.ToolResultInputBlock) {
+    return block.copyWith(cacheControl: _ephemeralCacheControl);
+  }
+  return block;
+}
+
 /// Creates an Anthropic [a.MessageCreateRequest] from a list of messages and
 /// options.
 a.MessageCreateRequest createMessageRequest(
@@ -127,11 +178,46 @@ a.MessageCreateRequest createMessageRequest(
   // Handle tools
   final hasTools = tools != null && tools.isNotEmpty;
 
-  final systemMsg = messages.firstOrNull?.role == ChatMessageRole.system
-      ? (messages.firstOrNull!.parts.firstOrNull as TextPart?)?.text
-      : null;
+  // Collect every system message. Agents may send a static system prompt
+  // followed by dynamic context messages (skills, memory, instrument state).
+  final systemTexts = <String>[];
+  for (final message in messages) {
+    if (message.role != ChatMessageRole.system) continue;
+    final text = message.parts
+        .whereType<TextPart>()
+        .map((part) => part.text)
+        .join('\n')
+        .trim();
+    if (text.isNotEmpty) systemTexts.add(text);
+  }
 
-  final structuredTools = hasTools ? tools.toTool() : null;
+  final promptCharacters =
+      systemTexts.fold<int>(0, (sum, text) => sum + text.length) +
+      messages
+          .where((message) => message.role != ChatMessageRole.system)
+          .fold<int>(0, (sum, message) => sum + message.text.length) +
+      (tools ?? const <Tool>[]).fold<int>(
+        0,
+        (sum, tool) =>
+            sum +
+            tool.description.length +
+            jsonEncode(tool.inputSchema.value).length,
+      );
+  final enableCaching = promptCharacters >= _cacheableMinCharacters;
+
+  // Mark the end of the first (static) system block so tools and the static
+  // prompt stay cached even when the dynamic context messages change.
+  final systemBlocks = <a.SystemTextBlock>[
+    for (var i = 0; i < systemTexts.length; i++)
+      a.SystemTextBlock(
+        text: systemTexts[i],
+        cacheControl: enableCaching && i == 0 ? _ephemeralCacheControl : null,
+      ),
+  ];
+
+  final structuredTools = hasTools
+      ? tools.toTool(cacheLastTool: enableCaching)
+      : null;
   final manualServerToolConfigs =
       options?.serverTools ?? defaultOptions.serverTools;
   final serverSideToolSet =
@@ -148,7 +234,10 @@ a.MessageCreateRequest createMessageRequest(
   _logger.fine(
     'Creating Anthropic message request for ${messages.length} messages',
   );
-  final messagesDtos = messages.toMessages();
+  var messagesDtos = messages.toMessages();
+  if (enableCaching) {
+    messagesDtos = _cacheLastMessage(messagesDtos);
+  }
 
   _logger.fine(
     'Tool configuration: hasTools=$hasTools, toolCount=${tools?.length ?? 0}',
@@ -184,7 +273,7 @@ a.MessageCreateRequest createMessageRequest(
     messages: messagesDtos,
     maxTokens: maxTokens,
     stopSequences: options?.stopSequences ?? defaultOptions.stopSequences,
-    system: systemMsg != null ? a.SystemPrompt.text(systemMsg) : null,
+    system: systemBlocks.isEmpty ? null : a.SystemPrompt.blocks(systemBlocks),
     temperature:
         temperature ?? options?.temperature ?? defaultOptions.temperature,
     topK: options?.topK ?? defaultOptions.topK,
@@ -489,6 +578,10 @@ class MessageStreamEventTransformer
   /// Whether the current message included any tool calls.
   bool _messageHasToolCalls = false;
 
+  /// Usage reported by the message_start event. The message_delta event only
+  /// reports output tokens, so the input and cache counts are kept here.
+  LanguageModelUsage? _messageInputUsage;
+
   /// Records a signature delta emitted when thinking is enabled with tools.
   void recordSignatureDelta(String signature) {
     if (signature.isEmpty) {
@@ -527,6 +620,8 @@ class MessageStreamEventTransformer
     final msgId = message.id;
     lastMessageId = msgId;
     final parts = _mapMessageContent(e.message.content);
+    final usage = _mapUsage(e.message.usage);
+    _messageInputUsage = usage;
     _logger.fine(
       'Processing message start event: messageId=$msgId, parts=${parts.length}',
     );
@@ -541,7 +636,7 @@ class MessageStreamEventTransformer
         if (e.message.stopSequence != null)
           'stop_sequence': e.message.stopSequence,
       },
-      usage: _mapUsage(e.message.usage),
+      usage: usage,
     );
   }
 
@@ -566,7 +661,7 @@ class MessageStreamEventTransformer
       messages: const [],
       finishReason: finishReason,
       metadata: metadata,
-      usage: _mapMessageDeltaUsage(e.usage),
+      usage: _mapMessageDeltaUsage(e.usage, _messageInputUsage),
     );
   }
 
@@ -905,6 +1000,7 @@ class MessageStreamEventTransformer
     _thinkingBuffer.clear();
     _thinkingSignature = null;
     _messageHasToolCalls = false;
+    _messageInputUsage = null;
     _toolState.reset();
 
     // Store signature in metadata only when tool calls are present (for
@@ -1117,12 +1213,23 @@ List<Part> _mapContentBlockDelta(
 extension ToolSpecListMapper on List<Tool> {
   /// Converts this list of [Tool]s to a list of Anthropic SDK
   /// [a.ToolDefinition]s.
-  List<a.ToolDefinition> toTool() {
+  List<a.ToolDefinition> toTool({bool cacheLastTool = false}) {
     _logger.fine('Converting $length tools to Anthropic format');
-    return map(_mapTool).toList(growable: false);
+    return [
+      for (var i = 0; i < length; i++)
+        _mapTool(
+          this[i],
+          cacheControl: cacheLastTool && i == length - 1
+              ? _ephemeralCacheControl
+              : null,
+        ),
+    ];
   }
 
-  a.ToolDefinition _mapTool(Tool tool) {
+  a.ToolDefinition _mapTool(
+    Tool tool, {
+    a.CacheControlEphemeral? cacheControl,
+  }) {
     final schemaMap = Map<String, dynamic>.from(tool.inputSchema.value);
     final rawProperties = schemaMap['properties'];
     final properties = rawProperties is Map
@@ -1132,6 +1239,7 @@ extension ToolSpecListMapper on List<Tool> {
       a.Tool(
         name: tool.name,
         description: tool.description,
+        cacheControl: cacheControl,
         inputSchema: a.InputSchema(
           properties: properties,
           required: (schemaMap['required'] as List?)?.cast<String>(),
@@ -1155,17 +1263,57 @@ FinishReason _mapFinishReason(a.StopReason? reason) => switch (reason) {
 };
 
 /// Maps Anthropic [a.Usage] to [LanguageModelUsage].
-LanguageModelUsage _mapUsage(a.Usage? usage) => LanguageModelUsage(
-  promptTokens: usage?.inputTokens,
-  responseTokens: usage?.outputTokens,
-  totalTokens: usage?.inputTokens != null && usage?.outputTokens != null
-      ? usage!.inputTokens + usage.outputTokens
-      : null,
-);
+///
+/// Anthropic reports uncached input tokens, cache writes and cache reads in
+/// separate fields. [promptTokens] is their sum so the prompt size and the
+/// cache hit rate stay comparable across providers.
+LanguageModelUsage _mapUsage(a.Usage? usage) {
+  if (usage == null) return const LanguageModelUsage();
+  final cacheRead = usage.cacheReadInputTokens ?? 0;
+  final cacheWrite = usage.cacheCreationInputTokens ?? 0;
+  final promptTokens = usage.inputTokens + cacheRead + cacheWrite;
+  return LanguageModelUsage(
+    promptTokens: promptTokens,
+    responseTokens: usage.outputTokens,
+    totalTokens: promptTokens + usage.outputTokens,
+    cachedPromptTokens: cacheRead,
+    cacheWritePromptTokens: cacheWrite,
+  );
+}
 
 /// Maps Anthropic [a.MessageDeltaUsage] to [LanguageModelUsage].
-LanguageModelUsage _mapMessageDeltaUsage(a.MessageDeltaUsage? usage) =>
-    LanguageModelUsage(
-      responseTokens: usage?.outputTokens,
-      totalTokens: usage?.outputTokens,
-    );
+///
+/// The delta event usually reports only output tokens; when it omits the
+/// input and cache counts, the values from the preceding message_start event
+/// ([startUsage]) are kept.
+LanguageModelUsage _mapMessageDeltaUsage(
+  a.MessageDeltaUsage? usage, [
+  LanguageModelUsage? startUsage,
+]) {
+  if (usage == null) return startUsage ?? const LanguageModelUsage();
+  final hasInput =
+      usage.inputTokens != null ||
+      usage.cacheReadInputTokens != null ||
+      usage.cacheCreationInputTokens != null;
+  final cacheRead = hasInput
+      ? (usage.cacheReadInputTokens ?? 0)
+      : startUsage?.cachedPromptTokens;
+  final cacheWrite = hasInput
+      ? (usage.cacheCreationInputTokens ?? 0)
+      : startUsage?.cacheWritePromptTokens;
+  final promptTokens = hasInput
+      ? (usage.inputTokens ?? 0) +
+            (usage.cacheReadInputTokens ?? 0) +
+            (usage.cacheCreationInputTokens ?? 0)
+      : startUsage?.promptTokens;
+  final responseTokens = usage.outputTokens;
+  return LanguageModelUsage(
+    promptTokens: promptTokens,
+    responseTokens: responseTokens,
+    totalTokens: promptTokens == null
+        ? responseTokens
+        : promptTokens + responseTokens,
+    cachedPromptTokens: cacheRead,
+    cacheWritePromptTokens: cacheWrite,
+  );
+}

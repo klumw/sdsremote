@@ -22,16 +22,109 @@ class DeepSeekThinkingClient extends http.BaseClient {
   static final Logger _logger = Logger('dartantic.deepseek.thinking');
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (request is http.Request &&
         request.url.host.toLowerCase().contains('deepseek.com')) {
       _disableThinking(request);
+      final response = await inner.send(request);
+      return _normalizeCacheUsage(response);
     }
     return inner.send(request);
   }
 
   @override
   void close() => inner.close();
+
+  /// Rewrites DeepSeek's `prompt_cache_hit_tokens` usage field into the
+  /// OpenAI-compatible `prompt_tokens_details.cached_tokens` field when the
+  /// latter is missing, so the usage mapper can report cache hits.
+  Future<http.StreamedResponse> _normalizeCacheUsage(
+    http.StreamedResponse response,
+  ) async {
+    final contentType = response.headers['content-type']?.toLowerCase() ?? '';
+    if (contentType.contains('text/event-stream')) {
+      final transformed = response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .map(_rewriteSseLine)
+          .map((line) => '$line\n')
+          .transform(utf8.encoder);
+      return http.StreamedResponse(
+        transformed,
+        response.statusCode,
+        headers: response.headers,
+        reasonPhrase: response.reasonPhrase,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+      );
+    }
+    if (!contentType.contains('application/json')) return response;
+
+    final body = await response.stream.toBytes();
+    Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(body));
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded is! Map<String, dynamic> || !_injectCachedTokens(decoded)) {
+      return http.StreamedResponse(
+        Stream<List<int>>.value(body),
+        response.statusCode,
+        headers: response.headers,
+        contentLength: body.length,
+        reasonPhrase: response.reasonPhrase,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+      );
+    }
+    final encoded = utf8.encode(jsonEncode(decoded));
+    final headers = Map<String, String>.from(response.headers)
+      ..['content-length'] = '${encoded.length}';
+    return http.StreamedResponse(
+      Stream<List<int>>.value(encoded),
+      response.statusCode,
+      headers: headers,
+      contentLength: encoded.length,
+      reasonPhrase: response.reasonPhrase,
+      isRedirect: response.isRedirect,
+      persistentConnection: response.persistentConnection,
+    );
+  }
+
+  static String _rewriteSseLine(String line) {
+    if (!line.startsWith('data:')) return line;
+    final payload = line.substring(5).trim();
+    if (payload.isEmpty || payload == '[DONE]') return line;
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map<String, dynamic> && _injectCachedTokens(decoded)) {
+        return 'data: ${jsonEncode(decoded)}';
+      }
+    } on FormatException {
+      // Leave malformed or non-JSON lines untouched.
+    }
+    return line;
+  }
+
+  /// Adds `cached_tokens` from DeepSeek's `prompt_cache_hit_tokens` when the
+  /// OpenAI-compatible details object does not already carry it.
+  static bool _injectCachedTokens(Map<String, dynamic> payload) {
+    final usage = payload['usage'];
+    if (usage is! Map<String, dynamic>) return false;
+    final hitTokens = usage['prompt_cache_hit_tokens'];
+    if (hitTokens is! int) return false;
+    final details = usage['prompt_tokens_details'];
+    if (details is Map<String, dynamic>) {
+      if (details['cached_tokens'] != null) return false;
+      details['cached_tokens'] = hitTokens;
+      return true;
+    }
+    usage['prompt_tokens_details'] = <String, dynamic>{
+      'cached_tokens': hitTokens,
+    };
+    return true;
+  }
 
   void _disableThinking(http.Request request) {
     if (request.bodyBytes.isEmpty) return;

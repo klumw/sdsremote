@@ -419,6 +419,7 @@ extension GenerateContentResponseMapper on ga.GenerateContentResponse {
               promptTokens: usage.promptTokenCount,
               responseTokens: usage.candidatesTokenCount,
               totalTokens: usage.totalTokenCount,
+              cachedPromptTokens: usage.cachedContentTokenCount,
             )
           : null,
     );

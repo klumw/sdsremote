@@ -92,6 +92,8 @@ class OpenAIProvider
         streamOptions:
             options?.streamOptions ?? const StreamOptions(includeUsage: true),
         serviceTier: options?.serviceTier,
+        promptCacheKey: options?.promptCacheKey,
+        promptCacheRetention: options?.promptCacheRetention,
       ),
     );
   }

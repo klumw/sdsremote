@@ -257,21 +257,19 @@ class GoogleChatModel extends ChatModel<GoogleChatModelOptions> {
   }
 
   ga.Content? _extractSystemInstruction(List<ChatMessage> messages) {
+    final instructions = <String>[];
     for (final message in messages) {
-      if (message.role == ChatMessageRole.system) {
-        final instructions = message.parts
-            .whereType<TextPart>()
-            .map((part) => part.text)
-            .where((text) => text.isNotEmpty)
-            .join('\n')
-            .trim();
-        if (instructions.isEmpty) {
-          return null;
-        }
-        return ga.Content(parts: [ga.TextPart(instructions)]);
-      }
+      if (message.role != ChatMessageRole.system) continue;
+      final text = message.parts
+          .whereType<TextPart>()
+          .map((part) => part.text)
+          .where((text) => text.isNotEmpty)
+          .join('\n')
+          .trim();
+      if (text.isNotEmpty) instructions.add(text);
     }
-    return null;
+    if (instructions.isEmpty) return null;
+    return ga.Content(parts: [ga.TextPart(instructions.join('\n\n'))]);
   }
 
   @override

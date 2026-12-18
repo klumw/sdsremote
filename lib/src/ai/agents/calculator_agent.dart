@@ -7,6 +7,7 @@ import '../tools/calculator_context_tool.dart';
 import '../tools/calculator_tool.dart';
 import '../tools/lab_note_tool.dart';
 import '../tools/math_tool.dart';
+import 'history_window.dart';
 import 'systemprompts.dart';
 
 /// Live calculator state exposed to the Calculator Agent.
@@ -109,10 +110,12 @@ class CalculatorAgent {
   Stream<String> sendStream(String prompt) async* {
     final textBuffer = <String>[];
     final allChunks = <String>[];
+    final collector = TurnMessageCollector();
     var hasSeenToolCall = false;
     var hasFlushedAfterTools = false;
 
     await for (final chunk in _agent.sendStream(prompt, history: _history)) {
+      collector.add(chunk);
       final hasToolCalls = chunk.messages.any(
         (message) => message.hasToolCalls,
       );
@@ -158,13 +161,16 @@ class CalculatorAgent {
 
     final output = allChunks.join();
     if (output.isNotEmpty) {
-      _history.addAll([ChatMessage.user(prompt), ChatMessage.model(output)]);
-      if (_history.length > _maxHistoryMessages + 1) {
-        _history = [
-          _history.first,
-          ..._history.sublist(_history.length - _maxHistoryMessages),
-        ];
-      }
+      final collected = collector.messages;
+      _history.addAll(
+        collected.isNotEmpty
+            ? collected
+            : <ChatMessage>[
+                ChatMessage.user(prompt),
+                ChatMessage.model(output),
+              ],
+      );
+      _history = trimHistoryWindow(_history, maxMessages: _maxHistoryMessages);
     }
   }
 

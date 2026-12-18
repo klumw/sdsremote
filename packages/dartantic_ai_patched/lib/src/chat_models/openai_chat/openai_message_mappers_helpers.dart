@@ -28,6 +28,7 @@ LanguageModelUsage mapUsage(Usage? usage) {
     promptTokens: usage.promptTokens,
     responseTokens: usage.completionTokens,
     totalTokens: usage.totalTokens,
+    cachedPromptTokens: usage.promptTokensDetails?.cachedTokens,
   );
 }
 

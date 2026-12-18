@@ -847,6 +847,13 @@ class _OsciHomePageState extends State<OsciHomePage>
     _waveformHistory.addListener(_onWaveformHistoryChanged);
     _tokenUsageListener = () => _setState(() {});
     TokenUsageTracker.instance.totalTokens.addListener(_tokenUsageListener);
+    TokenUsageTracker.instance.promptTokens.addListener(_tokenUsageListener);
+    TokenUsageTracker.instance.cachedPromptTokens.addListener(
+      _tokenUsageListener,
+    );
+    TokenUsageTracker.instance.cacheWritePromptTokens.addListener(
+      _tokenUsageListener,
+    );
     _aiChatService.choicePrompt.addListener(_onAiChatChoicePromptChanged);
     _macroDebugController = MacroDebugController(
       readSource: () => _currentMacroContent,
@@ -1166,6 +1173,13 @@ class _OsciHomePageState extends State<OsciHomePage>
     Vxi11Instrument.onUsbConnectionLost = null;
     HardwareKeyboard.instance.removeHandler(_onGlobalKeyEvent);
     TokenUsageTracker.instance.totalTokens.removeListener(_tokenUsageListener);
+    TokenUsageTracker.instance.promptTokens.removeListener(_tokenUsageListener);
+    TokenUsageTracker.instance.cachedPromptTokens.removeListener(
+      _tokenUsageListener,
+    );
+    TokenUsageTracker.instance.cacheWritePromptTokens.removeListener(
+      _tokenUsageListener,
+    );
     // Cancel a paused/running debug session without calling setState during
     // dispose. Its run future closes the instrument and ignores the cleared
     // session.

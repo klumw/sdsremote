@@ -5,6 +5,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 import '../../help/help_sections.dart';
 import '../tools/date_time_tool.dart';
 import '../tools/help_tools.dart';
+import 'history_window.dart';
 import 'systemprompts.dart';
 
 /// User-facing agent of the help window.
@@ -73,8 +74,10 @@ class HelpAgent {
   /// trimmed to [defaultMaxHistoryMessages] entries after each answer.
   Stream<String> sendStream(String prompt) async* {
     final allChunks = <String>[];
+    final collector = TurnMessageCollector();
 
     await for (final chunk in _agent.sendStream(prompt, history: _history)) {
+      collector.add(chunk);
       if (chunk.output.isEmpty) continue;
       allChunks.add(chunk.output);
       yield chunk.output;
@@ -83,13 +86,19 @@ class HelpAgent {
     final fullOutput = allChunks.join();
     if (fullOutput.isEmpty) return;
 
-    _history.addAll([ChatMessage.user(prompt), ChatMessage.model(fullOutput)]);
-    if (_history.length > defaultMaxHistoryMessages + 1) {
-      _history = [
-        _systemMessage,
-        ..._history.sublist(_history.length - defaultMaxHistoryMessages),
-      ];
-    }
+    final collected = collector.messages;
+    _history.addAll(
+      collected.isNotEmpty
+          ? collected
+          : <ChatMessage>[
+              ChatMessage.user(prompt),
+              ChatMessage.model(fullOutput),
+            ],
+    );
+    _history = trimHistoryWindow(
+      _history,
+      maxMessages: defaultMaxHistoryMessages,
+    );
   }
 
   /// Sends [prompt] and returns the complete answer as one string.

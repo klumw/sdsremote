@@ -48,6 +48,7 @@ import '../tools/waveform_summary_tool.dart';
 import 'answer_sanitizer.dart';
 import 'audio_agent.dart';
 import 'digital_agent.dart';
+import 'history_window.dart';
 import 'instrument_agent.dart';
 import 'macro_agent.dart';
 import 'scope_analyst_agent.dart';
@@ -523,8 +524,10 @@ class WaveformAgent {
       // change the sample rate ..."; it is discarded. Only the text after the
       // last tool call — the actual answer — is emitted.
       final textBuffer = <String>[];
+      final collector = TurnMessageCollector();
 
       await for (final chunk in _agent.sendStream(prompt, history: _history)) {
+        collector.add(chunk);
         final hasToolCalls = chunk.messages.any(
           (message) => message.hasToolCalls,
         );
@@ -545,13 +548,19 @@ class WaveformAgent {
       );
       if (output.isNotEmpty) {
         yield output;
-        _history.addAll([ChatMessage.user(prompt), ChatMessage.model(output)]);
-        if (_history.length > _maxHistoryMessages + 1) {
-          _history = [
-            _history.first,
-            ..._history.sublist(_history.length - _maxHistoryMessages),
-          ];
-        }
+        final collected = collector.messages;
+        _history.addAll(
+          collected.isNotEmpty
+              ? collected
+              : <ChatMessage>[
+                  ChatMessage.user(prompt),
+                  ChatMessage.model(output),
+                ],
+        );
+        _history = trimHistoryWindow(
+          _history,
+          maxMessages: _maxHistoryMessages,
+        );
       }
     } finally {
       if (identical(_activeCancelToken, cancelToken)) {

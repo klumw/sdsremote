@@ -12,6 +12,7 @@ import '../tools/lab_note_tool.dart';
 import '../tools/macro_measurement_tools.dart';
 import '../tools/macro_tools.dart';
 import '../tools/math_tool.dart';
+import 'history_window.dart';
 import 'systemprompts.dart';
 
 /// A Macro Agent with two modes.
@@ -367,12 +368,15 @@ class MacroAgent {
     final textBuffer = <String>[];
     // Accumulator for the final output (used for history management).
     final allChunks = <String>[];
+    // Complete message sequence of this turn (user, tool calls, results, answer).
+    final collector = TurnMessageCollector();
     // Whether we've seen a tool call in the current response cycle.
     var hasSeenToolCall = false;
     // Whether we've already flushed the buffer after tool calls complete.
     var hasFlushedAfterTools = false;
 
     await for (final chunk in _agent.sendStream(prompt, history: _history)) {
+      collector.add(chunk);
       final hasToolCalls = chunk.messages.any((msg) => msg.hasToolCalls);
 
       if (hasToolCalls) {
@@ -428,22 +432,21 @@ class MacroAgent {
       textBuffer.clear();
     }
 
-    // Only add the user prompt and final text response to the history.
-    // The dartantic_ai Agent internally manages tool call/result message pairs
-    // in its StreamingState. Adding them here would cause duplicates and
-    // "tool result without matching tool call" API errors on subsequent calls.
+    // Keep the complete turn in the history so tool results (for example
+    // loaded skill instructions) stay available and the conversation prefix
+    // remains cacheable for the next turn.
     final fullOutput = allChunks.join();
     if (fullOutput.isNotEmpty) {
-      _history.addAll([
-        ChatMessage.user(prompt),
-        ChatMessage.model(fullOutput),
-      ]);
-      if (_history.length > _maxHistoryMessages + 1) {
-        _history = [
-          _history[0],
-          ..._history.sublist(_history.length - _maxHistoryMessages),
-        ];
-      }
+      final collected = collector.messages;
+      _history.addAll(
+        collected.isNotEmpty
+            ? collected
+            : <ChatMessage>[
+                ChatMessage.user(prompt),
+                ChatMessage.model(fullOutput),
+              ],
+      );
+      _history = trimHistoryWindow(_history, maxMessages: _maxHistoryMessages);
     }
   }
 

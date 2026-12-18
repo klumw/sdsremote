@@ -30,3 +30,7 @@ dependencies:
 dev_dependencies:
   all_lint_rules_community: ^0.0.43
   test: ^1.28.0
+
+dependency_overrides:
+  dartantic_interface:
+    path: ../dartantic_interface_patched

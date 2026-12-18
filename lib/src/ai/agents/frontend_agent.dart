@@ -10,6 +10,7 @@ import '../tools/scpi_agent_tool.dart';
 import '../tools/search_agent_tool.dart';
 import '../tools/signal_generator_tool.dart';
 import '../tools/vxi11_tool.dart';
+import 'history_window.dart';
 import 'instrument_agent.dart';
 import 'search_agent.dart';
 import 'systemprompts.dart';
@@ -249,16 +250,30 @@ class FrontendAgent {
   /// Does nothing when the caller supplied their own prompt.
   void _applySystemPrompt() {
     if (!_ownsSystemPrompt) return;
-    final basePrompt = buildFrontendAgentSystemPrompt(
+    final parts = buildFrontendAgentSystemPromptParts(
       instrumentModel: _instrumentModel,
     );
-    final prompt = _labNotesPrompt.isEmpty
-        ? basePrompt
-        : '$basePrompt\n\n$_labNotesPrompt';
+    final staticPrompt = _labNotesPrompt.isEmpty
+        ? parts.staticPrompt
+        : '${parts.staticPrompt}\n\n$_labNotesPrompt';
+    final messages = <ChatMessage>[
+      ChatMessage.system(staticPrompt),
+      ChatMessage.system(parts.instrumentContext),
+    ];
     if (_history.isEmpty) {
-      _history.add(ChatMessage.system(prompt));
+      _history.addAll(messages);
+      return;
+    }
+    final leading = leadingSystemMessageCount(_history);
+    if (leading == 0) {
+      _history.insertAll(0, messages);
+      return;
+    }
+    _history[0] = messages[0];
+    if (leading >= 2) {
+      _history[1] = messages[1];
     } else {
-      _history[0] = ChatMessage.system(prompt);
+      _history.insert(1, messages[1]);
     }
   }
 
@@ -320,6 +335,7 @@ class FrontendAgent {
     logger.logToolCall(input: {'prompt': prompt}, output: {});
     final result = await _frontendAgent.send(prompt, history: _history);
     _history.addAll(result.messages);
+    _history = trimHistoryWindow(_history, maxMessages: _maxHistoryMessages);
     final output = result.output.trim();
     logger.logToolCall(input: {'prompt': prompt}, output: {'response': output});
     return output;
@@ -345,6 +361,8 @@ class FrontendAgent {
     final textBuffer = <String>[];
     // Accumulator for the final output (used for history management).
     final allChunks = <String>[];
+    // Complete message sequence of this turn (user, tool calls, results, answer).
+    final collector = TurnMessageCollector();
     // Whether we've seen a tool call in the current response cycle.
     var hasSeenToolCall = false;
     // Whether we've already flushed the buffer (after tool calls complete).
@@ -354,6 +372,7 @@ class FrontendAgent {
       prompt,
       history: _history,
     )) {
+      collector.add(chunk);
       // Check if this chunk contains tool call messages.
       final hasToolCalls = chunk.messages.any((msg) => msg.hasToolCalls);
 
@@ -425,30 +444,30 @@ class FrontendAgent {
       textBuffer.clear();
     }
 
-    // Only add the user prompt and final text response to _history.
-    // The dartantic_ai Agent internally manages tool call/result message pairs
-    // in its StreamingState. Adding them here would cause duplicates and
-    // "tool result without matching tool call" API errors on subsequent calls.
+    // Keep the complete turn in the history so tool results (for example
+    // loaded skill instructions) stay available and the conversation prefix
+    // remains cacheable for the next turn.
     final fullOutput = allChunks.join();
     if (fullOutput.isNotEmpty) {
-      _history.addAll([
-        ChatMessage.user(prompt),
-        ChatMessage.model(fullOutput),
-      ]);
-      // Keep the system prompt plus the last 20 messages. This prevents
-      // unbounded token growth while retaining recent context.
-      if (_history.length > _maxHistoryMessages + 1) {
-        _history = [
-          _history[0],
-          ..._history.sublist(_history.length - _maxHistoryMessages),
-        ];
-      }
+      final collected = collector.messages;
+      _history.addAll(
+        collected.isNotEmpty
+            ? collected
+            : <ChatMessage>[
+                ChatMessage.user(prompt),
+                ChatMessage.model(fullOutput),
+              ],
+      );
+      _history = trimHistoryWindow(_history, maxMessages: _maxHistoryMessages);
     }
   }
 
-  /// Clears the conversation history.
+  /// Clears the conversation history but keeps the system prompts.
   void clearHistory() {
-    _history.clear();
+    final leading = leadingSystemMessageCount(_history);
+    if (_history.length > leading) {
+      _history.removeRange(leading, _history.length);
+    }
   }
 
   /// Creates the internal search agent.

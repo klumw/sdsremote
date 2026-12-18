@@ -228,13 +228,18 @@ For an out-of-scope request, do not call a tool.
 /// Placeholder inside [frontendAgentDefaultSystemPrompt] that
 /// [buildFrontendAgentSystemPrompt] replaces with the instrument context.
 ///
-/// A distinct token is used instead of string concatenation so that the
-/// context appears where it is relevant (next to the role/scope description)
-/// rather than being appended to the very end of the prompt.
+/// The static prompt sent to the model has the placeholder removed; the
+/// instrument context is sent as a separate dynamic system message.
 const String instrumentContextPlaceholder = '{{INSTRUMENT_CONTEXT}}';
 
-/// Builds the frontend agent's system prompt with the connected instrument
-/// named in it.
+/// Static part of [frontendAgentDefaultSystemPrompt] without the
+/// connected-instrument context placeholder.
+final String frontendAgentStaticSystemPrompt = frontendAgentDefaultSystemPrompt
+    .replaceFirst(instrumentContextPlaceholder, '')
+    .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+    .trim();
+
+/// Builds the connected-instrument context section.
 ///
 /// [instrumentModel] is the model designation from the second field of the
 /// device's `*IDN?` response — e.g. `SDS1202X-E`, without the vendor prefix
@@ -247,9 +252,9 @@ const String instrumentContextPlaceholder = '{{INSTRUMENT_CONTEXT}}';
 ///
 /// The context is deliberately described as context only: the agent must keep
 /// answering from tool results, never from this line.
-String buildFrontendAgentSystemPrompt({String? instrumentModel}) {
+String buildFrontendInstrumentContext({String? instrumentModel}) {
   final name = instrumentModel?.trim();
-  final context = (name == null || name.isEmpty)
+  return (name == null || name.isEmpty)
       ? '''
 ## CONNECTED INSTRUMENT
 No oscilloscope is currently connected to sdsremote.
@@ -302,11 +307,33 @@ Never report a measurement that did not come from the instrument, and never
 assume the instrument is still the same one if a device response shows
 otherwise.
 ''';
+}
 
-  return frontendAgentDefaultSystemPrompt.replaceFirst(
-    instrumentContextPlaceholder,
-    context,
+/// Parts of the frontend agent system prompt.
+///
+/// [staticPrompt] holds the stable role instructions; [instrumentContext]
+/// changes when an instrument connects or disconnects. The agent sends them
+/// as separate system messages so the static prompt stays in the prompt cache
+/// when the instrument changes.
+({String staticPrompt, String instrumentContext})
+buildFrontendAgentSystemPromptParts({String? instrumentModel}) => (
+  staticPrompt: frontendAgentStaticSystemPrompt,
+  instrumentContext: buildFrontendInstrumentContext(
+    instrumentModel: instrumentModel,
+  ),
+);
+
+/// Builds the frontend agent's system prompt with the connected instrument
+/// named in it.
+///
+/// This is the combined prompt for diagnostics and tests; the agent itself
+/// uses [buildFrontendAgentSystemPromptParts] to keep the static prompt
+/// separate from the dynamic instrument context.
+String buildFrontendAgentSystemPrompt({String? instrumentModel}) {
+  final parts = buildFrontendAgentSystemPromptParts(
+    instrumentModel: instrumentModel,
   );
+  return '${parts.staticPrompt}\n\n${parts.instrumentContext}';
 }
 
 /// System prompt for the Control Panel's AI assistant.
@@ -602,25 +629,22 @@ EXECUTION SAFETY
   operating procedures, channel rules, limits and workarounds. Follow it.
 """;
 
-/// Builds the instrument-agent prompt with the active device context.
+/// Parts of the instrument-agent system prompt.
 ///
-/// When no profile context is available the prompt fails closed: it instructs
-/// the agent not to send SCPI commands until the profile is configured.
-String buildInstrumentAgentSystemPrompt({
+/// [staticPrompt] contains the stable rules, including the optional
+/// signal-generator and waveform-refresh rules. [deviceContext] holds the
+/// active device profile (commands and knowledge) or the fail-closed notice.
+/// The agent sends them as separate system messages so the static rules stay
+/// cached when the device profile or instrument model changes.
+({String staticPrompt, String deviceContext})
+buildInstrumentAgentSystemPromptParts({
   String? deviceContext,
   bool includeSignalGenerator = false,
   bool includeWaveformRefresh = true,
 }) {
   final context = deviceContext?.trim();
-  return instrumentAgentSystemPrompt
-      .replaceFirst(
-        deviceContextPlaceholder,
-        context == null || context.isEmpty
-            ? '''## ACTIVE DEVICE PROFILE
-No device profile is loaded. Do not send SCPI commands in this state. Ask the
-user to check the connection and the device-profile configuration.'''
-            : context,
-      )
+  final staticPrompt = instrumentAgentSystemPrompt
+      .replaceFirst(deviceContextPlaceholder, '')
       .replaceFirst(
         signalGeneratorRulesPlaceholder,
         includeSignalGenerator ? signalGeneratorAgentRules : '',
@@ -630,7 +654,36 @@ user to check the connection and the device-profile configuration.'''
         includeWaveformRefresh
             ? waveformRefreshAgentRules
             : waveformRefreshUnavailableAgentRules,
-      );
+      )
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+  final effectiveContext = context == null || context.isEmpty
+      ? '''## ACTIVE DEVICE PROFILE
+No device profile is loaded. Do not send SCPI commands in this state. Ask the
+user to check the connection and the device-profile configuration.'''
+      : context;
+  return (staticPrompt: staticPrompt, deviceContext: effectiveContext);
+}
+
+/// Builds the instrument-agent prompt with the active device context.
+///
+/// When no profile context is available the prompt fails closed: it instructs
+/// the agent not to send SCPI commands until the profile is configured.
+///
+/// This is the combined prompt for diagnostics and tests; the agent itself
+/// uses [buildInstrumentAgentSystemPromptParts] to keep the static rules
+/// separate from the dynamic device context.
+String buildInstrumentAgentSystemPrompt({
+  String? deviceContext,
+  bool includeSignalGenerator = false,
+  bool includeWaveformRefresh = true,
+}) {
+  final parts = buildInstrumentAgentSystemPromptParts(
+    deviceContext: deviceContext,
+    includeSignalGenerator: includeSignalGenerator,
+    includeWaveformRefresh: includeWaveformRefresh,
+  );
+  return '${parts.staticPrompt}\n\n${parts.deviceContext}';
 }
 
 /// System prompt for the knowledgebase query agent.

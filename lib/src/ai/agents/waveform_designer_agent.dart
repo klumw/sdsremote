@@ -9,6 +9,7 @@ import 'package:dartantic_ai/dartantic_ai.dart';
 
 import '../../signal_generator/arbitrary_waveform.dart';
 import '../tools/arbitrary_waveform_tools.dart';
+import 'history_window.dart';
 import 'systemprompts.dart';
 
 class WaveformDesignerAgent {
@@ -116,10 +117,12 @@ class WaveformDesignerAgent {
 
     final textBuffer = <String>[];
     final allChunks = <String>[];
+    final collector = TurnMessageCollector();
     var hasSeenToolCall = false;
     var hasFlushedAfterTools = false;
 
     await for (final chunk in _agent.sendStream(prompt, history: _history)) {
+      collector.add(chunk);
       final hasToolCalls = chunk.messages.any(
         (message) => message.hasToolCalls,
       );
@@ -165,13 +168,16 @@ class WaveformDesignerAgent {
 
     final output = allChunks.join();
     if (output.isNotEmpty) {
-      _history.addAll([ChatMessage.user(prompt), ChatMessage.model(output)]);
-      if (_history.length > _maxHistoryMessages + 1) {
-        _history = [
-          _history.first,
-          ..._history.sublist(_history.length - _maxHistoryMessages),
-        ];
-      }
+      final collected = collector.messages;
+      _history.addAll(
+        collected.isNotEmpty
+            ? collected
+            : <ChatMessage>[
+                ChatMessage.user(prompt),
+                ChatMessage.model(output),
+              ],
+      );
+      _history = trimHistoryWindow(_history, maxMessages: _maxHistoryMessages);
     }
   }
 

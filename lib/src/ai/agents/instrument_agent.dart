@@ -13,6 +13,7 @@ import '../tools/measurement_tool.dart';
 import '../tools/resolve_device_command_tool.dart';
 import '../tools/signal_generator_tool.dart';
 import '../tools/vxi11_tool.dart';
+import 'history_window.dart';
 import 'max_tool_calls_handler.dart';
 import 'systemprompts.dart';
 
@@ -64,8 +65,11 @@ class InstrumentAgent with MaxToolCallsHandler {
 
   List<Tool> get tools => List.unmodifiable(_tools);
 
-  /// The current system prompt.
-  String get systemPrompt => _history.isEmpty ? '' : _history.first.text;
+  /// The current system prompt and dynamic device context.
+  String get systemPrompt => _history
+      .take(leadingSystemMessageCount(_history))
+      .map((message) => message.text)
+      .join('\n\n');
 
   /// Whether this class built the system prompt from the device context.
   ///
@@ -149,13 +153,19 @@ class InstrumentAgent with MaxToolCallsHandler {
         applySignalGenerator != null &&
         controlSignalGenerator != null;
     final waveformUpdates = _WaveformUpdateSink();
-    final prompt =
-        systemPrompt ??
-        buildInstrumentAgentSystemPrompt(
-          deviceContext: deviceContext?.buildPromptSection(),
-          includeSignalGenerator: hasSignalGeneratorTools,
-          includeWaveformRefresh: acquireWaveform != null,
-        );
+    final systemMessages = systemPrompt != null
+        ? <ChatMessage>[ChatMessage.system(systemPrompt)]
+        : () {
+            final parts = buildInstrumentAgentSystemPromptParts(
+              deviceContext: deviceContext?.buildPromptSection(),
+              includeSignalGenerator: hasSignalGeneratorTools,
+              includeWaveformRefresh: acquireWaveform != null,
+            );
+            return <ChatMessage>[
+              ChatMessage.system(parts.staticPrompt),
+              ChatMessage.system(parts.deviceContext),
+            ];
+          }();
     final agentTools = <Tool>[
       if (vxi11Host != null)
         createVxi11Tool(
@@ -238,7 +248,7 @@ class InstrumentAgent with MaxToolCallsHandler {
       agentTools: agentTools,
       deviceContext: deviceContext,
       commandGate: gate,
-      systemPrompt: prompt,
+      systemMessages: systemMessages,
       ownsSystemPrompt: systemPrompt == null,
       hasSignalGeneratorTools: hasSignalGeneratorTools,
       hasWaveformRefresh: acquireWaveform != null,
@@ -252,7 +262,7 @@ class InstrumentAgent with MaxToolCallsHandler {
     required List<Tool> agentTools,
     required DeviceAgentContext? deviceContext,
     required DeviceCommandGate commandGate,
-    required String systemPrompt,
+    required List<ChatMessage> systemMessages,
     required bool ownsSystemPrompt,
     required bool hasSignalGeneratorTools,
     required bool hasWaveformRefresh,
@@ -272,7 +282,7 @@ class InstrumentAgent with MaxToolCallsHandler {
          tools: agentTools,
          maxToolCalls: maxToolCalls,
        ) {
-    _history.add(ChatMessage.system(systemPrompt));
+    _history.addAll(systemMessages);
   }
 
   /// Replaces the active device context.
@@ -284,15 +294,24 @@ class InstrumentAgent with MaxToolCallsHandler {
     _deviceContext = context;
     _commandGate.update(context);
     if (!_ownsSystemPrompt) return;
-    final prompt = buildInstrumentAgentSystemPrompt(
+    final parts = buildInstrumentAgentSystemPromptParts(
       deviceContext: context?.buildPromptSection(),
       includeSignalGenerator: _hasSignalGeneratorTools,
       includeWaveformRefresh: _hasWaveformRefresh,
     );
-    if (_history.isEmpty) {
-      _history.add(ChatMessage.system(prompt));
+    final messages = <ChatMessage>[
+      ChatMessage.system(parts.staticPrompt),
+      ChatMessage.system(parts.deviceContext),
+    ];
+    final leading = leadingSystemMessageCount(_history);
+    if (leading == 0) {
+      _history.insertAll(0, messages);
+    } else if (leading == 1) {
+      _history[0] = messages[0];
+      _history.insert(1, messages[1]);
     } else {
-      _history[0] = ChatMessage.system(prompt);
+      _history[0] = messages[0];
+      _history[1] = messages[1];
     }
   }
 
@@ -332,7 +351,6 @@ class InstrumentAgent with MaxToolCallsHandler {
   /// When the limit is reached, the agent is forced to respond without
   /// further tool calls.
   Stream<String> sendStream(String prompt) async* {
-    final chunks = <String>[];
     _waveformUpdates.value = null;
 
     await for (final chunk in _agent.sendStream(prompt, history: _history)) {
@@ -340,38 +358,26 @@ class InstrumentAgent with MaxToolCallsHandler {
       // by the inner Agent's orchestrator, including max tool calls
       // enforcement.
       if (chunk.output.isNotEmpty) {
-        chunks.add(chunk.output);
         yield chunk.output;
       }
     }
 
-    // Only add the user prompt and final text response to _history.
-    // The dartantic_ai Agent internally manages tool call/result message pairs
-    // in its StreamingState. Adding them here would cause duplicates and
-    // "tool result without matching tool call" API errors on subsequent calls.
-    final fullOutput = chunks.join();
-    if (fullOutput.isNotEmpty) {
-      _history.addAll([
-        ChatMessage.user(prompt),
-        ChatMessage.model(fullOutput),
-      ]);
-      // The instrument agent must not retain history between calls. Keep only
-      // the system prompt (if any) so each command starts fresh.
-      if (_history.length > 1) {
-        final systemPrompt = _history[0];
-        _history.clear();
-        _history.add(systemPrompt);
-      } else {
-        _history.clear();
-      }
-    }
+    // The instrument agent must not retain history between calls. Keep only
+    // the leading system messages so each command starts fresh.
+    _resetConversation();
   }
 
-  /// Clears the conversation history but keeps the system prompt.
+  /// Clears the conversation history but keeps the system prompts.
   void clearHistory() {
-    if (_history.length > 1) {
-      _history.removeRange(1, _history.length);
-    }
+    _resetConversation();
+  }
+
+  void _resetConversation() {
+    final leading = leadingSystemMessageCount(_history);
+    final systemMessages = _history.take(leading).toList(growable: false);
+    _history
+      ..clear()
+      ..addAll(systemMessages);
   }
 }
 

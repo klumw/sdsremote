@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 
 import '../chat_models/google_chat/google_chat_options.dart';
 import '../chat_models/openai_chat/openai_chat_model.dart';
+import '../chat_models/openai_chat/openai_chat_options.dart';
 import '../logging_options.dart';
 import '../platform/platform.dart';
 import '../providers/anthropic_provider.dart';
@@ -95,6 +96,16 @@ class Agent {
     _tools = tools;
     _temperature = temperature;
     _enableThinking = enableThinking;
+
+    // OpenAI and EdenAI cache matching request prefixes automatically. A
+    // stable per-agent key keeps requests with the same static prompt on the
+    // same cache route (and gives EdenAI a sticky-routing affinity key).
+    if (chatModelOptions == null &&
+        (providerName == 'openai' || providerName == 'edenai')) {
+      chatModelOptions = OpenAIChatOptions(
+        promptCacheKey: 'sdsremote-${agentKey ?? displayName ?? 'agent'}',
+      );
+    }
 
     _logger.fine(
       'Agent created successfully with ${tools?.length ?? 0} tools, '
@@ -189,7 +200,10 @@ class Agent {
   final String? agentKey;
 
   /// Gets the chat model options.
-  final ChatModelOptions? chatModelOptions;
+  ///
+  /// The OpenAI provider gets a default prompt cache key when no options are
+  /// supplied.
+  ChatModelOptions? chatModelOptions;
 
   /// Gets the embeddings model options.
   final EmbeddingsModelOptions? embeddingsModelOptions;
@@ -495,12 +509,12 @@ class Agent {
     }
   }
 
-  /// Returns [history] with the skill catalog and memory instructions
-  /// appended to its system message.
+  /// Returns [history] with the skill catalog and memory instructions added
+  /// as a separate system message after the leading system messages.
   ///
-  /// Providers such as Anthropic only read the first system message, so the
-  /// context is merged into the existing message instead of adding a second
-  /// system message.
+  /// Keeping the static system prompt in its own message lets providers cache
+  /// the unchanged prefix when the dynamic context changes. The Anthropic and
+  /// Google mappers merge all system messages into their system field.
   static List<ChatMessage> _withSystemContext(
     Iterable<ChatMessage> history,
     String context,
@@ -508,20 +522,12 @@ class Agent {
     final messages = history.toList(growable: true);
     if (context.trim().isEmpty) return messages;
 
-    final systemIndex = messages.indexWhere(
-      (message) => message.role == ChatMessageRole.system,
-    );
-    if (systemIndex == -1) {
-      messages.insert(0, ChatMessage.system(context));
-      return messages;
+    var insertAt = 0;
+    while (insertAt < messages.length &&
+        messages[insertAt].role == ChatMessageRole.system) {
+      insertAt++;
     }
-
-    final systemMessage = messages[systemIndex];
-    final text = systemMessage.text.trim();
-    messages[systemIndex] = ChatMessage.system(
-      text.isEmpty ? context : '$text\n\n$context',
-      metadata: systemMessage.metadata,
-    );
+    messages.insert(insertAt, ChatMessage.system(context));
     return messages;
   }
 

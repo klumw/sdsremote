@@ -5,7 +5,9 @@ import 'package:openai_dart/openai_dart.dart'
     hide ChatMessage, FinishReason, Tool;
 
 import '../../deepseek_thinking_client.dart';
+import '../../openrouter_cache_client.dart';
 import '../../retry_http_client.dart';
+import '../../usage_cache_tap_client.dart';
 import 'openai_chat_options.dart';
 import 'openai_message_mappers.dart';
 import 'openai_message_mappers_helpers.dart';
@@ -24,26 +26,29 @@ class OpenAIChatModel extends ChatModel<OpenAIChatOptions> {
     Uri? baseUrl,
     Map<String, String>? headers,
     http.Client? client,
-  }) : _client = OpenAIClient(
-         config: OpenAIConfig(
-           authProvider: apiKey != null ? ApiKeyProvider(apiKey) : null,
-           organization: organization,
-           baseUrl: baseUrl?.toString() ?? 'https://api.openai.com/v1',
-           defaultHeaders: headers ?? const {},
-           retryPolicy: const RetryPolicy(maxRetries: 0),
-         ),
-         httpClient: RetryHttpClient(
-           inner: _isDeepSeek(baseUrl)
-               ? DeepSeekThinkingClient(inner: client ?? http.Client())
-               : client ?? http.Client(),
-         ),
-       ),
-       _isTogetherAI =
+  }) : _isTogetherAI =
            baseUrl?.toString().toLowerCase().contains('together.xyz') ?? false,
+       _usageTap = CacheUsageTapClient(
+         inner: _isDeepSeek(baseUrl)
+             ? DeepSeekThinkingClient(inner: client ?? http.Client())
+             : _isOpenRouter(baseUrl)
+             ? OpenRouterCacheClient(inner: client ?? http.Client())
+             : client ?? http.Client(),
+       ),
        super(
          defaultOptions: defaultOptions ?? const OpenAIChatOptions(),
          tools: tools,
        ) {
+    _client = OpenAIClient(
+      config: OpenAIConfig(
+        authProvider: apiKey != null ? ApiKeyProvider(apiKey) : null,
+        organization: organization,
+        baseUrl: baseUrl?.toString() ?? 'https://api.openai.com/v1',
+        defaultHeaders: headers ?? const {},
+        retryPolicy: const RetryPolicy(maxRetries: 0),
+      ),
+      httpClient: RetryHttpClient(inner: _usageTap),
+    );
     // Validate that providers with known tool limitations don't use tools
     if (tools != null && tools.isNotEmpty) {
       if (_isTogetherAI) {
@@ -59,13 +64,33 @@ class OpenAIChatModel extends ChatModel<OpenAIChatOptions> {
   /// Logger for OpenAI chat model operations.
   static final Logger _logger = Logger('dartantic.chat.models.openai');
 
-  final OpenAIClient _client;
+  late final OpenAIClient _client;
+  final CacheUsageTapClient _usageTap;
   final bool _isTogetherAI;
+
+  /// Maps [usage] and adds the cache-write count observed by [_usageTap].
+  LanguageModelUsage _mapUsage(Usage? usage) {
+    final mapped = mapUsage(usage);
+    final writeTokens = _usageTap.lastCacheWriteTokens;
+    if (writeTokens == null) return mapped;
+    return LanguageModelUsage(
+      promptTokens: mapped.promptTokens,
+      responseTokens: mapped.responseTokens,
+      totalTokens: mapped.totalTokens,
+      cachedPromptTokens: mapped.cachedPromptTokens,
+      cacheWritePromptTokens: writeTokens,
+    );
+  }
 
   /// Whether [baseUrl] points at DeepSeek, whose V4 models enable thinking by
   /// default and need an explicit `thinking` object to disable it.
   static bool _isDeepSeek(Uri? baseUrl) =>
       baseUrl?.host.toLowerCase().contains('deepseek.com') ?? false;
+
+  /// Whether [baseUrl] points at OpenRouter, which accepts a top-level
+  /// `cache_control` field for Anthropic prompt caching.
+  static bool _isOpenRouter(Uri? baseUrl) =>
+      baseUrl?.host.toLowerCase().contains('openrouter.ai') ?? false;
 
   /// Optional agent name for logging context (e.g., "FrontendAgent",
   /// "ChatAgent", "QueryAgent"). Set by [Agent.sendStream] after creation.
@@ -150,7 +175,7 @@ class OpenAIChatModel extends ChatModel<OpenAIChatOptions> {
               'model': completion.model,
               'system_fingerprint': completion.systemFingerprint,
             },
-            usage: mapUsage(completion.usage),
+            usage: _mapUsage(completion.usage),
             id: completion.id ?? lastResult.id,
           );
         }
@@ -176,7 +201,7 @@ class OpenAIChatModel extends ChatModel<OpenAIChatOptions> {
             'model': completion.model,
             'system_fingerprint': completion.systemFingerprint,
           },
-          usage: mapUsage(completion.usage),
+          usage: _mapUsage(completion.usage),
           id: completion.id,
         );
 

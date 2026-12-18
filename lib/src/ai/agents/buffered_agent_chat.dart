@@ -1,5 +1,7 @@
 import 'package:dartantic_ai/dartantic_ai.dart';
 
+import 'history_window.dart';
+
 /// Runs a user-facing dartantic [Agent] with buffered streaming output and a
 /// bounded conversation history.
 ///
@@ -37,12 +39,15 @@ class BufferedAgentChat {
     final textBuffer = <String>[];
     // Accumulator for the final output (used for history management).
     final allChunks = <String>[];
+    // Complete message sequence of this turn (user, tool calls, results, answer).
+    final collector = TurnMessageCollector();
     // Whether a tool call has been seen in the current response cycle.
     var hasSeenToolCall = false;
     // Whether the buffered final answer has already been flushed.
     var hasFlushedAfterTools = false;
 
     await for (final chunk in agent.sendStream(prompt, history: _history)) {
+      collector.add(chunk);
       final hasToolCalls = chunk.messages.any((msg) => msg.hasToolCalls);
 
       if (hasToolCalls) {
@@ -96,27 +101,29 @@ class BufferedAgentChat {
       textBuffer.clear();
     }
 
-    // The dartantic Agent manages tool call/result pairs internally. Store
-    // only the user prompt and the final text answer.
+    // Keep the complete turn in the history so tool results (for example
+    // loaded skill instructions) stay available and the conversation prefix
+    // remains cacheable for the next turn.
     final fullOutput = allChunks.join();
     if (fullOutput.isNotEmpty) {
-      _history.addAll([
-        ChatMessage.user(prompt),
-        ChatMessage.model(fullOutput),
-      ]);
-      if (_history.length > maxHistoryMessages + 1) {
-        _history = [
-          _history[0],
-          ..._history.sublist(_history.length - maxHistoryMessages),
-        ];
-      }
+      final collected = collector.messages;
+      _history.addAll(
+        collected.isNotEmpty
+            ? collected
+            : <ChatMessage>[
+                ChatMessage.user(prompt),
+                ChatMessage.model(fullOutput),
+              ],
+      );
+      _history = trimHistoryWindow(_history, maxMessages: maxHistoryMessages);
     }
   }
 
   /// Clears the conversation history but keeps the system prompt.
   void clearHistory() {
-    if (_history.length > 1) {
-      _history.removeRange(1, _history.length);
+    final leading = leadingSystemMessageCount(_history);
+    if (_history.length > leading) {
+      _history.removeRange(leading, _history.length);
     }
   }
 }

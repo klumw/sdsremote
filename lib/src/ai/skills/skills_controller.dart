@@ -137,7 +137,10 @@ class SkillsController extends ChangeNotifier implements AgentSkillProvider {
 
   @override
   List<Tool> toolsFor(String? agentKey) {
-    if (_skillsForAgent(agentKey).isEmpty) return const <Tool>[];
+    // Keep the skill tools registered even when no skill is currently enabled
+    // for the agent. Removing them would change the tool definitions at the
+    // start of the prompt cache prefix and invalidate the cached system
+    // prompt for the whole agent session.
     final cacheKey = agentKey ?? '';
     return _toolCache.putIfAbsent(
       cacheKey,

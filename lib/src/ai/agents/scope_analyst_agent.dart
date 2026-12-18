@@ -172,10 +172,52 @@ class ScopeAnalystAgent {
             'lines for context. Never invent a log entry.',
       ),
     ];
-    _tools = [
+    final allTools = <Tool>[
       for (final tool in scopeTools) _recordingTool(tool),
       _guardedTool(_submissionTool()),
     ];
+    // Tools shared by several focus subsets come first so requests with
+    // different focuses share the longest possible prompt-cache prefix.
+    allTools.sort((a, b) {
+      final byOrder = _toolOrderIndex(
+        a.name,
+      ).compareTo(_toolOrderIndex(b.name));
+      return byOrder != 0 ? byOrder : a.name.compareTo(b.name);
+    });
+    _tools = allTools;
+  }
+
+  /// Serialized order of the tool definitions.
+  ///
+  /// The first entries are used by the most focus subsets (all focuses use
+  /// `read_waveform_summary` and `submit_scope_analysis`; most also use
+  /// `fit_vertical_scale` and `scpi_instrument_agent`). Ordering them first
+  /// keeps the shared tool prefix stable across focus changes.
+  static const List<String> _toolOrder = <String>[
+    'read_waveform_summary',
+    'submit_scope_analysis',
+    'fit_vertical_scale',
+    'scpi_instrument_agent',
+    'read_spectrum_summary',
+    'math_tool',
+    'calculator_tool',
+    'read_waveform_history',
+    'acquire_waveform',
+    'create_waveform_report',
+    'classify_waveform',
+    'compare_waveform_to_references',
+    'compare_waveforms',
+    'get_waveform_features',
+    'generate_reference_waveform',
+    'analyze_waveform_faults',
+    'manage_fault_analysis_profile',
+    'current_date_time',
+    'read_log_file',
+  ];
+
+  static int _toolOrderIndex(String name) {
+    final index = _toolOrder.indexOf(name);
+    return index == -1 ? _toolOrder.length : index;
   }
 
   /// Builds a fresh agent with only the tools needed for [focus].
