@@ -1,6 +1,6 @@
-# SDS-Remote – New version 0.5.0 available
+# SDS-Remote – New version 0.6.0 available
 
-Version 0.5.0 adds a dedicated digital-channel workspace with protocol decoding, trigger setup and AI-assisted analysis, together with math traces and histograms, cursor measurements in the spectrum view, and improved zoom and pan for the data logger and Bode plots.
+Version 0.6.0 adds an MCP server for external AI agents, an SCPI console and lab notes, a waveform history with playback, macro signal measurements and read-only audio analysis, CAN FD decoding and analog-only operation for two-channel oscilloscopes in the Digital Panel, PDF report management across panels, and phase unwrapping in the Bode plot.
 
 ---
 

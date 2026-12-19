@@ -562,7 +562,7 @@ extension _HomeWaveformView on _OsciHomePageState {
           ),
           const SizedBox(height: 16),
           Text(
-            "Version 0.5.0",
+            "Version 0.6.0",
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.4),
               fontSize: 16,

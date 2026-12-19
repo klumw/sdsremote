@@ -1147,7 +1147,7 @@ class _HelpWindowState extends State<HelpWindow>
                             children: [
                               const Flexible(
                                 child: Text(
-                                  'SDS-Remote 0.5.0 - Help',
+                                  'SDS-Remote 0.6.0 - Help',
                                   overflow: TextOverflow.ellipsis,
                                   softWrap: false,
                                   style: TextStyle(

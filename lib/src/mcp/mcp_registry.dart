@@ -21,7 +21,7 @@ class McpRegistry {
   final McpActivityLog activityLog;
 
   static const String serverName = 'sdsremote';
-  static const String serverVersion = '0.5.0';
+  static const String serverVersion = '0.6.0';
 
   McpServer createServer({
     required McpAuthContext auth,
