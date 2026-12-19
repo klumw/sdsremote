@@ -43,6 +43,27 @@ tests/
 *.lss
 *.csv
 
+# Secrets and credentials
+.env
+.env.*
+*.env
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.gpg
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+preferences.json
+credentials.json
+secrets.json
+client_secret*.json
+
 .agents/
 .kiro/
 .roo/
@@ -85,6 +106,8 @@ sbom/
 # is commented out by default.
 .vscode/
 
+# Internal MCP design documentation stays local
+docs/mcp/
 **/docs/*.md
 # Flutter/Dart/Pub related
 **/doc/api/
